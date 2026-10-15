@@ -83,6 +83,26 @@ export const tools: ToolDefinition[] = [
     tags: ['网盘', '分享']
   },
   {
+    id: 'file-rename',
+    name: '文件批量重命名',
+    description: '递归遍历目录批量改名，支持前后缀追加、变量模板重排、查找替换，带改前改后预览',
+    icon: 'i-heroicons-pencil-square',
+    category: ToolCategory.Image,
+    accentColor: '#8b5cf6',
+    rating: 4.5,
+    tags: ['图片', '文件']
+  },
+  {
+    id: 'image-watermark',
+    name: '批量图片加水印',
+    description: '递归遍历目录批量给图片加水印，复用 DOCX/PPT 水印预设，支持覆盖/复制/输出到新目录',
+    icon: 'i-heroicons-paint-brush',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.5,
+    tags: ['图片', '水印']
+  },
+  {
     id: 'image-hosting',
     name: '图床工具',
     description: '配置阿里云 OSS，粘贴图片自动上传，查看最近上传列表',

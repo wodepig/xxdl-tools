@@ -2,41 +2,15 @@ import { ipcMain, dialog, shell } from 'electron'
 import { join, dirname, basename, extname } from 'path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'fs'
 import AdmZip from 'adm-zip'
-import { Jimp } from 'jimp'
 import { WATERMARK_IPC } from '../../shared/types/watermark'
 import type { WatermarkPreset, ImageInfo, FileInfo, PreviewFileParams } from '../../shared/types/watermark'
-import { getAppDataDir } from '../utils/paths'
+import {
+  loadWatermarkPresets as loadPresets,
+  saveWatermarkPresets as savePresets
+} from '../utils/watermark-presets'
+import { genId, ensureTempDir, generateThumbnail, applyWatermarkToImage } from '../utils/watermark-engine'
 
-// ——— 预设存储 ———
-function getPresetsPath(): string {
-  const dir = join(getAppDataDir(), 'tools')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  return join(dir, 'watermark.json')
-}
-
-function loadPresets(): WatermarkPreset[] {
-  const p = getPresetsPath()
-  if (!existsSync(p)) return []
-  try {
-    return JSON.parse(readFileSync(p, 'utf-8'))
-  } catch {
-    return []
-  }
-}
-
-function savePresets(presets: WatermarkPreset[]): void {
-  writeFileSync(getPresetsPath(), JSON.stringify(presets, null, 2), 'utf-8')
-}
-
-function genId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2, 8)
-}
-
-function ensureTempDir(): string {
-  const dir = join(getAppDataDir(), 'watermark-temp')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  return dir
-}
+// 预设存储与批量图片加水印工具共用 watermark.json
 
 function cleanTempDir(tempDir: string): void {
   try {
@@ -53,83 +27,6 @@ function detectFileType(filePath: string): 'docx' | 'pptx' | null {
 
 function getMediaDir(fileType: 'docx' | 'pptx'): string {
   return fileType === 'docx' ? 'word/media' : 'ppt/media'
-}
-
-// ——— 缩略图 base64 ———
-async function generatePreview(imagePath: string): Promise<string> {
-  try {
-    const img = await Jimp.read(imagePath)
-    const maxSize = 200
-    const w = img.bitmap.width
-    const h = img.bitmap.height
-    if (w > h) {
-      img.resize({ w: maxSize })
-    } else {
-      img.resize({ h: maxSize })
-    }
-    const buffer = await img.getBuffer('image/png')
-    return `data:image/png;base64,${buffer.toString('base64')}`
-  } catch {
-    return ''
-  }
-}
-
-// ——— 应用水印到单张图片 ———
-async function applyWatermarkToImage(imagePath: string, preset: WatermarkPreset): Promise<void> {
-  const img = await Jimp.read(imagePath)
-  const w = img.bitmap.width
-  const h = img.bitmap.height
-
-  // 文字水印和图片水印统一使用图片方式处理
-  // 文字水印的内容已被渲染进程预渲染为 base64 PNG
-  if (!preset.content) return
-
-  try {
-    const base64Data = preset.content.replace(/^data:image\/\w+;base64,/, '')
-    const watermarkImg = await Jimp.read(Buffer.from(base64Data, 'base64'))
-    const ww = watermarkImg.bitmap.width
-
-    // 缩放（对文字和图片水印都有效）
-    const scale = preset.scale || (preset.type === 'image' ? 20 : 100)
-    const targetW = Math.floor(ww * scale / 100)
-    watermarkImg.resize({ w: targetW })
-
-    if (preset.rotation !== 0) {
-      watermarkImg.rotate({ deg: preset.rotation })
-    }
-
-    watermarkImg.opacity(Math.max(0.05, preset.opacity / 100))
-
-    if (preset.position === 'tile') {
-      // 平铺模式：使用 tileGapX/tileGapY
-      const gapX = preset.tileGapX ?? 0
-      const gapY = preset.tileGapY ?? 0
-      const sw = watermarkImg.bitmap.width
-      const sh = watermarkImg.bitmap.height
-      const stepX = sw + gapX
-      const stepY = sh + gapY
-      for (let y = 0; y < h; y += stepY) {
-        for (let x = 0; x < w; x += stepX) {
-          img.composite(watermarkImg, x, y)
-        }
-      }
-    } else {
-      const pad = 20
-      let px = 0, py = 0
-      const sw = watermarkImg.bitmap.width
-      const sh = watermarkImg.bitmap.height
-      switch (preset.position) {
-        case 'top-left': px = pad; py = pad; break
-        case 'top-right': px = w - sw - pad; py = pad; break
-        case 'bottom-left': px = pad; py = h - sh - pad; break
-        case 'bottom-right': px = w - sw - pad; py = h - sh - pad; break
-        default: px = (w - sw) / 2; py = (h - sh) / 2; break
-      }
-      img.composite(watermarkImg, Math.max(0, px), Math.max(0, py))
-    }
-  } catch { /* ignore watermark error */ }
-
-  await img.write(imagePath as unknown as `${string}.${string}`)
 }
 
 // ——— 注册 IPC handlers ———
@@ -170,7 +67,7 @@ export function registerWatermarkHandlers(): void {
         const fullPath = join(mediaDir, f)
         try {
           const stat = readFileSync(fullPath)
-          const preview = await generatePreview(fullPath)
+          const preview = await generateThumbnail(fullPath)
           images.push({ filename: f, path: fullPath, size: stat.length, preview })
         } catch { /* skip */ }
       }
@@ -189,7 +86,7 @@ export function registerWatermarkHandlers(): void {
       const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '')
       writeFileSync(tempPath, Buffer.from(base64Data, 'base64'))
       await applyWatermarkToImage(tempPath, preset)
-      const result = await generatePreview(tempPath)
+      const result = await generateThumbnail(tempPath)
       rmSync(tempPath, { force: true })
       return result
     } catch {
@@ -201,7 +98,7 @@ export function registerWatermarkHandlers(): void {
   ipcMain.handle(WATERMARK_IPC.PREVIEW_FILE, async (_event, params: PreviewFileParams): Promise<{ original: string; watermarked: string } | null> => {
     try {
       if (!existsSync(params.imagePath)) return null
-      const original = await generatePreview(params.imagePath)
+      const original = await generateThumbnail(params.imagePath)
       // 复制到临时文件，避免修改原图
       const tempPreviewDir = join(ensureTempDir(), 'preview')
       if (!existsSync(tempPreviewDir)) mkdirSync(tempPreviewDir, { recursive: true })
@@ -233,7 +130,7 @@ export function registerWatermarkHandlers(): void {
       }
 
       await applyWatermarkToImage(tempPath, basePreset)
-      const watermarked = await generatePreview(tempPath)
+      const watermarked = await generateThumbnail(tempPath)
       rmSync(tempPath, { force: true })
       return { original, watermarked }
     } catch (err) {

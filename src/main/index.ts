@@ -3,7 +3,18 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerAllIpcHandlers } from './ipc'
 import { initDataRoot } from './utils/paths'
+import { mlog, merror } from './utils/logger'
 import icon from '../../resources/icon.png?asset'
+
+// 主进程未捕获异常 / 未处理的 Promise  rejection。
+// 这类错误如果发生在 IPC handler 内部，会导致 invoke 永不返回（界面表现为「点了没反应」），
+// 所以必须记下来。
+process.on('uncaughtException', (err) => {
+  merror('main', '未捕获异常:', err?.stack || err)
+})
+process.on('unhandledRejection', (reason) => {
+  merror('main', '未处理的 Promise 拒绝:', reason)
+})
 
 // 必须在 app ready 之前设置：解决 Windows 下 GPU 磁盘缓存目录权限不足
 // （Unable to move/create cache: 拒绝访问）导致的刷屏报错
@@ -61,6 +72,7 @@ app.whenReady().then(() => {
 
   // Register all IPC handlers
   registerAllIpcHandlers()
+  mlog('main', 'IPC handler 注册完成，窗口即将创建')
 
   createWindow()
 

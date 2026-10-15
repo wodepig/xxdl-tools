@@ -5,6 +5,23 @@ import type { HttpRequestParams, HttpResponse } from '../../../shared/types/ying
 import { WATERMARK_IPC } from '../../../shared/types/watermark'
 import type { WatermarkPreset, FileInfo, ImageInfo, PreviewFileParams } from '../../../shared/types/watermark'
 import { IMAGE_HOSTING_IPC } from '../../../shared/types/image-hosting'
+import { FILE_RENAME_IPC } from '../../../shared/types/file-rename'
+import type {
+  RenameScanParams,
+  RenameScanResult,
+  RenameApplyParams,
+  RenameApplyResult,
+  FileRenameConfig
+} from '../../../shared/types/file-rename'
+import { IMAGE_WATERMARK_IPC } from '../../../shared/types/image-watermark'
+import type {
+  WatermarkScanParams,
+  WatermarkScanResult,
+  WatermarkPreviewParams,
+  WatermarkApplyParams,
+  WatermarkApplyResult,
+  ImageWatermarkConfig
+} from '../../../shared/types/image-watermark'
 import type {
   ImageHostingConfig,
   OssConfig,
@@ -13,89 +30,102 @@ import type {
   UploadResult,
   UploadParams
 } from '../../../shared/types/image-hosting'
+import { toPlain } from '../utils/plain'
 
 const ipc = window.electron.ipcRenderer
+
+/**
+ * IPC 统一出口：所有入参先过 toPlain 解包 Vue 响应式 Proxy。
+ * 不解包会抛 "An object could not be cloned"（结构化克隆不支持 Proxy）。
+ */
+function invokeIpc<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+  return ipc.invoke(channel, ...args.map((a) => toPlain(a))) as Promise<T>
+}
+
+function sendIpc(channel: string, ...args: unknown[]): void {
+  ipc.send(channel, ...args.map((a) => toPlain(a)))
+}
 
 export const ipcClient = {
   // 系统级
   minimize: (): void => {
-    ipc.send('system:window-minimize')
+    sendIpc('system:window-minimize')
   },
   maximize: (): void => {
-    ipc.send('system:window-maximize')
+    sendIpc('system:window-maximize')
   },
   close: (): void => {
-    ipc.send('system:window-close')
+    sendIpc('system:window-close')
   },
 
   // 配置管理
-  getSettings: (): Promise<AppSettings> => ipc.invoke('settings:get'),
+  getSettings: (): Promise<AppSettings> => invokeIpc('settings:get'),
   setSettings: (settings: Partial<AppSettings>): Promise<void> =>
-    ipc.invoke('settings:set', settings),
+    invokeIpc('settings:set', settings),
 
   // 数据目录
-  getDataDir: (): Promise<string> => ipc.invoke('storage:get-data-dir'),
-  isDataDirConfigured: (): Promise<boolean> => ipc.invoke('storage:is-data-configured'),
-  chooseDataDir: (): Promise<string | null> => ipc.invoke('storage:choose-data-dir'),
+  getDataDir: (): Promise<string> => invokeIpc('storage:get-data-dir'),
+  isDataDirConfigured: (): Promise<boolean> => invokeIpc('storage:is-data-configured'),
+  chooseDataDir: (): Promise<string | null> => invokeIpc('storage:choose-data-dir'),
 
   // 工具数据存储
   getToolData: <T = Record<string, unknown>>(toolId: string): Promise<T> =>
-    ipc.invoke('data:get', toolId),
+    invokeIpc('data:get', toolId),
   setToolData: <T = Record<string, unknown>>(
     toolId: string,
     data: T
-  ): Promise<void> => ipc.invoke('data:set', toolId, data),
+  ): Promise<void> => invokeIpc('data:set', toolId, data),
   deleteToolData: (toolId: string): Promise<void> =>
-    ipc.invoke('data:delete', toolId),
+    invokeIpc('data:delete', toolId),
 
   // 清空所有工具数据
   clearAllToolData: (toolIds: string[]): Promise<void[]> =>
-    Promise.all(toolIds.map((id) => ipc.invoke('data:delete', id))),
+    Promise.all(toolIds.map((id) => invokeIpc<void>('data:delete', id))),
 
   // 新道云刷课记录
   seentaoRecord: {
     selectDirectory: (): Promise<string | null> =>
-      ipc.invoke(SEENTAO_IPC.SELECT_DIRECTORY),
+      invokeIpc(SEENTAO_IPC.SELECT_DIRECTORY),
     init: (storagePath: string): Promise<void> =>
-      ipc.invoke(SEENTAO_IPC.INIT, storagePath),
+      invokeIpc(SEENTAO_IPC.INIT, storagePath),
     getConfig: (storagePath: string): Promise<SeentaoRecordConfig | null> =>
-      ipc.invoke(SEENTAO_IPC.CONFIG, storagePath),
+      invokeIpc(SEENTAO_IPC.CONFIG, storagePath),
     list: (yearMonth: string): Promise<DayRecords[]> =>
-      ipc.invoke(SEENTAO_IPC.LIST, yearMonth),
+      invokeIpc(SEENTAO_IPC.LIST, yearMonth),
     create: (
       yearMonth: string,
       record: Omit<SeentaoRecord, 'id' | 'createdAt'>
     ): Promise<SeentaoRecord> =>
-      ipc.invoke(SEENTAO_IPC.CREATE, yearMonth, record),
+      invokeIpc(SEENTAO_IPC.CREATE, yearMonth, record),
     get: (yearMonth: string, dateKey: string, recordId: string): Promise<SeentaoRecord | null> =>
-      ipc.invoke(SEENTAO_IPC.GET, yearMonth, dateKey, recordId),
+      invokeIpc(SEENTAO_IPC.GET, yearMonth, dateKey, recordId),
     delete: (
       yearMonth: string,
       dateKey: string,
       recordId: string,
       imageFilenames: string[]
     ): Promise<void> =>
-      ipc.invoke(SEENTAO_IPC.DELETE, yearMonth, dateKey, recordId, imageFilenames),
+      invokeIpc(SEENTAO_IPC.DELETE, yearMonth, dateKey, recordId, imageFilenames),
     getImage: (yearMonth: string, filename: string): Promise<string | null> =>
-      ipc.invoke(SEENTAO_IPC.GET_IMAGE, yearMonth, filename),
+      invokeIpc(SEENTAO_IPC.GET_IMAGE, yearMonth, filename),
     saveImage: (yearMonth: string, base64Data: string): Promise<string> =>
-      ipc.invoke(SEENTAO_IPC.SAVE_IMAGE, yearMonth, base64Data)
+      invokeIpc(SEENTAO_IPC.SAVE_IMAGE, yearMonth, base64Data)
   },
 
   // 影刀学习时长
   sendHttpRequest: (params: HttpRequestParams): Promise<HttpResponse> =>
-    ipc.invoke('yingdao-study:send-request', params),
+    invokeIpc('yingdao-study:send-request', params),
 
   // DOCX/PPT 水印添加
   watermark: {
     openFile: (): Promise<FileInfo | null> =>
-      ipc.invoke(WATERMARK_IPC.OPEN_FILE),
+      invokeIpc(WATERMARK_IPC.OPEN_FILE),
     extract: (filePath: string, fileType: 'docx' | 'pptx'): Promise<{ images: ImageInfo[]; tempDir: string } | null> =>
-      ipc.invoke(WATERMARK_IPC.EXTRACT, filePath, fileType),
+      invokeIpc(WATERMARK_IPC.EXTRACT, filePath, fileType),
     preview: (imageBase64: string, preset: WatermarkPreset): Promise<string> =>
-      ipc.invoke(WATERMARK_IPC.PREVIEW, imageBase64, preset),
+      invokeIpc(WATERMARK_IPC.PREVIEW, imageBase64, preset),
     previewFile: (params: PreviewFileParams): Promise<{ original: string; watermarked: string } | null> =>
-      ipc.invoke(WATERMARK_IPC.PREVIEW_FILE, params),
+      invokeIpc(WATERMARK_IPC.PREVIEW_FILE, params),
     apply: (params: {
       filePath: string
       fileType: 'docx' | 'pptx'
@@ -104,37 +134,37 @@ export const ipcClient = {
       outputPath?: string
       textAsImagePath?: string
     }): Promise<string | null> =>
-      ipc.invoke(WATERMARK_IPC.APPLY, params),
+      invokeIpc(WATERMARK_IPC.APPLY, params),
     saveTempImage: (base64: string): Promise<string> =>
-      ipc.invoke(WATERMARK_IPC.SAVE_TEMP_IMAGE, base64),
+      invokeIpc(WATERMARK_IPC.SAVE_TEMP_IMAGE, base64),
     getPresets: (): Promise<WatermarkPreset[]> =>
-      ipc.invoke(WATERMARK_IPC.GET_PRESETS),
+      invokeIpc(WATERMARK_IPC.GET_PRESETS),
     savePreset: (preset: WatermarkPreset): Promise<void> =>
-      ipc.invoke(WATERMARK_IPC.SAVE_PRESET, preset),
+      invokeIpc(WATERMARK_IPC.SAVE_PRESET, preset),
     deletePreset: (id: string): Promise<void> =>
-      ipc.invoke(WATERMARK_IPC.DELETE_PRESET, id),
+      invokeIpc(WATERMARK_IPC.DELETE_PRESET, id),
     openFolder: (filePath: string): Promise<void> =>
-      ipc.invoke(WATERMARK_IPC.OPEN_FOLDER, filePath)
+      invokeIpc(WATERMARK_IPC.OPEN_FOLDER, filePath)
   },
 
   // 图床工具
   imageHosting: {
     getConfig: (): Promise<ImageHostingConfig | null> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.GET_CONFIG),
+      invokeIpc(IMAGE_HOSTING_IPC.GET_CONFIG),
     saveConfig: (config: ImageHostingConfig): Promise<void> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.SAVE_CONFIG, config),
+      invokeIpc(IMAGE_HOSTING_IPC.SAVE_CONFIG, config),
     testConnection: (oss: OssConfig): Promise<ConnectionTestResult> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.TEST_CONNECTION, oss),
+      invokeIpc(IMAGE_HOSTING_IPC.TEST_CONNECTION, oss),
     upload: (params: UploadParams): Promise<UploadResult> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.UPLOAD, params),
+      invokeIpc(IMAGE_HOSTING_IPC.UPLOAD, params),
     list: (): Promise<UploadedImage[]> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.LIST),
+      invokeIpc(IMAGE_HOSTING_IPC.LIST),
     delete: (key: string): Promise<void> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.DELETE, key),
+      invokeIpc(IMAGE_HOSTING_IPC.DELETE, key),
     download: (key: string): Promise<void> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.DOWNLOAD, key),
+      invokeIpc(IMAGE_HOSTING_IPC.DOWNLOAD, key),
     openUrl: (url: string): Promise<void> =>
-      ipc.invoke(IMAGE_HOSTING_IPC.OPEN_URL, url)
+      invokeIpc(IMAGE_HOSTING_IPC.OPEN_URL, url)
   },
 
   // JSON 格式化工具
@@ -145,34 +175,76 @@ export const ipcClient = {
         content: string
       }
     ): Promise<{ ok: boolean; canceled?: boolean; path?: string }> =>
-      ipc.invoke('json-formatter:save-file', params)
+      invokeIpc('json-formatter:save-file', params)
   },
 
   // HAR 查看工具
   harViewer: {
     openFiles: (): Promise<{ canceled: boolean; files?: { name: string; path: string; content: string }[] }> =>
-      ipc.invoke('har-viewer:open-files'),
+      invokeIpc('har-viewer:open-files'),
     readFile: (filePath: string): Promise<string | null> =>
-      ipc.invoke('har-viewer:read-file', filePath),
+      invokeIpc('har-viewer:read-file', filePath),
     writeFile: (filePath: string, content: string): Promise<{ ok: boolean; error?: string }> =>
-      ipc.invoke('har-viewer:write-file', filePath, content)
+      invokeIpc('har-viewer:write-file', filePath, content)
+  },
+
+  // 文件批量重命名
+  fileRename: {
+    selectDir: (title?: string): Promise<string | null> =>
+      invokeIpc(FILE_RENAME_IPC.SELECT_DIR, title),
+    scan: (params: RenameScanParams): Promise<RenameScanResult> =>
+      invokeIpc(FILE_RENAME_IPC.SCAN, params),
+    apply: (params: RenameApplyParams): Promise<RenameApplyResult> =>
+      invokeIpc(FILE_RENAME_IPC.APPLY, params),
+    cancel: (): Promise<{ ok: boolean }> => invokeIpc(FILE_RENAME_IPC.CANCEL),
+    openFolder: (path: string): Promise<void> =>
+      invokeIpc(FILE_RENAME_IPC.OPEN_FOLDER, path),
+    getConfig: (): Promise<FileRenameConfig> => invokeIpc(FILE_RENAME_IPC.GET_CONFIG),
+    setConfig: (config: FileRenameConfig): Promise<{ ok: boolean }> =>
+      invokeIpc(FILE_RENAME_IPC.SET_CONFIG, config),
+    getLogPath: (): Promise<string> => invokeIpc(FILE_RENAME_IPC.GET_LOG_PATH)
+  },
+
+  // 批量图片加水印（预设复用 watermark.getPresets / savePreset / deletePreset）
+  imageWatermark: {
+    selectDir: (): Promise<string | null> => invokeIpc(IMAGE_WATERMARK_IPC.SELECT_DIR),
+    selectOutputDir: (defaultPath?: string): Promise<string | null> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.SELECT_OUTPUT_DIR, defaultPath),
+    scan: (params: WatermarkScanParams): Promise<WatermarkScanResult> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.SCAN, params),
+    thumbnail: (params: { path: string; maxSize?: number }): Promise<string | null> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.THUMBNAIL, params),
+    preview: (
+      params: WatermarkPreviewParams
+    ): Promise<{ original: string; watermarked: string } | null> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.PREVIEW, params),
+    apply: (params: WatermarkApplyParams): Promise<WatermarkApplyResult> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.APPLY, params),
+    cancel: (): Promise<{ ok: boolean }> => invokeIpc(IMAGE_WATERMARK_IPC.CANCEL),
+    openFolder: (path: string): Promise<void> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.OPEN_FOLDER, path),
+    getConfig: (): Promise<ImageWatermarkConfig> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.GET_CONFIG),
+    setConfig: (config: ImageWatermarkConfig): Promise<{ ok: boolean }> =>
+      invokeIpc(IMAGE_WATERMARK_IPC.SET_CONFIG, config)
   },
 
   // 通用 IPC 调用（供高级使用）
   invoke: <T = unknown>(channel: string, ...args: unknown[]): Promise<T> =>
-    ipc.invoke(channel, ...args),
+    invokeIpc(channel, ...args),
   send: (channel: string, ...args: unknown[]): void => {
-    ipc.send(channel, ...args)
+    sendIpc(channel, ...args)
   },
-  on: (channel: string, callback: (...args: unknown[]) => void): void => {
-    ipc.on(channel, callback)
+  /** 注册监听，返回取消函数（调用方需在卸载时清理，避免重复注册） */
+  on: (channel: string, callback: (...args: unknown[]) => void): (() => void) => {
+    return ipc.on(channel, callback)
   },
 
   // 自动更新
-  checkForUpdates: (): Promise<void> => ipc.invoke('update:check'),
+  checkForUpdates: (): Promise<void> => invokeIpc('update:check'),
   downloadUpdate: (): Promise<{ ok: boolean; message?: string } | undefined> =>
-    ipc.invoke('update:download'),
-  quitAndInstall: (): Promise<void> => ipc.invoke('update:quit-and-install'),
+    invokeIpc('update:download'),
+  quitAndInstall: (): Promise<void> => invokeIpc('update:quit-and-install'),
 
   // 更新状态事件监听
   onUpdateChecking: (callback: () => void): void => {
