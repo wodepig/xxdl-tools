@@ -46,6 +46,11 @@ async function handleClearAllToolData(): Promise<void> {
   clearingData.value = true
   clearDone.value = false
   try {
+    // 快捷短语库存的是用户自选目录下的分组文件，必须先清，
+    // 否则删掉 tools/quick-phrase.json 后就找不到数据目录了
+    const qp = await ipcClient.quickPhrase.clearLibrary()
+    if (!qp.ok) console.warn('Failed to clear quick phrase library:', qp.error)
+
     const toolIds = tools.map(t => t.id)
     await ipcClient.clearAllToolData(toolIds)
     clearDone.value = true
@@ -231,7 +236,7 @@ onUnmounted(() => {
         borderColor: 'var(--border)',
         color: 'var(--text-secondary)'
       }">
-        <p>筱筱的工具箱 v1.0.7</p>
+        <p>筱筱的工具箱 v1.0.8</p>
         <p class="mt-2">一个全能的开发者工具箱</p>
 
         <!-- 检查更新 -->

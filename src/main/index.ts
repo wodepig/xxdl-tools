@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerAllIpcHandlers } from './ipc'
 import { initDataRoot } from './utils/paths'
+import { startHotkeys, stopHotkeys } from './utils/quick-phrase-hotkeys'
 import { mlog, merror } from './utils/logger'
 import icon from '../../resources/icon.png?asset'
 
@@ -74,6 +75,10 @@ app.whenReady().then(() => {
   registerAllIpcHandlers()
   mlog('main', 'IPC handler 注册完成，窗口即将创建')
 
+  // 快捷短语的全局快捷键：必须在 app ready 之后注册，
+  // 且要早于用户操作，这样在别的软件里按下就能直接复制话术
+  startHotkeys()
+
   createWindow()
 
   app.on('activate', function () {
@@ -90,6 +95,11 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+// 退出前解绑全局快捷键（Electron 自己也会清，显式做一遍便于日志排查）
+app.on('will-quit', () => {
+  stopHotkeys()
 })
 
 // In this file you can include the rest of your app's specific main process

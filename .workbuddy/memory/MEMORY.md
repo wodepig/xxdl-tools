@@ -6,7 +6,8 @@ Electron 39 + Vue 3.5 + TypeScript 5.9 + electron-vite 5 + Vite 7 + @nuxt/ui v4 
 
 ## 目录职责
 - `src/main/` — 主进程。`index.ts` 建窗（1200x800、无边框菜单栏、preload sandbox:false）；`ipc/` 分模块注册 handler；`tools/` 每个工具一个 handler 文件；`storage/` JSON 文件存储；`utils/paths.ts` 数据根目录。
-- `src/main/utils/` — 非 IPC 的纯工具：`fs-scan.ts`（异步递归目录扫描，两工具共用）、`image-meta.ts`（图片 header 解析宽高，零依赖）、`output-path.ts`（输出路径/冲突消解/批处理执行器）、`progress.ts`（进度推送+CancelToken）、`watermark-engine.ts`（jimp 水印绘制+缩略图）、`watermark-presets.ts`（读写 tools/watermark.json）。
+- `src/main/utils/` — 非 IPC 的纯工具：`fs-scan.ts`（异步递归目录扫描，两工具共用）、`image-meta.ts`（图片 header 解析宽高，零依赖）、`output-path.ts`（输出路径/冲突消解/批处理执行器）、`progress.ts`（进度推送+CancelToken）、`watermark-engine.ts`（jimp 水印绘制+缩略图）、`watermark-presets.ts`（读写 tools/watermark.json）、`quick-phrase-store.ts`（快捷短语库：文件名消毒/分组读写/写队列/搜索/导入导出）、`quick-phrase-hotkeys.ts`（全局快捷键：accelerator 校验/globalShortcut 注册/触发）、`logger.ts`（mlog/mwarn/merror）。
+- `src/shared/` — 主/渲染共享。`types/` 是类型与 `*_IPC` 常量；`rename-engine.ts`、`quick-phrase-template.ts` 是两层共用的纯函数（后者因全局快捷键要在主进程渲染模板而抽出）。**`index.ts` 只导出 types，纯函数模块按路径直接 import。**
 - `src/preload/` — 仅暴露 `@electron-toolkit/preload` 的 electronAPI，业务 API 全部走 `window.electron.ipcRenderer`。
 - `src/renderer/src/` — Vue 前端。`ipc/client.ts` 是唯一的 IPC 调用封装（ipcClient）；`stores/` 手写单例 store（非 Pinia）；`components/layout/` 布局；`pages/tools/{id}.vue` 工具页面。
 - `src/shared/types/` — 主/渲染共享类型，多数工具在此定义 `*_IPC` channel 常量对象。
@@ -24,10 +25,29 @@ Electron 39 + Vue 3.5 + TypeScript 5.9 + electron-vite 5 + Vite 7 + @nuxt/ui v4 
 9. 图片只能走 jimp 已有的 5 个插件（bmp/gif/jpeg/png/tiff），**没有 webp**。
 10. **IPC 传参禁止直接塞 Vue 响应式对象**：`ref/reactive/computed` 的 `.value` 是 Proxy，结构化克隆会抛 `An object could not be cloned`。`src/renderer/src/ipc/client.ts` 已用 `toPlain()`（`src/renderer/src/utils/plain.ts`）在 `invokeIpc`/`sendIpc` 层统一解包，业务代码无需手动 `toRaw`。但**绕过 `ipcClient` 直接调 `window.electron.ipcRenderer.invoke()` 会踩同一个坑**，别这么写。
 11. **主进程日志用 `src/main/utils/logger.ts`**（`mlog/mwarn/merror`），同时 console + 落盘到 `<数据根目录>/logs/xxdl-tools-YYYY-MM-DD.log`。打包版看不到 console，排查问题必须靠落盘日志。`logFilePath()` 可取路径。
+12. **`UIcon` / `UButton` 由 `@nuxt/ui/vite` 插件自动导入，不要手写 import**（`electron.vite.config.ts` 里 alias 重定向到了本地 `components/ui/`）。在任意 .vue 里直接用 `<UIcon>` / `<UButton>` 即可，手写成 `import UIcon from '.../UIcon.vue'` 反而会因为路径不对报错。
+13. **全局快捷键（`globalShortcut`）在应用窗口聚焦时同样会回调**。所以「主进程全局 + 渲染层 window keydown 兜底」这种双保险会触发两次（复制两次、计数 +2）。必须用一个标志位让其中一方让路（quick-phrase 用 `registered` 字段：主进程注册成功的渲染层就跳过）。
 
 ## 现有工具
-timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）。
+timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）/ **quick-phrase**（快捷短语批量管理，唯一有自己数据目录的工具）。
+
+## 两套持久化机制（别混用）
+- **工具私有配置**：`getToolData/setToolData` → `<数据根目录>/tools/<toolId>.json`。注意文件不存在时返回 `{}` **不是 null**。
+- **quick-phrase 的分组数据**：不在这套里，是 `<用户自选目录>/<分组名>.json` + `<分组名>.meta.json`，由 `src/main/utils/quick-phrase-store.ts` 自己用 fs 读写。所以 `settings.vue` 的「清空所有工具数据」必须先调 `quick-phrase:clear-library` 再删配置，**顺序反了就读不到 dataDir**。
+
+## 分类 section 是个坑
+`src/renderer/src/data/tools.ts` 的 `categories` 数组**不是自动从 ToolCategory 生成的**。新增工具若用了尚未有 section 的分类（如 `ToolCategory.Text`），必须同时在 `categories` 里加一段，否则该工具只在「全部工具」里出现、在任何分类下都找不到。
 
 ## 环境注意
 - Windows 下 GPU 磁盘缓存报错已在 `src/main/index.ts` 用 `disk-cache-size=0` + `disable-gpu-cache` 规避，勿删。
 - 自动更新依赖环境变量 `VITE_UPD_URL` / `VITE_UPD_SLUG`，未配置时自动禁用。
+- **`pnpm build:win` 可能卡在 electron-builder 拉取 GitHub 资源**（报 `connect ETIMEDOUT ...:443`）。`.npmrc` 里已备好国内镜像但**默认注释着**。应急命令：
+  ```bash
+  ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ pnpm build:win
+  ```
+  本地缓存位置：`%LOCALAPPDATA%\electron-builder\Cache`、`%LOCALAPPDATA%\electron\Cache`（内含各版本 electron zip）。
+
+## 发版流程（README「发布版本」）
+1. `package.json` 的 `version` 与 `src/renderer/src/pages/settings.vue` 第 234 行版本文字同步 +0.0.1
+2. `pnpm build:win` → 产出 `dist/xxdl-tools-{version}-setup.exe` + `.blockmap`，同时刷新 `dist/latest.yml`
+3. `git commit -m "update version to X.Y.Z"`（`dist/` 已在 gitignore 中，不进仓库）

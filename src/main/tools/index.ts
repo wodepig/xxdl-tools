@@ -5,6 +5,7 @@ import { registerJsonFormatterHandlers } from './json-formatter'
 import { registerHarViewerHandlers } from './har-viewer'
 import { registerFileRenameHandlers } from './file-rename'
 import { registerImageWatermarkHandlers } from './image-watermark'
+import { registerQuickPhraseHandlers } from './quick-phrase'
 import { mlog, logFilePath } from '../utils/logger'
 
 /**
@@ -20,4 +21,5 @@ export function registerToolHandlers(): void {
   registerHarViewerHandlers()
   registerFileRenameHandlers()
   registerImageWatermarkHandlers()
+  registerQuickPhraseHandlers()
 }

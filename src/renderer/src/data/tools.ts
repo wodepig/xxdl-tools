@@ -111,6 +111,17 @@ export const tools: ToolDefinition[] = [
     accentColor: '#06b6d4',
     rating: 4.0,
     tags: ['图片', '图床']
+  },
+  {
+    id: 'quick-phrase',
+    name: '快捷短语批量管理',
+    description:
+      '分组管理常用短语，支持变量占位符、热度排序、批量操作与导入导出，一个分组对应一个 JSON 文件',
+    icon: 'i-heroicons-chat-bubble-left-right',
+    category: ToolCategory.Text,
+    accentColor: '#6366f1',
+    rating: 4.8,
+    tags: ['文本', '效率']
   }
 ]
 
@@ -149,5 +160,12 @@ export const categories: CategorySection[] = [
     icon: 'i-heroicons-photo',
     color: '#10b981',
     tools: tools.filter(t => t.category === ToolCategory.Image)
+  },
+  {
+    id: ToolCategory.Text,
+    title: '文本处理',
+    icon: 'i-heroicons-document-text',
+    color: '#06b6d4',
+    tools: tools.filter(t => t.category === ToolCategory.Text)
   }
 ]
