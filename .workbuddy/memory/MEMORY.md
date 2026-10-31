@@ -29,7 +29,11 @@ Electron 39 + Vue 3.5 + TypeScript 5.9 + electron-vite 5 + Vite 7 + @nuxt/ui v4 
 13. **全局快捷键（`globalShortcut`）在应用窗口聚焦时同样会回调**。所以「主进程全局 + 渲染层 window keydown 兜底」这种双保险会触发两次（复制两次、计数 +2）。必须用一个标志位让其中一方让路（quick-phrase 用 `registered` 字段：主进程注册成功的渲染层就跳过）。
 
 ## 现有工具
-timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）/ **quick-phrase**（快捷短语批量管理，唯一有自己数据目录的工具）。
+timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）/ **quick-phrase**（快捷短语批量管理，唯一有自己数据目录的工具）/ **fenxi-tools**（分析云素材工具，工作目录默认 `{数据根目录}/fenxi_tools`）。
+
+## fenxi-tools 的两条特别约定
+- **mysql2 不是依赖**，不写进 package.json。首次使用在工具里按需下载（默认 npmmirror，可换内网源）或手动指定目录，落在 `{工作目录}/_driver/node_modules`。所以**不要** `pnpm add mysql2`。
+- **主进程加载外部 CJS 模块**用 `createRequire(join(app.getAppPath(), 'package.json'))`，不能用 `import.meta.url`（main 被编译成 CJS，import.meta 不存在）。
 
 ## 两套持久化机制（别混用）
 - **工具私有配置**：`getToolData/setToolData` → `<数据根目录>/tools/<toolId>.json`。注意文件不存在时返回 `{}` **不是 null**。

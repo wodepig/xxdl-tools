@@ -113,6 +113,17 @@ export const tools: ToolDefinition[] = [
     tags: ['图片', '图床']
   },
   {
+    id: 'fenxi-tools',
+    name: '分析云素材工具',
+    description:
+      '五步走：选工作目录 → 配 .env 连库 → 导入清单建素材目录 → 编辑 req.json → 查库汇总输出占位符模板',
+    icon: 'i-heroicons-circle-stack',
+    category: ToolCategory.Data,
+    accentColor: '#8b5cf6',
+    rating: 4.5,
+    tags: ['数据', '业务']
+  },
+  {
     id: 'quick-phrase',
     name: '快捷短语批量管理',
     description:
