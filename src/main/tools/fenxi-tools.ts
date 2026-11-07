@@ -29,9 +29,12 @@ import type {
   FenxiReqContent,
   FenxiResult,
   FenxiState,
-  FenxiSummaryPicks,
+  FenxiSummaryMatchMode,
+  FenxiSummaryOverride,
+  FenxiSummaryOverrides,
   FenxiSummaryResult,
   FenxiSummaryRow,
+  FenxiSummaryStatus,
   FenxiTaskRow
 } from '../../shared/types/fenxi-tools'
 import { getToolData, setToolData } from '../storage'
@@ -59,9 +62,11 @@ import {
   createMaterialDirs,
   listCleanTargets,
   normalizeMapFileName,
+  normalizeOutputName,
   outputSummary,
   parseList,
-  scanMaterials
+  scanMaterials,
+  taskQueryOf
 } from '../utils/fenxi-materials'
 
 const TAG = '[fenxi-tools]'
@@ -242,11 +247,20 @@ function tableRef(dbName: string): string {
   return `\`${safeDb}\`.\`${TASK_TABLE}\``
 }
 
-async function queryTasks(conn: any, dbName: string, queryParam: string): Promise<FenxiTaskRow[]> {
+/**
+ * 查任务表。精准用 =，模糊用 LIKE %值%（值里的通配符会被转义成字面量）。
+ */
+async function queryTasks(
+  conn: any,
+  dbName: string,
+  queryParam: string,
+  mode: FenxiSummaryMatchMode = 'exact'
+): Promise<FenxiTaskRow[]> {
+  const { operator, value } = taskQueryOf(queryParam, mode)
   const sql =
     `SELECT id, task_id, task_name FROM ${tableRef(dbName)} ` +
-    `WHERE task_type IN (?, ?) AND task_name = ?`
-  const [rows] = await conn.query(sql, [...TASK_TYPES, queryParam])
+    `WHERE task_type IN (?, ?) AND task_name ${operator} ?`
+  const [rows] = await conn.query(sql, [...TASK_TYPES, value])
   return (rows ?? []) as FenxiTaskRow[]
 }
 
@@ -596,6 +610,30 @@ export function registerFenxiToolsHandlers(): void {
     return dirs.length > 0 ? dirs : null
   }
 
+  /** 解析单行覆盖项：{ [dirName]: { queryParam?, resultName?, outputName?, pickedId? } } */
+  function overridesParamOf(params: unknown): FenxiSummaryOverrides {
+    if (!isObj(params) || !isObj(params.overrides)) return {}
+    const out: FenxiSummaryOverrides = {}
+    for (const [dirName, raw] of Object.entries(params.overrides)) {
+      if (!isObj(raw)) continue
+      const item: FenxiSummaryOverride = {}
+      if (typeof raw.queryParam === 'string') item.queryParam = raw.queryParam
+      if (raw.matchMode === 'fuzzy' || raw.matchMode === 'exact') item.matchMode = raw.matchMode
+      if (typeof raw.resultName === 'string') item.resultName = raw.resultName
+      if (typeof raw.outputName === 'string') item.outputName = raw.outputName
+      if (typeof raw.pickedId === 'string') item.pickedId = raw.pickedId
+      out[dirName] = item
+    }
+    return out
+  }
+
+  /** 只重查指定目录（步骤 5 的行内「重新查询」） */
+  function onlyParamOf(params: unknown): string[] | null {
+    if (!isObj(params) || !Array.isArray(params.only)) return null
+    const only = params.only.filter((item): item is string => typeof item === 'string' && item !== '')
+    return only.length > 0 ? only : null
+  }
+
   ipcMain.handle(
     FENXI_IPC.LIST_MATERIALS,
     (_event, params: unknown): FenxiResult<{ materials: FenxiMaterial[]; lastDirs: string[] }> => {
@@ -665,6 +703,31 @@ export function registerFenxiToolsHandlers(): void {
     }
   )
 
+  ipcMain.handle(
+    FENXI_IPC.REMOVE_FROM_LIST,
+    (_event, params: unknown): FenxiResult<{ materials: FenxiMaterial[]; lastDirs: string[] }> => {
+      try {
+        const config = readConfig()
+        const rawNames = isObj(params) && Array.isArray(params.names) ? params.names : []
+        const names = new Set(rawNames.filter((item): item is string => typeof item === 'string'))
+        if (names.size === 0) return { ok: false, error: '没有指定要移除的目录' }
+
+        // 只改「本次导入」清单，磁盘上的目录与 req.json 原样保留
+        const lastDirs = config.lastDirs.filter((name) => !names.has(name))
+        const next = lastDirs.length === config.lastDirs.length ? config : writeConfig({ lastDirs })
+        mlog(TAG, `已从列表移除 ${[...names].join('、')}`)
+        return {
+          ok: true,
+          materials: filterMaterials(scanMaterials(next.workDir), dirsParamOf(params)),
+          lastDirs: next.lastDirs
+        }
+      } catch (e) {
+        merror(TAG, '从列表移除失败:', e)
+        return { ok: false, error: `从列表移除失败：${(e as Error).message}` }
+      }
+    }
+  )
+
   // ——— 步骤 5：汇总 ———
 
   ipcMain.handle(
@@ -683,64 +746,145 @@ export function registerFenxiToolsHandlers(): void {
     }
   )
 
-  ipcMain.handle(
-    FENXI_IPC.SUMMARY_PREVIEW,
-    async (_event): Promise<FenxiResult<{ rows: FenxiSummaryRow[] }>> => {
-      const config = readConfig()
-      const materials = scanMaterials(config.workDir)
-      if (materials.length === 0) return { ok: false, error: '工作目录下还没有任何带 req.json 的素材目录' }
+  /**
+   * 扫描 + 查库，产出汇总行。预览与执行共用同一套规则，避免两边判定漂移。
+   *
+   * 单行优先级：手动查询参数 > 目录名推断；手动结果名 > 库命中行 > 手动点选的候选。
+   * mode='run' 时，命中多条但没点选的记为 skipped（不输出）。
+   */
+  async function resolveSummaryRows(
+    config: FenxiConfig,
+    dirs: string[] | null,
+    overrides: FenxiSummaryOverrides,
+    only: string[] | null,
+    mode: 'preview' | 'run'
+  ): Promise<FenxiSummaryRow[]> {
+    let materials = filterMaterials(scanMaterials(config.workDir), dirs)
+    if (only) materials = filterMaterials(materials, only)
 
-      const rows: FenxiSummaryRow[] = materials.map((material, index) => ({
+    const rows: FenxiSummaryRow[] = materials.map((material, index) => {
+      const ov = overrides[material.dirName] ?? {}
+      const editedParam = (ov.queryParam ?? '').trim()
+      return {
         index: index + 1,
         dirName: material.dirName,
-        queryParam: material.queryParam,
+        dirQueryParam: material.queryParam,
+        queryParam: editedParam !== '' ? editedParam : material.queryParam,
+        queryEdited: editedParam !== '',
+        matchMode: ov.matchMode ?? 'exact',
         resultName: NOT_FOUND,
-        status: material.queryParam ? 'not_found' : 'bad_dir_name',
+        nameEdited: false,
+        outputName: normalizeOutputName(ov.outputName ?? ''),
+        status: 'not_found' as FenxiSummaryStatus,
         candidates: [],
+        pickedId: '',
         outputFile: null,
         storyUid: 0,
-        message: material.queryParam ? '' : '目录名取不到查询参数'
-      }))
+        message: ''
+      }
+    })
+    if (rows.length === 0) return rows
 
-      const target = dbTargetOf(config)
-      let conn: any = null
-      try {
-        conn = await connectDatabase(config)
-        const cache = new Map<string, FenxiTaskRow[]>()
-        for (const row of rows) {
-          if (!row.queryParam) continue
-          let found = cache.get(row.queryParam)
-          if (!found) {
-            found = await queryTasks(conn, target.database, row.queryParam)
-            cache.set(row.queryParam, found)
-          }
-          if (found.length === 0) {
-            row.status = 'not_found'
-            row.message = '库里命中 0 条'
-            continue
-          }
-          if (found.length === 1) {
-            const chosen = found[0]
-            const rawName = chosen[RESULT_NAME_COLUMN]
-            if (rawName === undefined || rawName === null || String(rawName).trim() === '') {
-              row.status = 'not_found'
-              row.message = '命中行的 task_id 为空'
-              continue
-            }
-            row.resultName = String(rawName).trim()
-            row.status = 'ok'
-            continue
-          }
-          row.status = 'multiple'
-          row.candidates = found
-          row.message = `命中 ${found.length} 条，请在下方选择`
+    const target = dbTargetOf(config)
+    const conn = await connectDatabase(config)
+    try {
+      const cache = new Map<string, FenxiTaskRow[]>()
+      for (const row of rows) {
+        const ov = overrides[row.dirName] ?? {}
+        const manualName = (ov.resultName ?? '').trim()
+
+        if (!row.queryParam && manualName === '') {
+          row.status = 'bad_dir_name'
+          row.message = row.queryEdited ? '查询参数为空' : '目录名取不到查询参数，可手动填写'
+          continue
         }
+
+        let found: FenxiTaskRow[] = []
+        if (row.queryParam) {
+          const cacheKey = `${row.matchMode}|${row.queryParam}`
+          const cached = cache.get(cacheKey)
+          if (cached) {
+            found = cached
+          } else {
+            found = await queryTasks(conn, target.database, row.queryParam, row.matchMode)
+            cache.set(cacheKey, found)
+          }
+        }
+
+        // 手动结果名最大：不管库里查没查到，直接按用户填的输出
+        if (manualName !== '') {
+          row.resultName = manualName
+          row.nameEdited = true
+          row.status = 'ok'
+          row.message = found.length === 0 ? '结果名为手动指定（库里未命中）' : '结果名为手动指定'
+          continue
+        }
+
+        if (found.length === 0) {
+          row.status = 'not_found'
+          row.message =
+            row.matchMode === 'fuzzy' ? '模糊查询命中 0 条，换个关键词试试' : '库里精准命中 0 条'
+          continue
+        }
+
+        if (found.length === 1) {
+          const rawName = found[0][RESULT_NAME_COLUMN]
+          if (rawName === undefined || rawName === null || String(rawName).trim() === '') {
+            row.status = 'not_found'
+            row.message = '命中行的 task_id 为空'
+            continue
+          }
+          row.resultName = String(rawName).trim()
+          row.status = 'ok'
+          continue
+        }
+
+        row.candidates = found
+        const pickedId = (ov.pickedId ?? '').trim()
+        const picked = pickedId ? found.find((item) => String(item.id) === pickedId) : null
+        if (picked) {
+          const rawName = picked[RESULT_NAME_COLUMN]
+          row.pickedId = pickedId
+          if (rawName === undefined || rawName === null || String(rawName).trim() === '') {
+            row.status = 'not_found'
+            row.message = '选中行的 task_id 为空'
+            continue
+          }
+          row.resultName = String(rawName).trim()
+          row.status = 'ok'
+          row.message = `已选择第 ${found.indexOf(picked) + 1} 条（共 ${found.length} 条）`
+          continue
+        }
+        row.status = mode === 'run' ? 'skipped' : 'multiple'
+        row.message =
+          mode === 'run'
+            ? `命中 ${found.length} 条，未选择（结果名 = ${NOT_FOUND}）`
+            : `命中 ${found.length} 条，请点选一条`
+      }
+      return rows
+    } finally {
+      await conn.end().catch(() => undefined)
+    }
+  }
+
+  ipcMain.handle(
+    FENXI_IPC.SUMMARY_PREVIEW,
+    async (_event, params: unknown): Promise<FenxiResult<{ rows: FenxiSummaryRow[] }>> => {
+      const config = readConfig()
+      try {
+        // 汇总范围跟随步骤 4 的当前清单（移除过的不再参与），不传就扫全部
+        const rows = await resolveSummaryRows(
+          config,
+          dirsParamOf(params),
+          overridesParamOf(params),
+          onlyParamOf(params),
+          'preview'
+        )
+        if (rows.length === 0) return { ok: false, error: '当前范围内还没有任何带 req.json 的素材目录' }
         return { ok: true, rows }
       } catch (e) {
         merror(TAG, '汇总预览失败:', e)
         return { ok: false, error: `汇总预览失败：${(e as Error).message}` }
-      } finally {
-        if (conn) await conn.end().catch(() => undefined)
       }
     }
   )
@@ -749,71 +893,20 @@ export function registerFenxiToolsHandlers(): void {
     FENXI_IPC.SUMMARY_RUN,
     async (_event, params: unknown): Promise<FenxiResult<{ result: FenxiSummaryResult }>> => {
       const config = readConfig()
-      const picks: FenxiSummaryPicks = isObj(params) && isObj(params.picks) ? (params.picks as FenxiSummaryPicks) : {}
-      const materials = scanMaterials(config.workDir)
-      if (materials.length === 0) return { ok: false, error: '工作目录下还没有任何带 req.json 的素材目录' }
-
-      const rows: FenxiSummaryRow[] = materials.map((material, index) => ({
-        index: index + 1,
-        dirName: material.dirName,
-        queryParam: material.queryParam,
-        resultName: NOT_FOUND,
-        status: material.queryParam ? 'not_found' : 'bad_dir_name',
-        candidates: [],
-        outputFile: null,
-        storyUid: 0,
-        message: material.queryParam ? '' : '目录名取不到查询参数'
-      }))
-
-      const target = dbTargetOf(config)
-      let conn: any = null
+      let rows: FenxiSummaryRow[]
       try {
-        conn = await connectDatabase(config)
-        const cache = new Map<string, FenxiTaskRow[]>()
-        for (const row of rows) {
-          if (!row.queryParam) continue
-          let found = cache.get(row.queryParam)
-          if (!found) {
-            found = await queryTasks(conn, target.database, row.queryParam)
-            cache.set(row.queryParam, found)
-          }
-          if (found.length === 0) {
-            row.status = 'not_found'
-            row.message = '库里命中 0 条'
-            continue
-          }
-          let chosen: FenxiTaskRow | null = null
-          if (found.length === 1) {
-            chosen = found[0]
-          } else {
-            const pickedId = picks[row.queryParam] ?? ''
-            if (pickedId === '') {
-              row.status = 'skipped'
-              row.message = `命中 ${found.length} 条，未选择（结果名 = ${NOT_FOUND}）`
-              continue
-            }
-            chosen = found.find((item) => String(item.id) === String(pickedId)) ?? null
-            if (!chosen) {
-              row.status = 'multiple'
-              row.message = `命中 ${found.length} 条，选择已失效，请重新选择`
-              continue
-            }
-          }
-          const rawName = chosen?.[RESULT_NAME_COLUMN]
-          if (rawName === undefined || rawName === null || String(rawName).trim() === '') {
-            row.status = 'not_found'
-            row.message = '命中行的 task_id 为空'
-            continue
-          }
-          row.resultName = String(rawName).trim()
-          row.status = 'ok'
-        }
+        rows = await resolveSummaryRows(
+          config,
+          dirsParamOf(params),
+          overridesParamOf(params),
+          null,
+          'run'
+        )
       } catch (e) {
         merror(TAG, '汇总查询失败:', e)
         return { ok: false, error: `汇总查询失败：${(e as Error).message}` }
-      } finally {
-        if (conn) await conn.end().catch(() => undefined)
       }
+      if (rows.length === 0) return { ok: false, error: '当前范围内还没有任何带 req.json 的素材目录' }
 
       try {
         const result = outputSummary({

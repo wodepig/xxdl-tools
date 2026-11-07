@@ -57,13 +57,15 @@ export const FENXI_IPC = {
   READ_REQ: 'fenxi-tools:read-req',
   /** 保存 req.json（会做 JSON 校验） */
   SAVE_REQ: 'fenxi-tools:save-req',
+  /** 把素材目录从列表里移除（只改清单，不动磁盘上的目录与 req.json） */
+  REMOVE_FROM_LIST: 'fenxi-tools:remove-from-list',
 
   /** 保存汇总输出配置（result 目录里的汇总文件名） */
   SAVE_OUTPUT_CONFIG: 'fenxi-tools:save-output-config',
 
-  /** 汇总预览：扫描 + 查库，返回每个目录的命中情况（多条时给出候选） */
+  /** 汇总预览：扫描 + 查库，返回每个目录的命中情况（多条时给出候选，可带手动覆盖项） */
   SUMMARY_PREVIEW: 'fenxi-tools:summary-preview',
-  /** 执行汇总：按 picks 输出 result/ 与对照表 */
+  /** 执行汇总：按覆盖项与点选结果输出 result/ 与对照表 */
   SUMMARY_RUN: 'fenxi-tools:summary-run',
 
   /** 列出可清理的目录（result/ + 素材目录） */
@@ -283,15 +285,31 @@ export type FenxiSummaryStatus =
   /** 处理出错 */
   | 'error'
 
+/** 查询参数的匹配方式：精准 task_name = ? / 模糊 task_name LIKE %?% */
+export type FenxiSummaryMatchMode = 'exact' | 'fuzzy'
+
 export interface FenxiSummaryRow {
   index: number
   dirName: string
+  /** 目录名推断出的原始查询参数（不会被覆盖项改写） */
+  dirQueryParam: string | null
+  /** 实际使用的查询参数（可能是手动改过的） */
   queryParam: string | null
+  /** 查询参数是否来自手动指定 */
+  queryEdited: boolean
+  /** 查询参数的匹配方式 */
+  matchMode: FenxiSummaryMatchMode
   /** 结果名（task_id），未命中为「未找到」 */
   resultName: string
+  /** 结果名是否来自手动指定 */
+  nameEdited: boolean
+  /** 输出文件名（不含 .json），空表示跟随结果名 */
+  outputName: string
   status: FenxiSummaryStatus
   /** 命中多条时的候选行 */
   candidates: FenxiTaskRow[]
+  /** 命中多条时当前选中的候选行 id（'' 表示未选） */
+  pickedId: string
   /** 实际输出文件名（相对 result 目录） */
   outputFile: string | null
   /** storyUid 被替换的处数 */
@@ -299,8 +317,21 @@ export interface FenxiSummaryRow {
   message: string
 }
 
-/** 执行汇总时传入的选择：queryParam -> 选中的行 id（'' 表示不使用） */
-export type FenxiSummaryPicks = Record<string, string>
+/** 单行的用户覆盖项（键是素材目录名，避免同名查询参数互相串） */
+export interface FenxiSummaryOverride {
+  /** 手动指定的查询参数 */
+  queryParam?: string
+  /** 查询参数的匹配方式 */
+  matchMode?: FenxiSummaryMatchMode
+  /** 手动指定的结果名（task_id），优先于库查询结果 */
+  resultName?: string
+  /** 手动指定的输出文件名（不含 .json），空表示跟随结果名 */
+  outputName?: string
+  /** 命中多条时选中的候选行 id */
+  pickedId?: string
+}
+
+export type FenxiSummaryOverrides = Record<string, FenxiSummaryOverride>
 
 export interface FenxiSummaryResult {
   /** 输出目录（result/） */

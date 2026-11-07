@@ -20,6 +20,7 @@ import type {
   FenxiCreateResult,
   FenxiListEntry,
   FenxiMaterial,
+  FenxiSummaryMatchMode,
   FenxiSummaryRow,
   FenxiSummaryResult
 } from '../../shared/types/fenxi-tools'
@@ -52,6 +53,20 @@ export const RESULT_NAME_COLUMN = 'task_id'
 
 /** 查不到结果时的占位结果名 */
 export const NOT_FOUND = '未找到'
+
+/**
+ * 查询参数的匹配条件：
+ *   exact -> task_name = 值
+ *   fuzzy -> task_name LIKE %值%，值里的 % _ \ 转义成字面量
+ */
+export function taskQueryOf(
+  queryParam: string,
+  mode: FenxiSummaryMatchMode = 'exact'
+): { operator: '=' | 'LIKE'; value: string } {
+  if (mode !== 'fuzzy') return { operator: '=', value: queryParam }
+  const escaped = queryParam.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+  return { operator: 'LIKE', value: `%${escaped}%` }
+}
 
 /** 目录名分隔符与取段下标 */
 const DIR_SEPARATOR = '.'
@@ -436,6 +451,18 @@ export function normalizeMapFileName(raw: string): string {
   return /\.json$/i.test(cleaned) ? cleaned : `${cleaned}.json`
 }
 
+/**
+ * 规范化单行的输出文件名（不含扩展名）：
+ * 去掉非法字符与用户可能手填的 .json 后缀，空则返回 '' 交给调用方回落。
+ */
+export function normalizeOutputName(raw: string): string {
+  const trimmed = (raw ?? '').trim()
+  if (trimmed === '') return ''
+  const cleaned = basename(trimmed.replace(/[\\/:*?"<>|]/g, '')).trim().replace(/\.json$/i, '')
+  if (cleaned === '' || cleaned === '.' || cleaned === '..') return ''
+  return cleaned
+}
+
 export interface OutputSummaryParams {
   workDir: string
   rows: FenxiSummaryRow[]
@@ -482,13 +509,15 @@ export function outputSummary(params: OutputSummaryParams): FenxiSummaryResult {
     }
 
     try {
-      const { name, duplicated } = uniqueName(row.resultName, used)
+      // 手填了输出名就用它，否则跟随结果名
+      const base = normalizeOutputName(row.outputName) || normalizeOutputName(row.resultName) || NOT_FOUND
+      const { name, duplicated } = uniqueName(base, used)
       const outName = `${name}.json`
       const outPath = join(resultDir, outName)
       if (duplicated) {
         row.message = row.message
-          ? `${row.message}；结果名重复，已重命名为 ${outName}`
-          : `结果名重复，已重命名为 ${outName}`
+          ? `${row.message}；输出名重复，已重命名为 ${outName}`
+          : `输出名重复，已重命名为 ${outName}`
       }
       copyFileSync(src, outPath)
       const transformed = transformReq(readFileSync(outPath, 'utf-8'))

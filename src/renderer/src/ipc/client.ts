@@ -49,7 +49,7 @@ import type {
   FenxiReqContent,
   FenxiResult,
   FenxiState,
-  FenxiSummaryPicks,
+  FenxiSummaryOverrides,
   FenxiSummaryResult,
   FenxiSummaryRow
 } from '../../../shared/types/fenxi-tools'
@@ -416,15 +416,28 @@ export const ipcClient = {
     ): Promise<FenxiResult<{ materials: FenxiMaterial[]; lastDirs: string[] }>> =>
       invokeIpc(FENXI_IPC.SAVE_REQ, { dirName, text, dirs }),
 
+    removeFromList: (
+      names: string[],
+      dirs?: string[]
+    ): Promise<FenxiResult<{ materials: FenxiMaterial[]; lastDirs: string[] }>> =>
+      invokeIpc(FENXI_IPC.REMOVE_FROM_LIST, { names, dirs }),
+
     saveOutputConfig: (
       mapFileName: string
     ): Promise<FenxiResult<{ state: FenxiState; mapFileName: string }>> =>
       invokeIpc(FENXI_IPC.SAVE_OUTPUT_CONFIG, { mapFileName }),
 
-    summaryPreview: (): Promise<FenxiResult<{ rows: FenxiSummaryRow[] }>> =>
-      invokeIpc(FENXI_IPC.SUMMARY_PREVIEW),
-    summaryRun: (picks: FenxiSummaryPicks): Promise<FenxiResult<{ result: FenxiSummaryResult }>> =>
-      invokeIpc(FENXI_IPC.SUMMARY_RUN, { picks }),
+    summaryPreview: (params: {
+      dirs?: string[]
+      overrides?: FenxiSummaryOverrides
+      only?: string[]
+    }): Promise<FenxiResult<{ rows: FenxiSummaryRow[] }>> =>
+      invokeIpc(FENXI_IPC.SUMMARY_PREVIEW, params),
+    summaryRun: (params: {
+      dirs?: string[]
+      overrides?: FenxiSummaryOverrides
+    }): Promise<FenxiResult<{ result: FenxiSummaryResult }>> =>
+      invokeIpc(FENXI_IPC.SUMMARY_RUN, params),
 
     listCleanTargets: (): Promise<FenxiResult<{ targets: FenxiCleanTarget[]; workDir: string }>> =>
       invokeIpc(FENXI_IPC.LIST_CLEAN_TARGETS),

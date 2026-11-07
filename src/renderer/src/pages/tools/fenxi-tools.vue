@@ -19,6 +19,9 @@ import type {
   FenxiMaterial,
   FenxiParseResult,
   FenxiState,
+  FenxiSummaryMatchMode,
+  FenxiSummaryOverride,
+  FenxiSummaryOverrides,
   FenxiSummaryResult,
   FenxiSummaryRow
 } from '../../../../shared/types/fenxi-tools'
@@ -415,7 +418,30 @@ async function loadMaterials(): Promise<void> {
 
 function toggleScope(): void {
   onlyLastImport.value = !onlyLastImport.value
+  // 范围变了，之前的扫描结果与选择都作废
+  summaryRows.value = []
+  summaryResult.value = null
   void loadMaterials()
+}
+
+/** 汇总范围说明：跟随步骤 4 的清单（删过的不再参与） */
+const summaryScope = computed(() => {
+  const total = state.value?.materialCount ?? 0
+  return materialFilter.value
+    ? `本次清单 ${materialFilter.value.length} 个（工作目录下共 ${total} 个）`
+    : `工作目录下全部 ${total} 个`
+})
+
+/** 只从列表移除：改「本次导入」清单，磁盘上的目录和 req.json 都不动 */
+async function removeFromList(dirName: string): Promise<void> {
+  const res = await ipcClient.fenxiTools.removeFromList([dirName], materialFilter.value)
+  if (!res.ok) {
+    notify(res.error, 'error')
+    return
+  }
+  materials.value = res.materials
+  if (state.value) state.value.config.lastDirs = res.lastDirs
+  notify(`已从列表移除「${dirName}」（磁盘文件未动）`)
 }
 
 async function openMaterial(dirName: string): Promise<void> {
@@ -466,10 +492,121 @@ async function saveReq(): Promise<void> {
 
 // ——— 步骤 5：汇总 ———
 const summaryRows = ref<FenxiSummaryRow[]>([])
-const picks = ref<Record<string, string>>({})
 const summaryResult = ref<FenxiSummaryResult | null>(null)
 const summarizing = ref(false)
+/** 正在重查的行（目录名），用于按钮 loading 态 */
+const requeryingDir = ref('')
 const mapFileNameInput = ref('fenxi_tools.json')
+/** 新扫描出来的行用哪种匹配方式（已有行各自保留） */
+const defaultMatchMode = ref<FenxiSummaryMatchMode>('exact')
+
+/** 把界面上的可编辑字段收成覆盖项，键是素材目录名 */
+function buildOverrides(only?: string[]): FenxiSummaryOverrides {
+  const out: FenxiSummaryOverrides = {}
+  for (const row of summaryRows.value) {
+    if (only && !only.includes(row.dirName)) continue
+    const item: FenxiSummaryOverride = { matchMode: row.matchMode }
+    if (row.queryEdited) item.queryParam = row.queryParam ?? ''
+    if (row.nameEdited) item.resultName = row.resultName
+    if (row.outputName.trim() !== '') item.outputName = row.outputName
+    if (row.pickedId) item.pickedId = row.pickedId
+    out[row.dirName] = item
+  }
+  return out
+}
+
+function setQueryParam(row: FenxiSummaryRow, event: Event): void {
+  const value = (event.target as HTMLInputElement).value
+  row.queryParam = value
+  row.queryEdited = value.trim() !== ''
+}
+
+/** 精准 / 模糊 互切 */
+function toggleMatchMode(row: FenxiSummaryRow): void {
+  row.matchMode = row.matchMode === 'fuzzy' ? 'exact' : 'fuzzy'
+}
+
+/** 全部行统一切换匹配方式 */
+function setAllMatchMode(mode: FenxiSummaryMatchMode): void {
+  for (const row of summaryRows.value) row.matchMode = mode
+}
+
+/** 顶部「全部精准 / 全部模糊」：同时作为下次扫描的默认值 */
+function chooseMatchMode(mode: FenxiSummaryMatchMode): void {
+  defaultMatchMode.value = mode
+  setAllMatchMode(mode)
+}
+
+function setOutputName(row: FenxiSummaryRow, event: Event): void {
+  row.outputName = (event.target as HTMLInputElement).value
+}
+
+/** 查询参数改回跟目录名一致：清掉覆盖，下次查询按目录名推断 */
+function resetQueryParam(row: FenxiSummaryRow): void {
+  row.queryParam = row.dirQueryParam
+  row.queryEdited = false
+}
+
+/** 清空查询参数时还原成目录名推断值，避免界面显示空但实际仍按目录名查 */
+function onQueryBlur(row: FenxiSummaryRow): void {
+  if ((row.queryParam ?? '').trim() === '') {
+    row.queryParam = row.dirQueryParam
+    row.queryEdited = false
+  }
+}
+
+/** 点选候选：再点一次取消选择 */
+function pickCandidate(row: FenxiSummaryRow, id: string): void {
+  row.pickedId = row.pickedId === id ? '' : id
+}
+
+/** 行内展示用的结果名：命中多条时跟随已点选的候选 */
+function rowResultName(row: FenxiSummaryRow): string {
+  if (row.nameEdited) return row.resultName
+  const picked = row.candidates.find((c) => String(c.id) === row.pickedId)
+  if (picked) return String(picked.task_id ?? '').trim() || NOT_FOUND_TEXT
+  return row.resultName
+}
+
+const NOT_FOUND_TEXT = '未找到'
+
+/** 状态徽章配色 */
+function statusColor(status: FenxiSummaryRow['status']): { bg: string; fg: string } {
+  if (status === 'ok') return { bg: '#10b98118', fg: '#10b981' }
+  if (status === 'multiple') return { bg: '#f59e0b18', fg: '#f59e0b' }
+  if (status === 'skipped') return { bg: '#94a3b818', fg: '#94a3b8' }
+  return { bg: '#ef444418', fg: '#ef4444' }
+}
+
+async function requeryRow(row: FenxiSummaryRow): Promise<void> {
+  requeryingDir.value = row.dirName
+  try {
+    const res = await ipcClient.fenxiTools.summaryPreview({
+      dirs: materialFilter.value,
+      overrides: buildOverrides([row.dirName]),
+      only: [row.dirName]
+    })
+    if (!res.ok) {
+      notify(res.error, 'error')
+      return
+    }
+    const updated = res.rows[0]
+    if (!updated) {
+      notify('该目录已不在当前范围内，请整体重新扫描', 'error')
+      return
+    }
+    const at = summaryRows.value.findIndex((item) => item.dirName === row.dirName)
+    if (at >= 0) summaryRows.value.splice(at, 1, updated)
+    notify(
+      updated.status === 'ok'
+        ? `重新查询完成：${updated.resultName}`
+        : `重新查询完成：${SUMMARY_STATUS_TEXT[updated.status]}`,
+      updated.status === 'ok' ? 'success' : 'info'
+    )
+  } finally {
+    requeryingDir.value = ''
+  }
+}
 
 async function saveOutputConfig(): Promise<void> {
   busy.value = true
@@ -507,17 +644,25 @@ async function cleanResultOnly(): Promise<void> {
 async function previewSummary(): Promise<void> {
   summarizing.value = true
   try {
-    const res = await ipcClient.fenxiTools.summaryPreview()
+    // 整体重扫：保留已填的查询参数 / 结果名 / 输出名，但丢弃旧的选中状态
+    const overrides = buildOverrides()
+    for (const item of Object.values(overrides)) item.pickedId = undefined
+    const res = await ipcClient.fenxiTools.summaryPreview({
+      dirs: materialFilter.value,
+      overrides
+    })
     if (!res.ok) {
       notify(res.error, 'error')
       return
     }
-    summaryRows.value = res.rows
-    picks.value = {}
+    const known = new Set(summaryRows.value.map((r) => r.dirName))
+    summaryRows.value = res.rows.map((row) =>
+      known.has(row.dirName) ? row : { ...row, matchMode: defaultMatchMode.value }
+    )
     summaryResult.value = null
     const multiple = res.rows.filter((r) => r.status === 'multiple').length
     notify(
-      multiple > 0 ? `扫描完成，${multiple} 个目录命中多条，请选择后执行` : '扫描完成，可以直接执行汇总',
+      multiple > 0 ? `扫描完成，${multiple} 个目录命中多条，请点选后执行` : '扫描完成，可以直接执行汇总',
       multiple > 0 ? 'info' : 'success'
     )
   } finally {
@@ -528,7 +673,10 @@ async function previewSummary(): Promise<void> {
 async function runSummary(): Promise<void> {
   summarizing.value = true
   try {
-    const res = await ipcClient.fenxiTools.summaryRun(picks.value)
+    const res = await ipcClient.fenxiTools.summaryRun({
+      dirs: materialFilter.value,
+      overrides: buildOverrides()
+    })
     if (!res.ok) {
       notify(res.error, 'error')
       return
@@ -1016,7 +1164,11 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
       <!-- ───────── 步骤 4 ───────── -->
       <section v-else-if="step === 3" class="fx-card">
         <h3 class="fx-title">编辑 req.json</h3>
-        <p class="fx-desc">左侧选素材目录，右侧直接改 JSON 后保存。保存前会做 JSON 校验，不合法不会落盘。</p>
+        <p class="fx-desc">
+          左侧选素材目录，右侧直接改 JSON 后保存。保存前会做 JSON 校验，不合法不会落盘。
+          列表右侧的 <UIcon name="i-heroicons-x-mark" size="12" /> 只把目录从清单里移除，**不会删除磁盘上的目录和
+          req.json**；要真删目录请用「工作目录」步骤里的清理功能。
+        </p>
 
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <button class="fx-btn" :disabled="busy" @click="loadMaterials">刷新</button>
@@ -1045,26 +1197,36 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
             <input v-model="materialQuery" class="fx-input" placeholder="搜索目录名 / 标题" />
             <div class="fx-table-wrap mt-2 min-h-0 flex-1">
               <div v-if="filteredMaterials.length === 0" class="fx-empty">没有素材目录</div>
-              <button
+              <div
                 v-for="m in filteredMaterials"
                 :key="m.dirName"
-                class="fx-list-item"
+                class="fx-list-row"
                 :class="{ 'is-active': currentDir === m.dirName }"
-                @click="openMaterial(m.dirName)"
               >
-                <div class="flex items-center gap-2">
-                  <span class="truncate text-[13px]" :style="{ color: 'var(--text-primary)' }">{{ m.dirName }}</span>
-                  <UIcon
-                    v-if="!m.valid"
-                    name="i-heroicons-exclamation-triangle"
-                    size="13"
-                    style="color: #ef4444"
-                  />
-                </div>
-                <div class="truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                  {{ formatSize(m.size) }} · {{ formatTime(m.updatedAt) }}
-                </div>
-              </button>
+                <button class="fx-list-item" @click="openMaterial(m.dirName)">
+                  <div class="flex items-center gap-2">
+                    <span class="truncate text-[13px]" :style="{ color: 'var(--text-primary)' }">
+                      {{ m.dirName }}
+                    </span>
+                    <UIcon
+                      v-if="!m.valid"
+                      name="i-heroicons-exclamation-triangle"
+                      size="13"
+                      style="color: #ef4444"
+                    />
+                  </div>
+                  <div class="truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
+                    {{ formatSize(m.size) }} · {{ formatTime(m.updatedAt) }}
+                  </div>
+                </button>
+                <button
+                  class="fx-list-del"
+                  title="从列表移除（不删除磁盘文件）"
+                  @click.stop="removeFromList(m.dirName)"
+                >
+                  <UIcon name="i-heroicons-x-mark" size="14" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1099,8 +1261,8 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
       </section>
 
       <!-- ───────── 步骤 5 ───────── -->
-      <section v-else class="space-y-4">
-        <div class="fx-card">
+      <section v-else class="flex h-full min-h-0 flex-col gap-4">
+        <div class="fx-card shrink-0">
           <h3 class="fx-title">输出配置</h3>
           <p class="fx-desc">
             汇总完成后，<code class="fx-code">result/</code> 里除了每个素材各自的
@@ -1119,13 +1281,56 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
           </div>
         </div>
 
-        <div class="fx-card">
+        <div class="fx-card" :class="{ 'fx-summary-card': summaryRows.length > 0 }">
           <h3 class="fx-title">汇总输出</h3>
         <p class="fx-desc">
           按目录名查 <code class="fx-code">seentao_course_task</code> 拿 task_id，复制 req.json 到
           <code class="fx-code">result/</code>，做占位符替换（数据集ID / 数据集PUID / 故事板id / storyUid
-          等），并写出对照表。
+          等），并写出对照表。汇总范围跟随第四步的清单（在第四步被移除的目录不会参与），可随时切换。
         </p>
+
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <label
+            class="flex cursor-pointer items-center gap-2 text-[12px]"
+            :class="{ 'fx-scope-off': lastDirs.length === 0 }"
+            :style="{ color: 'var(--text-secondary)' }"
+          >
+            <input
+              type="checkbox"
+              class="fx-check"
+              :disabled="lastDirs.length === 0"
+              :checked="onlyLastImport && lastDirs.length > 0"
+              @change="toggleScope"
+            />
+            只汇总本次清单的目录
+          </label>
+          <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            汇总范围：{{ summaryScope }}
+          </span>
+        </div>
+
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">匹配方式</span>
+          <button
+            class="fx-mode"
+            :class="{ 'is-on': defaultMatchMode === 'exact' }"
+            :disabled="summarizing"
+            @click="chooseMatchMode('exact')"
+          >
+            全部精准
+          </button>
+          <button
+            class="fx-mode"
+            :class="{ 'is-on': defaultMatchMode === 'fuzzy' }"
+            :disabled="summarizing"
+            @click="chooseMatchMode('fuzzy')"
+          >
+            全部模糊
+          </button>
+          <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            模糊为 task_name LIKE %值%；单行可在表格里单独切换
+          </span>
+        </div>
 
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <button class="fx-btn" :disabled="summarizing" @click="previewSummary">
@@ -1148,53 +1353,131 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
           </button>
         </div>
 
-        <div v-if="summaryRows.length > 0" class="fx-table-wrap mt-3">
-          <table class="fx-table">
+        <div v-if="summaryRows.length > 0" class="fx-table-wrap fx-table-fill mt-3">
+          <table class="fx-table fx-table-edit">
             <thead>
               <tr>
-                <th style="width: 40px">#</th>
-                <th>素材目录</th>
-                <th style="width: 160px">查询参数</th>
-                <th style="width: 90px">状态</th>
-                <th style="width: 240px">命中多条时选择</th>
-                <th style="width: 160px">结果名 / 输出</th>
-                <th>说明</th>
+                <th style="width: 34px">#</th>
+                <th style="width: 340px">查询参数（可改 / 精准·模糊）</th>
+                <th style="width: 80px">状态</th>
+                <th style="width: 300px">命中多条时点选</th>
+                <th style="width: 220px">输出文件名（可改）</th>
+                <th style="min-width: 170px">说明</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in summaryRows" :key="row.dirName">
+              <tr v-for="row in summaryRows" :key="row.dirName" :title="row.dirName">
                 <td :style="{ color: 'var(--text-muted)' }">{{ row.index }}</td>
-                <td>{{ row.dirName }}</td>
-                <td class="fx-mono">{{ row.queryParam ?? '—' }}</td>
+                <td>
+                  <div class="fx-edit-cell">
+                    <input
+                      class="fx-input fx-input-sm"
+                      :value="row.queryParam ?? ''"
+                      placeholder="填 task_name"
+                      :title="`素材目录：${row.dirName}`"
+                      :disabled="summarizing"
+                      @input="setQueryParam(row, $event)"
+                      @blur="onQueryBlur(row)"
+                      @keyup.enter="requeryRow(row)"
+                    />
+                    <button
+                      class="fx-mini"
+                      :disabled="summarizing"
+                      :title="`重新查询「${row.dirName}」`"
+                      @click="requeryRow(row)"
+                    >
+                      <UIcon
+                        :name="requeryingDir === row.dirName ? 'i-heroicons-arrow-path' : 'i-heroicons-magnifying-glass'"
+                        size="14"
+                        :class="{ 'fx-spin': requeryingDir === row.dirName }"
+                      />
+                    </button>
+                    <button
+                      v-if="row.queryEdited"
+                      class="fx-mini"
+                      :disabled="summarizing"
+                      title="还原成目录名推断的值"
+                      @click="resetQueryParam(row)"
+                    >
+                      <UIcon name="i-heroicons-arrow-uturn-left" size="14" />
+                    </button>
+                    <button
+                      class="fx-mode"
+                      :class="{ 'is-on': row.matchMode === 'fuzzy' }"
+                      :disabled="summarizing"
+                      :title="
+                        row.matchMode === 'fuzzy'
+                          ? '当前模糊查询：task_name LIKE %值%，点击切回精准'
+                          : '当前精准查询：task_name = 值，点击切成模糊'
+                      "
+                      @click="toggleMatchMode(row)"
+                    >
+                      {{ row.matchMode === 'fuzzy' ? '模糊' : '精准' }}
+                    </button>
+                  </div>
+                </td>
                 <td>
                   <span
                     class="fx-badge"
                     :style="{
-                      backgroundColor: row.status === 'ok' ? '#10b98118' : row.status === 'multiple' ? '#f59e0b18' : '#ef444418',
-                      color: row.status === 'ok' ? '#10b981' : row.status === 'multiple' ? '#f59e0b' : '#ef4444'
+                      backgroundColor:
+                        row.status === 'multiple' && row.pickedId
+                          ? '#8b5cf618'
+                          : statusColor(row.status).bg,
+                      color:
+                        row.status === 'multiple' && row.pickedId
+                          ? ACCENT
+                          : statusColor(row.status).fg
                     }"
                   >
-                    {{ SUMMARY_STATUS_TEXT[row.status] }}
+                    {{
+                      row.status === 'multiple' && row.pickedId
+                        ? '已选择'
+                        : SUMMARY_STATUS_TEXT[row.status]
+                    }}
                   </span>
                 </td>
                 <td>
-                  <select
-                    v-if="row.candidates.length > 0"
-                    v-model="picks[row.queryParam ?? '']"
-                    class="fx-input"
-                  >
-                    <option value="">不使用（未找到）</option>
-                    <option v-for="c in row.candidates" :key="String(c.id)" :value="String(c.id)">
-                      {{ c.task_id }} · {{ c.task_name }}
-                    </option>
-                  </select>
+                  <div v-if="row.candidates.length > 0" class="fx-cands">
+                    <button
+                      v-for="c in row.candidates"
+                      :key="String(c.id)"
+                      class="fx-cand"
+                      :class="{ 'is-picked': row.pickedId === String(c.id) }"
+                      :disabled="summarizing"
+                      :title="`选择这条：${c.task_id}`"
+                      @click="pickCandidate(row, String(c.id))"
+                    >
+                      <UIcon
+                        :name="
+                          row.pickedId === String(c.id)
+                            ? 'i-heroicons-check-circle-solid'
+                            : 'i-heroicons-circle'
+                        "
+                        size="13"
+                      />
+                      <span class="fx-cand-id">{{ c.task_id }}</span>
+                      <span class="fx-cand-name">{{ c.task_name }}</span>
+                    </button>
+                  </div>
                   <span v-else :style="{ color: 'var(--text-muted)' }">—</span>
                 </td>
-                <td class="fx-mono">
-                  {{ row.resultName }}
-                  <span v-if="row.outputFile" :style="{ color: '#10b981' }">→ {{ row.outputFile }}</span>
+                <td>
+                  <div class="fx-edit-cell">
+                    <input
+                      class="fx-input fx-input-sm"
+                      :value="row.outputName"
+                      :placeholder="rowResultName(row)"
+                      :disabled="summarizing"
+                      @input="setOutputName(row, $event)"
+                    />
+                    <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">.json</span>
+                  </div>
+                  <div v-if="row.outputFile" class="fx-mono mt-1 truncate" :style="{ color: '#10b981' }">
+                    → {{ row.outputFile }}
+                  </div>
                 </td>
-                <td :style="{ color: 'var(--text-muted)' }">{{ row.message }}</td>
+                <td :style="{ color: 'var(--text-muted)' }" class="fx-msg">{{ row.message }}</td>
               </tr>
             </tbody>
           </table>
@@ -1419,6 +1702,23 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
   border: 1px solid var(--border);
 }
 
+/* 汇总表格跟随窗口高度：卡片撑满步骤区，表格吃掉剩余空间 */
+.fx-summary-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+/* 除表格外都不参与压缩，窗口变矮时优先压表格 */
+.fx-summary-card > :not(.fx-table-fill) {
+  flex-shrink: 0;
+}
+.fx-table-fill {
+  flex: 1 1 auto;
+  min-height: 180px;
+  max-height: none;
+}
+
 .fx-table {
   width: 100%;
   border-collapse: collapse;
@@ -1449,6 +1749,137 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
   opacity: 0.55;
 }
 
+/* 汇总表格：每行都可直接编辑 */
+.fx-table-edit td {
+  padding: 8px;
+  vertical-align: top;
+}
+.fx-input-sm {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.fx-edit-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.fx-edit-cell .fx-input {
+  min-width: 0;
+  flex: 1;
+}
+.fx-mini {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 26px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.fx-mini:hover {
+  border-color: #8b5cf6;
+  color: #8b5cf6;
+}
+.fx-mini:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fx-mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.fx-mode:hover {
+  border-color: #8b5cf6;
+  color: #8b5cf6;
+}
+.fx-mode.is-on {
+  border-color: #8b5cf6;
+  background-color: #8b5cf618;
+  color: #8b5cf6;
+  font-weight: 600;
+}
+.fx-mode:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fx-cands {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fx-cand {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 4px 7px;
+  font-size: 11px;
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.fx-cand:hover {
+  border-color: #8b5cf6;
+}
+.fx-cand.is-picked {
+  border-color: #8b5cf6;
+  background-color: #8b5cf614;
+  color: #8b5cf6;
+}
+.fx-cand:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.fx-cand-id {
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+}
+.fx-cand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.fx-cand.is-picked .fx-cand-name {
+  color: inherit;
+}
+.fx-msg {
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.fx-spin {
+  animation: fx-spin 0.9s linear infinite;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .fx-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
@@ -1475,21 +1906,48 @@ const SUMMARY_STATUS_TEXT: Record<FenxiSummaryRow['status'], string> = {
   color: var(--text-muted);
 }
 
+.fx-list-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+.fx-list-row:hover {
+  background-color: var(--bg-card-hover);
+}
+.fx-list-row.is-active {
+  background-color: #8b5cf612;
+  box-shadow: inset 3px 0 0 #8b5cf6;
+}
+
 .fx-list-item {
   display: block;
-  width: 100%;
+  min-width: 0;
+  flex: 1;
   border: none;
-  border-bottom: 1px solid var(--border);
   background-color: transparent;
   padding: 8px 10px;
   text-align: left;
   cursor: pointer;
 }
-.fx-list-item:hover {
-  background-color: var(--bg-card-hover);
+
+.fx-list-del {
+  display: flex;
+  width: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background-color: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: all 0.15s;
 }
-.fx-list-item.is-active {
-  background-color: #8b5cf612;
-  box-shadow: inset 3px 0 0 #8b5cf6;
+.fx-list-row:hover .fx-list-del {
+  opacity: 1;
+}
+.fx-list-del:hover {
+  color: #ef4444;
+  background-color: #ef444414;
 }
 </style>
