@@ -87,4 +87,6 @@ export interface ImageWatermarkConfig {
   lastExtensions?: string[]
   lastPresetId?: string
   lastOutput?: OutputConfig
+  /** 上次用的文件名筛选表达式（仅视图层过滤，不参与扫描） */
+  lastNameFilter?: string
 }

@@ -55,4 +55,6 @@ export interface FileRenameConfig {
   lastSequence?: SequenceOptions
   lastOutput?: OutputConfig
   lastExtensions?: string[]
+  /** 上次用的文件名筛选表达式（仅视图层过滤，不参与扫描） */
+  lastNameFilter?: string
 }

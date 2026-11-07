@@ -11,15 +11,18 @@ import {
 } from '../../../../shared/types/image-watermark'
 import type { ImageWatermarkConfig } from '../../../../shared/types/image-watermark'
 import { renderTextAsImage, stripDataUrl } from '../../utils/watermark-text'
+import { createNameMatcher } from '../../../../shared/name-filter'
 import { useWatermarkPresets } from '../../composables/useWatermarkPresets'
 import WatermarkPresetEditor from '../../components/tools/watermark/WatermarkPresetEditor.vue'
 import OutputModePicker from '../../components/tools/OutputModePicker.vue'
+import NameFilterInput from '../../components/tools/NameFilterInput.vue'
 
 console.log('[image-watermark] 页面初始化')
 
 // ——— 目录与格式 ———
 const rootDir = ref('')
 const formats = ref<string[]>([...DEFAULT_IMAGE_FORMATS])
+const nameFilter = ref('')
 const files = ref<ScannedFile[]>([])
 const selected = ref<Set<string>>(new Set())
 const scanning = ref(false)
@@ -58,15 +61,32 @@ const applying = ref(false)
 const progress = ref<ApplyProgress | null>(null)
 const lastOutputRoot = ref('')
 
+// ——— 文件名筛选（纯视图层过滤，不触发重扫）———
+const nameMatcher = computed(() => createNameMatcher(nameFilter.value))
+const filteredFiles = computed(() => {
+  const test = nameMatcher.value
+  return test ? files.value.filter((f) => test(f.name, f.baseName)) : files.value
+})
+
 // ——— 分页 ———
 const PAGE = 60
 const visibleCount = ref(PAGE)
 
-const visibleFiles = computed(() => files.value.slice(0, visibleCount.value))
+watch(nameFilter, () => {
+  visibleCount.value = PAGE
+  // 正在预览的图被筛掉了，切到命中结果里的第一张
+  const list = filteredFiles.value
+  if (list.length > 0 && !list.some((f) => f.path === previewTarget.value)) {
+    previewTarget.value = list[0].path
+  }
+})
+
+const visibleFiles = computed(() => filteredFiles.value.slice(0, visibleCount.value))
 const selectedFiles = computed(() => files.value.filter((f) => selected.value.has(f.path)))
-const allChecked = computed(
-  () => files.value.length > 0 && selected.value.size === files.value.length
-)
+const allChecked = computed(() => {
+  const list = filteredFiles.value
+  return list.length > 0 && list.every((f) => selected.value.has(f.path))
+})
 
 // ——— 目录选择 ———
 async function selectDir(): Promise<void> {
@@ -104,9 +124,9 @@ async function runScan(): Promise<void> {
   truncated.value = res.truncated
   scanElapsed.value = res.elapsedMs
   selected.value = new Set(res.files.map((f) => f.path))
-  queueThumbs(files.value.slice(0, visibleCount.value).map((f) => f.path))
+  queueThumbs(filteredFiles.value.slice(0, visibleCount.value).map((f) => f.path))
   persist()
-  if (files.value.length > 0) previewTarget.value = files.value[0].path
+  if (filteredFiles.value.length > 0) previewTarget.value = filteredFiles.value[0].path
 }
 
 function toggleFormat(value: string): void {
@@ -156,7 +176,7 @@ function pumpThumbs(): void {
 }
 
 watch(visibleCount, () => {
-  queueThumbs(files.value.slice(0, visibleCount.value).map((f) => f.path))
+  queueThumbs(filteredFiles.value.slice(0, visibleCount.value).map((f) => f.path))
 })
 
 // ——— 勾选 ———
@@ -168,15 +188,38 @@ function toggle(path: string): void {
   if (next.has(path)) previewTarget.value = path
 }
 
+/** 全选 / 取消全选只作用于筛选命中的图片，避免误操作筛掉的那些 */
 function toggleAll(): void {
-  selected.value = allChecked.value ? new Set() : new Set(files.value.map((f) => f.path))
+  const next = new Set(selected.value)
+  if (allChecked.value) {
+    for (const f of filteredFiles.value) next.delete(f.path)
+  } else {
+    for (const f of filteredFiles.value) next.add(f.path)
+  }
+  selected.value = next
+}
+
+/** 已勾选但被文件名筛掉的数量（筛选是视图过滤，不会自动改勾选状态） */
+const outOfFilterSelectedCount = computed(() => {
+  if (!nameMatcher.value) return 0
+  const inFilter = new Set(filteredFiles.value.map((f) => f.path))
+  let n = 0
+  for (const p of selected.value) {
+    if (!inFilter.has(p)) n++
+  }
+  return n
+})
+
+/** 把勾选范围收窄到筛选结果 */
+function selectOnlyFiltered(): void {
+  selected.value = new Set(filteredFiles.value.map((f) => f.path))
 }
 
 // ——— 预设 ———
 const samplePaths = computed(() => {
   const arr: string[] = []
   if (previewTarget.value) arr.push(previewTarget.value)
-  else if (files.value[0]?.path) arr.push(files.value[0].path)
+  else if (filteredFiles.value[0]?.path) arr.push(filteredFiles.value[0].path)
   return arr
 })
 
@@ -202,7 +245,7 @@ async function onPresetDelete(id: string): Promise<void> {
 
 // ——— 单张预览 ———
 async function runPreview(): Promise<void> {
-  const target = previewTarget.value || files.value[0]?.path
+  const target = previewTarget.value || filteredFiles.value[0]?.path
   if (!target) return
   if (!selectedPreset.value) {
     previewOriginal.value = ''
@@ -341,13 +384,14 @@ function persist(): void {
       lastRootDir: rootDir.value,
       lastExtensions: formats.value,
       lastPresetId: selectedPresetId.value,
-      lastOutput: output.value
+      lastOutput: output.value,
+      lastNameFilter: nameFilter.value.trim()
     }
     ipcClient.imageWatermark.setConfig(cfg)
   }, 500)
 }
 
-watch([rootDir, formats, selectedPresetId, output], persist)
+watch([rootDir, formats, selectedPresetId, output, nameFilter], persist)
 
 onMounted(async () => {
   try {
@@ -355,6 +399,7 @@ onMounted(async () => {
     if (cfg.lastRootDir) rootDir.value = cfg.lastRootDir
     if (cfg.lastExtensions?.length) formats.value = cfg.lastExtensions
     if (cfg.lastOutput) output.value = cfg.lastOutput
+    if (cfg.lastNameFilter) nameFilter.value = cfg.lastNameFilter
   } catch (e) {
     console.error('[image-watermark] 读取配置失败:', e)
   }
@@ -449,6 +494,12 @@ onBeforeUnmount(() => {
               </label>
             </div>
 
+            <NameFilterInput
+              v-model="nameFilter"
+              :matched="filteredFiles.length"
+              :total="files.length"
+            />
+
             <p class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
               GIF 动图处理后将变为静态图，JPEG 会重新编码（画质略有损失）
             </p>
@@ -486,7 +537,10 @@ onBeforeUnmount(() => {
                 图片列表
               </span>
               <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                已选 {{ selected.size }} / {{ files.length }}
+                已选 {{ selected.size }} / 共 {{ files.length }}
+                <template v-if="nameFilter.trim()">
+                  （筛选命中 {{ filteredFiles.length }}）
+                </template>
               </span>
             </div>
             <button
@@ -515,7 +569,40 @@ onBeforeUnmount(() => {
             </p>
           </div>
 
+          <div
+            v-else-if="filteredFiles.length === 0"
+            class="flex flex-col items-center justify-center gap-2.5 py-14"
+            :style="{ color: 'var(--text-muted)' }"
+          >
+            <UIcon name="i-heroicons-funnel" size="40" class="opacity-30" />
+            <p class="text-sm">
+              没有文件名匹配「{{ nameFilter }}」的图片（共扫描到 {{ files.length }} 张）
+            </p>
+            <button
+              class="text-[11px] underline underline-offset-2"
+              :style="{ color: '#6366f1' }"
+              @click="nameFilter = ''"
+            >
+              清除筛选
+            </button>
+          </div>
+
           <div v-else class="p-4">
+            <div
+              v-if="outOfFilterSelectedCount > 0"
+              class="mb-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
+              :style="{
+                borderColor: '#f59e0b',
+                backgroundColor: 'rgba(245,158,11,0.08)',
+                color: '#d97706'
+              }"
+            >
+              <UIcon name="i-heroicons-exclamation-triangle" size="13" />
+              <span>还有 {{ outOfFilterSelectedCount }} 张被筛掉的图片处于勾选状态，执行时会一并处理</span>
+              <button class="underline underline-offset-2" @click="selectOnlyFiltered">
+                仅选筛选结果
+              </button>
+            </div>
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
               <div
                 v-for="f in visibleFiles"
@@ -568,12 +655,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <button
-              v-if="visibleCount < files.length"
+              v-if="visibleCount < filteredFiles.length"
               class="mt-3 w-full rounded-lg border py-2 text-xs transition-colors"
               :style="{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
               @click="visibleCount += 60"
             >
-              加载更多（还有 {{ files.length - visibleCount }} 张）
+              加载更多（还有 {{ filteredFiles.length - visibleCount }} 张）
             </button>
           </div>
         </div>

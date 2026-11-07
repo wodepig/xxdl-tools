@@ -13,7 +13,9 @@ import {
 } from '../../../../shared/rename-engine'
 import type { FileRenameConfig } from '../../../../shared/types/file-rename'
 import { FILE_RENAME_IPC } from '../../../../shared/types/file-rename'
+import { createNameMatcher } from '../../../../shared/name-filter'
 import OutputModePicker from '../../components/tools/OutputModePicker.vue'
+import NameFilterInput from '../../components/tools/NameFilterInput.vue'
 
 console.log('[file-rename] 页面初始化')
 
@@ -29,6 +31,7 @@ const scanError = ref('')
 const truncated = ref(false)
 const scanElapsed = ref(0)
 const extFilter = ref('')
+const nameFilter = ref('')
 const probedImageSize = ref(false)
 
 // ——— 规则 ———
@@ -98,6 +101,17 @@ const VAR_GROUPS: { title: string; items: { token: string; desc: string }[] }[] 
 function insertToken(token: string): void {
   templateRule.value.template += token
 }
+
+// ——— 文件名筛选（纯视图层过滤，不触发重扫）———
+const nameMatcher = computed(() => createNameMatcher(nameFilter.value))
+const filteredFiles = computed(() => {
+  const test = nameMatcher.value
+  return test ? files.value.filter((f) => test(f.name, f.baseName)) : files.value
+})
+
+watch(nameFilter, () => {
+  visibleCount.value = PAGE
+})
 
 // ——— 计算改名预览 ———
 const selectedFiles = computed(() => files.value.filter((f) => selected.value.has(f.path)))
@@ -188,9 +202,10 @@ watch(rule, () => {
 })
 
 // ——— 勾选 ———
-const allChecked = computed(
-  () => files.value.length > 0 && selected.value.size === files.value.length
-)
+const allChecked = computed(() => {
+  const list = filteredFiles.value
+  return list.length > 0 && list.every((f) => selected.value.has(f.path))
+})
 const selectedCount = computed(() => selected.value.size)
 
 function toggle(path: string): void {
@@ -200,8 +215,31 @@ function toggle(path: string): void {
   selected.value = next
 }
 
+/** 全选 / 取消全选只作用于筛选命中的文件，避免误操作筛掉的那些 */
 function toggleAll(): void {
-  selected.value = allChecked.value ? new Set() : new Set(files.value.map((f) => f.path))
+  const next = new Set(selected.value)
+  if (allChecked.value) {
+    for (const f of filteredFiles.value) next.delete(f.path)
+  } else {
+    for (const f of filteredFiles.value) next.add(f.path)
+  }
+  selected.value = next
+}
+
+/** 已勾选但被文件名筛掉的数量（筛选是视图过滤，不会自动改勾选状态） */
+const outOfFilterSelectedCount = computed(() => {
+  if (!nameMatcher.value) return 0
+  const inFilter = new Set(filteredFiles.value.map((f) => f.path))
+  let n = 0
+  for (const p of selected.value) {
+    if (!inFilter.has(p)) n++
+  }
+  return n
+})
+
+/** 把勾选范围收窄到筛选结果 */
+function selectOnlyFiltered(): void {
+  selected.value = new Set(filteredFiles.value.map((f) => f.path))
 }
 
 // ——— 输出目录 ———
@@ -380,13 +418,14 @@ function persist(): void {
       lastRule: rule.value,
       lastSequence: sequence.value,
       lastOutput: output.value,
-      lastExtensions: parseExt(extFilter.value)
+      lastExtensions: parseExt(extFilter.value),
+      lastNameFilter: nameFilter.value.trim()
     }
     ipcClient.fileRename.setConfig(cfg)
   }, 500)
 }
 
-watch([rootDir, output, sequence, rule], persist)
+watch([rootDir, output, sequence, rule, nameFilter], persist)
 
 async function loadConfig(): Promise<void> {
   try {
@@ -401,6 +440,7 @@ async function loadConfig(): Promise<void> {
     if (cfg.lastSequence) sequence.value = cfg.lastSequence
     if (cfg.lastOutput) output.value = cfg.lastOutput
     if (cfg.lastExtensions?.length) extFilter.value = cfg.lastExtensions.join(', ')
+    if (cfg.lastNameFilter) nameFilter.value = cfg.lastNameFilter
   } catch (e) {
     console.error('[file-rename] 读取配置失败:', e)
   }
@@ -414,7 +454,7 @@ function formatSize(bytes: number): string {
   return `${(bytes / 1048576).toFixed(1)} MB`
 }
 
-const visibleFiles = computed(() => files.value.slice(0, visibleCount.value))
+const visibleFiles = computed(() => filteredFiles.value.slice(0, visibleCount.value))
 
 onBeforeUnmount(() => {
   if (toastTimer) clearTimeout(toastTimer)
@@ -486,6 +526,11 @@ onBeforeUnmount(() => {
                 {{ scanning ? '扫描中…' : '重新扫描' }}
               </UButton>
             </div>
+            <NameFilterInput
+              v-model="nameFilter"
+              :matched="filteredFiles.length"
+              :total="files.length"
+            />
             <p
               v-if="scanError"
               class="flex items-center gap-1.5 text-xs"
@@ -523,7 +568,11 @@ onBeforeUnmount(() => {
                 文件列表
               </span>
               <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                已选 {{ selectedCount }} / {{ files.length }}，其中 {{ changedCount }} 个会改名
+                已选 {{ selectedCount }} / 共 {{ files.length }}
+                <template v-if="nameFilter.trim()">
+                  （筛选命中 {{ filteredFiles.length }}）
+                </template>
+                ，其中 {{ changedCount }} 个会改名
               </span>
             </div>
             <button
@@ -552,7 +601,40 @@ onBeforeUnmount(() => {
             </p>
           </div>
 
+          <div
+            v-else-if="filteredFiles.length === 0"
+            class="flex flex-col items-center justify-center gap-2.5 py-14"
+            :style="{ color: 'var(--text-muted)' }"
+          >
+            <UIcon name="i-heroicons-funnel" size="40" class="opacity-30" />
+            <p class="text-sm">
+              没有文件名匹配「{{ nameFilter }}」的文件（共扫描到 {{ files.length }} 个）
+            </p>
+            <button
+              class="text-[11px] underline underline-offset-2"
+              :style="{ color: '#6366f1' }"
+              @click="nameFilter = ''"
+            >
+              清除筛选
+            </button>
+          </div>
+
           <div v-else class="p-4">
+            <div
+              v-if="outOfFilterSelectedCount > 0"
+              class="mb-3 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
+              :style="{
+                borderColor: '#f59e0b',
+                backgroundColor: 'rgba(245,158,11,0.08)',
+                color: '#d97706'
+              }"
+            >
+              <UIcon name="i-heroicons-exclamation-triangle" size="13" />
+              <span>还有 {{ outOfFilterSelectedCount }} 个被筛掉的文件处于勾选状态，执行时会一并处理</span>
+              <button class="underline underline-offset-2" @click="selectOnlyFiltered">
+                仅选筛选结果
+              </button>
+            </div>
             <div class="overflow-x-auto">
               <table class="w-full text-left text-xs">
                 <thead>
@@ -617,12 +699,12 @@ onBeforeUnmount(() => {
               </table>
             </div>
             <button
-              v-if="visibleCount < files.length"
+              v-if="visibleCount < filteredFiles.length"
               class="mt-3 w-full rounded-lg border py-2 text-xs transition-colors"
               :style="{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
               @click="visibleCount += 100"
             >
-              加载更多（还有 {{ files.length - visibleCount }} 个）
+              加载更多（还有 {{ filteredFiles.length - visibleCount }} 个）
             </button>
           </div>
         </div>
