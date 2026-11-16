@@ -63,6 +63,16 @@ export const tools: ToolDefinition[] = [
     tags: ['数据', '业务']
   },
   {
+    id: 'watermark-manager',
+    name: '水印管理',
+    description: '集中维护水印预设：内容组、透明度、平铺间距、旋转与缩放，两处加水印工具共用',
+    icon: 'i-heroicons-swatch',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.5,
+    tags: ['水印', '预设']
+  },
+  {
     id: 'watermark',
     name: 'DOCX/PPT 水印添加',
     description: '给 Word/PPT 文档中的图片批量添加文字或图片水印',

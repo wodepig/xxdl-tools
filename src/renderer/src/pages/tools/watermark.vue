@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type { WatermarkPreset, FileInfo, ImageInfo } from '../../../../shared/types/watermark'
+import { normalizeWatermarkItems } from '../../../../shared/watermark-preset'
 import { ipcClient } from '../../ipc/client'
-import { renderTextAsImage, stripDataUrl, WATERMARK_POSITION_OPTIONS } from '../../utils/watermark-text'
-import WatermarkPresetEditor from '../../components/tools/watermark/WatermarkPresetEditor.vue'
+import { buildTextImages } from '../../utils/watermark-items'
+import { positionLabel } from '../../utils/watermark-preset-view'
+import WatermarkPresetPicker from '../../components/tools/watermark/WatermarkPresetPicker.vue'
 
 // ——— 通知 ———
 const notification = ref('')
@@ -94,6 +96,11 @@ const selectedPreset = computed(() => {
   return presets.value.find(p => p.id === selectedPresetId.value) || null
 })
 
+/** 当前预设的内容组数（平铺时逐行循环的就是这几组） */
+const presetItemCount = computed(() =>
+  selectedPreset.value ? normalizeWatermarkItems(selectedPreset.value).length : 0
+)
+
 async function loadPresets(): Promise<void> {
   loadingPresets.value = true
   try {
@@ -110,41 +117,7 @@ async function loadPresets(): Promise<void> {
 
 onMounted(loadPresets)
 
-// ——— 管理预设模态（弹窗逻辑已抽到 WatermarkPresetEditor 组件）———
-const showPresetModal = ref(false)
-/** 打开弹窗后直接进入编辑态的预设 id；空串表示新建 */
-const editTargetId = ref('')
-
-/** 弹窗预览用的样本图：优先已勾选的文档内图片，其次第一张 */
-const samplePaths = computed<string[]>(() => {
-  const arr: string[] = []
-  const firstSelected = images.value.find(i => selectedFilenames.value.has(i.filename))
-  if (firstSelected?.path) arr.push(firstSelected.path)
-  if (images.value[0]?.path) arr.push(images.value[0].path)
-  return arr
-})
-
-async function onPresetSaved(preset: WatermarkPreset): Promise<void> {
-  try {
-    await ipcClient.watermark.savePreset(preset)
-    notify('预设保存成功', 'success')
-    await loadPresets()
-    selectedPresetId.value = preset.id
-    showPresetModal.value = false
-  } catch (err) {
-    notify(`保存失败: ${err}`, 'error')
-  }
-}
-
-async function onPresetDelete(id: string): Promise<void> {
-  try {
-    await ipcClient.watermark.deletePreset(id)
-    notify('预设已删除', 'info')
-    await loadPresets()
-  } catch (err) {
-    notify(`删除失败: ${err}`, 'error')
-  }
-}
+// 预设只读：新增 / 编辑 / 删除都在「水印管理」工具里
 
 // ——— 应用水印 ———
 const applying = ref(false)
@@ -167,23 +140,17 @@ async function applyWatermark(): Promise<void> {
   applying.value = true
   resultPath.value = ''
   try {
-    let textAsImagePath: string | undefined
-
-    // 如果是文字水印，先渲染为图片
-    if (selectedPreset.value.type === 'text' && selectedPreset.value.content) {
-      const fontSize = selectedPreset.value.fontSize || 36
-      const color = selectedPreset.value.color || '#000000'
-      const scale = selectedPreset.value.scale || 100
-      const dataUrl = renderTextAsImage(selectedPreset.value.content, fontSize, color, scale)
-      textAsImagePath = await ipcClient.watermark.saveTempImage(stripDataUrl(dataUrl))
-    }
+    // 文字项预渲染成贴图（按 items 下标），图片项由主进程直接读预设里的 base64
+    const textImages = await buildTextImages(selectedPreset.value, (b64) =>
+      ipcClient.watermark.saveTempImage(b64)
+    )
 
     const path = await ipcClient.watermark.apply({
       filePath: fileInfo.value.path,
       fileType: fileInfo.value.type,
       imageFilenames: Array.from(selectedFilenames.value),
       presetId: selectedPreset.value.id,
-      textAsImagePath
+      textImages
     })
     if (path) {
       resultPath.value = path
@@ -375,69 +342,44 @@ async function openOutputFolder(): Promise<void> {
             <div class="flex items-center gap-2.5">
               <div class="h-2.5 w-2.5 rounded-full" style="background-color: #f59e0b"></div>
               <span class="text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">水印预设</span>
+              <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
+                只能选择，维护请到「水印管理」
+              </span>
             </div>
           </div>
-          <div class="space-y-4 p-5">
-            <!-- 预设选择 + 操作 -->
-            <div class="flex items-center gap-3">
-              <div class="relative flex-1">
-                <select
-                  v-if="presets.length > 0"
-                  v-model="selectedPresetId"
-                  class="w-full cursor-pointer rounded-lg border px-4 py-2.5 pr-10 text-sm outline-none transition-all"
-                  :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-                >
-                  <option v-for="p in presets" :key="p.id" :value="p.id" class="text-sm">{{ p.name }}</option>
-                </select>
-                <div
-                  v-else
-                  class="rounded-lg border px-4 py-2.5 text-sm"
-                  :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-muted)' }"
-                >
-                  {{ loadingPresets ? '加载中…' : '暂无预设，请先创建' }}
-                </div>
-              </div>
-               <UButton
-                 v-if="selectedPreset"
-                 variant="ghost"
-                 color="neutral"
-                 size="sm"
-                 square
-                 icon="i-heroicons-pencil-square"
-                 title="编辑预设"
-                 @click="editTargetId = selectedPreset.id; showPresetModal = true"
-               />
-               <UButton
-                 v-if="selectedPreset"
-                 variant="ghost"
-                 color="error"
-                 size="sm"
-                 square
-                 icon="i-heroicons-trash"
-                 title="删除预设"
-                 @click="onPresetDelete(selectedPreset.id)"
-               />
-              <UButton
-                variant="soft"
-                color="warning"
-                icon="i-heroicons-plus"
-                @click="editTargetId = ''; showPresetModal = true"
-              >
-                新建预设
-              </UButton>
+          <div class="space-y-3 p-5">
+            <!-- 预设选择（只读，维护在「水印管理」） -->
+            <div class="flex flex-col gap-2">
+              <span class="text-xs" :style="{ color: 'var(--text-secondary)' }">当前预设</span>
+              <WatermarkPresetPicker
+                :presets="presets"
+                :model-value="selectedPresetId"
+                size="md"
+                @update:model-value="selectedPresetId = $event"
+              />
+              <span v-if="loadingPresets" class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
+                正在加载预设…
+              </span>
             </div>
 
             <!-- 当前预设信息 -->
             <div
               v-if="selectedPreset"
               class="rounded-lg px-4 py-3 text-xs space-y-1"
-              :style="{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }"
+              :style="{ backgroundColor: 'var(--bg-base)', color: 'var(--text-muted)' }"
             >
-              <div class="flex items-center gap-4">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>
                   类型：
                   <span class="font-medium" :style="{ color: 'var(--text-primary)' }">
                     {{ selectedPreset.type === 'text' ? '文字水印' : '图片水印' }}
+                  </span>
+                </span>
+                <span v-if="presetItemCount > 1">
+                  内容：
+                  <span class="font-medium" :style="{ color: 'var(--text-primary)' }">
+                    {{ presetItemCount }} 组
+                    <template v-if="selectedPreset.position !== 'tile'">（仅第 1 组生效）</template>
                   </span>
                 </span>
                 <span>
@@ -447,7 +389,7 @@ async function openOutputFolder(): Promise<void> {
                 <span>
                   位置：
                   <span class="font-medium" :style="{ color: 'var(--text-primary)' }">
-                    {{ WATERMARK_POSITION_OPTIONS.find(p => p.value === selectedPreset!.position)?.label }}
+                    {{ positionLabel(selectedPreset.position) }}
                   </span>
                 </span>
                 <span>
@@ -518,16 +460,7 @@ async function openOutputFolder(): Promise<void> {
       </div>
     </div>
 
-    <!-- 水印预设编辑弹窗（与批量图片加水印工具共用） -->
-    <WatermarkPresetEditor
-      :open="showPresetModal"
-      :presets="presets"
-      :sample-paths="samplePaths"
-      :edit-preset-id="editTargetId"
-      @close="showPresetModal = false"
-      @saved="onPresetSaved"
-      @delete="onPresetDelete"
-    />
+    <!-- 预设维护统一在「水印管理」工具里，这里只保留选择器 -->
   </div>
 </template>
 
@@ -542,7 +475,7 @@ async function openOutputFolder(): Promise<void> {
   transform: translateY(-8px);
 }
 
-/* 弹窗过渡已随 WatermarkPresetEditor 组件移走 */
+/* 弹窗已移除：预设维护统一在「水印管理」工具里 */
 
 select {
   appearance: auto;

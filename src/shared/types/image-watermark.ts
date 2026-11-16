@@ -2,6 +2,7 @@
 
 import type { ScannedFile } from './scan'
 import type { OutputConfig, ApplyResult } from './output'
+import type { WatermarkTextImageRef } from './watermark'
 
 /** IPC 通道常量 */
 export const IMAGE_WATERMARK_IPC = {
@@ -62,8 +63,10 @@ export interface WatermarkPreviewParams {
   sourcePath: string
   /** 预设 id；主进程从 watermark.json 读取，保证与保存的一致 */
   presetId: string
-  /** 文字水印的预渲染贴图路径（渲染层 Canvas 生成后落盘） */
+  /** 文字水印的预渲染贴图路径（渲染层 Canvas 生成后落盘）；等价于 items[0] */
   textAsImagePath?: string
+  /** 多组文字水印的预渲染贴图，index 对应 items 下标 */
+  textImages?: WatermarkTextImageRef[]
   /** 缩略图最长边，默认 320 */
   maxSize?: number
 }
@@ -74,8 +77,10 @@ export interface WatermarkApplyParams {
   /** 待处理图片；newName 一般等于原文件名 */
   items: { path: string; newName: string }[]
   presetId: string
-  /** 文字水印预渲染贴图路径 */
+  /** 文字水印预渲染贴图路径；等价于 items[0] */
   textAsImagePath?: string
+  /** 多组文字水印的预渲染贴图，index 对应 items 下标 */
+  textImages?: WatermarkTextImageRef[]
   output: OutputConfig
 }
 

@@ -3,7 +3,13 @@ import { SEENTAO_IPC } from '../../../shared/types/seentao-record'
 import type { SeentaoRecord, DayRecords, SeentaoRecordConfig } from '../../../shared/types/seentao-record'
 import type { HttpRequestParams, HttpResponse } from '../../../shared/types/yingdao-study'
 import { WATERMARK_IPC } from '../../../shared/types/watermark'
-import type { WatermarkPreset, FileInfo, ImageInfo, PreviewFileParams } from '../../../shared/types/watermark'
+import type {
+  WatermarkPreset,
+  FileInfo,
+  ImageInfo,
+  PreviewFileParams,
+  WatermarkApplyParams as DocxWatermarkApplyParams
+} from '../../../shared/types/watermark'
 import { IMAGE_HOSTING_IPC } from '../../../shared/types/image-hosting'
 import { FILE_RENAME_IPC } from '../../../shared/types/file-rename'
 import type {
@@ -172,14 +178,7 @@ export const ipcClient = {
       invokeIpc(WATERMARK_IPC.PREVIEW, imageBase64, preset),
     previewFile: (params: PreviewFileParams): Promise<{ original: string; watermarked: string } | null> =>
       invokeIpc(WATERMARK_IPC.PREVIEW_FILE, params),
-    apply: (params: {
-      filePath: string
-      fileType: 'docx' | 'pptx'
-      imageFilenames: string[]
-      presetId: string
-      outputPath?: string
-      textAsImagePath?: string
-    }): Promise<string | null> =>
+    apply: (params: DocxWatermarkApplyParams): Promise<string | null> =>
       invokeIpc(WATERMARK_IPC.APPLY, params),
     saveTempImage: (base64: string): Promise<string> =>
       invokeIpc(WATERMARK_IPC.SAVE_TEMP_IMAGE, base64),

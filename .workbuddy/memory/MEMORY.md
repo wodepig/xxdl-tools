@@ -29,7 +29,7 @@ Electron 39 + Vue 3.5 + TypeScript 5.9 + electron-vite 5 + Vite 7 + @nuxt/ui v4 
 13. **全局快捷键（`globalShortcut`）在应用窗口聚焦时同样会回调**。所以「主进程全局 + 渲染层 window keydown 兜底」这种双保险会触发两次（复制两次、计数 +2）。必须用一个标志位让其中一方让路（quick-phrase 用 `registered` 字段：主进程注册成功的渲染层就跳过）。
 
 ## 现有工具
-timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）/ **quick-phrase**（快捷短语批量管理，唯一有自己数据目录的工具）/ **fenxi-tools**（分析云素材工具，工作目录默认 `{数据根目录}/fenxi_tools`）。
+timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-record / watermark(DOCX-PPT 内嵌图) / cloud-drive-share / image-hosting / **file-rename / image-watermark**（后两个支持递归目录 + 三选一输出，预设与 watermark 共用）/ **quick-phrase**（快捷短语批量管理，唯一有自己数据目录的工具）/ **fenxi-tools**（分析云素材工具，工作目录默认 `{数据根目录}/fenxi_tools`）/ **watermark-manager**（水印管理：预设的唯一维护入口，两个加水印工具里只能选不能改）。
 
 ## fenxi-tools 的两条特别约定
 - **mysql2 不是依赖**，不写进 package.json。首次使用在工具里按需下载（默认 npmmirror，可换内网源）或手动指定目录，落在 `{工作目录}/_driver/node_modules`。所以**不要** `pnpm add mysql2`。
@@ -42,7 +42,15 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / seentao-recor
 ## 分类 section 是个坑
 `src/renderer/src/data/tools.ts` 的 `categories` 数组**不是自动从 ToolCategory 生成的**。新增工具若用了尚未有 section 的分类（如 `ToolCategory.Text`），必须同时在 `categories` 里加一段，否则该工具只在「全部工具」里出现、在任何分类下都找不到。
 
+## 水印预设的三条不变量（改水印相关代码前必看）
+- 一个预设可带 `items: {type, content}[]`（最多 8 组），**`type`/`content` 是首项的镜像**，由 `finalizeWatermarkPreset()` 在 `SAVE_PRESET` 里同步；读取侧一律用 `normalizeWatermarkItems()`（缺 items 就退化成单项，老数据零迁移）。
+- 多组只在 `position === 'tile'` 时生效，逐行循环（第 1 行 A、第 2 行 B…），行高/行内步长各按当行水印尺寸算，跨行不列对齐。非平铺只画第 1 组。
+- 文字水印由渲染层 Canvas 预渲染，贴图用**显式下标** `textImages: {index, path}[]` 传主进程（不要改成靠数组位置，空项/并发会错位）。`prepareWatermarkSources()` 的结果可在多张图之间复用，批量处理务必只算一次。
+- 预设 UI 三件套：维护只在 **watermark-manager** 工具（`WatermarkPresetForm.vue` 表单体）；两个加水印工具只挂 `WatermarkPresetPicker.vue`（选择器，底部有跳水印管理入口），**不要再往工具页加新增/编辑入口**。展示文案统一走 `utils/watermark-preset-view.ts`。
+
 ## 环境注意
+- **`core.autocrlf=true`：禁止用 `git checkout -- <file>` 回退文件**——检出成 CRLF（lint 全告警）且会丢未提交改动。撤销编辑要手改；被 checkout 过的文件用 `sed -i 's/\r$//'` 转回 LF。
+- **inline style 会压过 scoped CSS 的 :hover**：需要 hover/active 变色的元素，底色/描边一律写在 CSS 类里，inline 只放固定值。当前选中态用 `:class` + CSS 实现（参考 WatermarkPresetPicker / watermark-manager.vue）。
 - Windows 下 GPU 磁盘缓存报错已在 `src/main/index.ts` 用 `disk-cache-size=0` + `disable-gpu-cache` 规避，勿删。
 - 自动更新依赖环境变量 `VITE_UPD_URL` / `VITE_UPD_SLUG`，未配置时自动禁用。
 - **`pnpm build:win` 可能卡在 electron-builder 拉取 GitHub 资源**（报 `connect ETIMEDOUT ...:443`）。`.npmrc` 里已备好国内镜像但**默认注释着**。应急命令：

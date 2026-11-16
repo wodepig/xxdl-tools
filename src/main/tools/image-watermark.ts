@@ -1,8 +1,8 @@
 import { ipcMain, dialog, shell } from 'electron'
 import { copyFile, stat } from 'fs/promises'
 import { join } from 'path'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'fs'
-import type { WatermarkPreset } from '../../shared/types/watermark'
+import { existsSync, mkdirSync, rmSync } from 'fs'
+import type { WatermarkPreset, WatermarkTextImageRef } from '../../shared/types/watermark'
 import {
   IMAGE_WATERMARK_IPC
 } from '../../shared/types/image-watermark'
@@ -23,8 +23,11 @@ import {
   applyWatermarkToImage,
   generateThumbnail,
   genId,
-  ensureTempDir
+  ensureTempDir,
+  prepareWatermarkSources
 } from '../utils/watermark-engine'
+import type { PreparedSource } from '../utils/watermark-engine'
+import { resolveSourceItems } from '../utils/watermark-source'
 import {
   newCancelToken,
   cancelCurrent,
@@ -37,16 +40,21 @@ const TOOL_ID = 'image-watermark'
 /** 单张图片体积上限，超过则跳过（防止超大图解码 OOM） */
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
-/** 组装生效的预设：文字水印注入预渲染贴图 */
-function resolvePreset(presetId: string, textAsImagePath?: string): WatermarkPreset | null {
-  const saved = loadWatermarkPresets().find((p) => p.id === presetId)
-  if (!saved) return null
-  const effective: WatermarkPreset = { ...saved }
-  if (textAsImagePath && existsSync(textAsImagePath)) {
-    const imgData = readFileSync(textAsImagePath).toString('base64')
-    effective.content = `data:image/png;base64,${imgData}`
-  }
-  return effective
+/**
+ * 把预设解析成可直接绘制的贴图。
+ *
+ * 贴图只解码/缩放/旋转一次，批量处理时所有图片共用同一份 `prepared`。
+ */
+async function resolveRender(
+  presetId: string,
+  textImages?: WatermarkTextImageRef[],
+  legacyTextAsImagePath?: string
+): Promise<{ preset: WatermarkPreset; prepared: PreparedSource[] } | null> {
+  const preset = loadWatermarkPresets().find((p) => p.id === presetId)
+  if (!preset) return null
+  const sources = resolveSourceItems(preset, { textImages, legacyTextAsImagePath })
+  const prepared = await prepareWatermarkSources(preset, sources)
+  return { preset, prepared }
 }
 
 export function registerImageWatermarkHandlers(): void {
@@ -135,8 +143,12 @@ export function registerImageWatermarkHandlers(): void {
     ): Promise<{ original: string; watermarked: string } | null> => {
       if (!params || typeof params.sourcePath !== 'string' || !params.sourcePath) return null
       if (!existsSync(params.sourcePath)) return null
-      const preset = resolvePreset(params.presetId, params.textAsImagePath)
-      if (!preset) return null
+      const resolved = await resolveRender(
+        params.presetId,
+        params.textImages,
+        params.textAsImagePath
+      )
+      if (!resolved) return null
 
       const maxSize = params.maxSize ?? 320
       const original = await generateThumbnail(params.sourcePath, maxSize)
@@ -147,7 +159,9 @@ export function registerImageWatermarkHandlers(): void {
       const tempPath = join(tempDir, `preview_${genId()}.png`)
       try {
         await copyFile(params.sourcePath, tempPath)
-        await applyWatermarkToImage(tempPath, preset)
+        await applyWatermarkToImage(tempPath, resolved.preset, undefined, {
+          prepared: resolved.prepared
+        })
         const watermarked = await generateThumbnail(tempPath, maxSize)
         return { original, watermarked }
       } catch (e) {
@@ -181,8 +195,12 @@ export function registerImageWatermarkHandlers(): void {
         }
       }
 
-      const preset = resolvePreset(params.presetId, params.textAsImagePath)
-      if (!preset) {
+      const resolved = await resolveRender(
+        params.presetId,
+        params.textImages,
+        params.textAsImagePath
+      )
+      if (!resolved) {
         return {
           ok: false,
           error: '未找到所选水印预设',
@@ -250,7 +268,9 @@ export function registerImageWatermarkHandlers(): void {
                   `文件过大(${(st.size / 1048576).toFixed(1)}MB)，已跳过`
                 )
               }
-              await applyWatermarkToImage(target, preset)
+              await applyWatermarkToImage(target, resolved.preset, undefined, {
+                prepared: resolved.prepared
+              })
             }
           }
         })
