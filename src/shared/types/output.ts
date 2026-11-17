@@ -48,6 +48,11 @@ export interface ApplyProgress {
   skipped: number
   currentPath: string
   cancelled: boolean
+  /**
+   * 当前单文件的处理百分比（0-100）。
+   * 只有视频转码这类长任务会填，图片工具不赋值，旧前端可忽略。
+   */
+  filePercent?: number
 }
 
 /** 应用结果 */

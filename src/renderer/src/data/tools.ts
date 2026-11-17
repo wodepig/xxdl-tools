@@ -113,6 +113,16 @@ export const tools: ToolDefinition[] = [
     tags: ['图片', '水印']
   },
   {
+    id: 'video-watermark',
+    name: '批量视频加水印',
+    description: '批量给视频加水印，复用同一份水印预设，支持平铺与全屏移动水印，输出统一 MP4',
+    icon: 'i-heroicons-video-camera',
+    category: ToolCategory.Image,
+    accentColor: '#f43f5e',
+    rating: 4.5,
+    tags: ['视频', '水印']
+  },
+  {
     id: 'image-hosting',
     name: '图床工具',
     description: '配置阿里云 OSS，粘贴图片自动上传，查看最近上传列表',

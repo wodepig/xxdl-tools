@@ -5,6 +5,7 @@ import { registerJsonFormatterHandlers } from './json-formatter'
 import { registerHarViewerHandlers } from './har-viewer'
 import { registerFileRenameHandlers } from './file-rename'
 import { registerImageWatermarkHandlers } from './image-watermark'
+import { registerVideoWatermarkHandlers } from './video-watermark'
 import { registerQuickPhraseHandlers } from './quick-phrase'
 import { registerFenxiToolsHandlers } from './fenxi-tools'
 import { mlog, logFilePath } from '../utils/logger'
@@ -22,6 +23,7 @@ export function registerToolHandlers(): void {
   registerHarViewerHandlers()
   registerFileRenameHandlers()
   registerImageWatermarkHandlers()
+  registerVideoWatermarkHandlers()
   registerQuickPhraseHandlers()
   registerFenxiToolsHandlers()
 }

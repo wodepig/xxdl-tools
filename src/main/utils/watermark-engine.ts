@@ -143,8 +143,11 @@ export async function prepareWatermarkSources(
 /**
  * 平铺：逐行推进，第 1 行铺满第 1 组，第 2 行铺满第 2 组，依次循环。
  * 行高和行内步长都取当前这一行的水印尺寸，跨行不做列对齐。
+ *
+ * 导出给视频水印复用：在一张全帧透明画布上跑同样的逻辑，
+ * 图片与视频的水印排布才能完全一致。
  */
-function drawTiled(
+export function drawTiled(
   img: JimpImage,
   width: number,
   height: number,
@@ -168,8 +171,8 @@ function drawTiled(
   }
 }
 
-/** 非平铺：九宫格定位，只用第一组 */
-function drawSingle(
+/** 非平铺：九宫格定位，只用第一组（同样导出给视频水印复用） */
+export function drawSingle(
   img: JimpImage,
   width: number,
   height: number,
