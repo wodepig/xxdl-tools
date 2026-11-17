@@ -2,12 +2,14 @@
 import { computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToolsStore } from '../stores/toolsStore'
+import { useSettingsStore } from '../stores/settingsStore'
 import ToolSearch from '../components/tools/ToolSearch.vue'
 import ToolCategorySection from '../components/tools/ToolCategorySection.vue'
 
 console.log('[index.vue] Script setup executing')
 
 const { filteredTools, categories, activeCategory } = useToolsStore()
+const settingsStore = useSettingsStore()
 const router = useRouter()
 
 onMounted(() => {
@@ -28,6 +30,10 @@ const filteredSections = computed(() => {
 function handleToolClick(toolId: string) {
   router.push(`/tools/${toolId}`)
 }
+
+function handleTogglePin(toolId: string): void {
+  void settingsStore.toggleToolPinned(toolId)
+}
 </script>
 
 <template>
@@ -40,7 +46,9 @@ function handleToolClick(toolId: string) {
       v-for="section in filteredSections"
       :key="section.id"
       :section="section"
+      :pinned-ids="settingsStore.pinnedTools.value"
       @tool-click="handleToolClick"
+      @toggle-pin="handleTogglePin"
     />
   </div>
 </template>

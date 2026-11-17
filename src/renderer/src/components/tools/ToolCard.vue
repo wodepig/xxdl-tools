@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { ToolDefinition } from '../../../../shared/types/tool'
 
-const props = defineProps<{ tool: ToolDefinition }>()
-const emit = defineEmits<{ click: [toolId: string] }>()
+defineProps<{ tool: ToolDefinition; pinned?: boolean }>()
+const emit = defineEmits<{ click: [toolId: string]; togglePin: [toolId: string] }>()
 </script>
 
 <template>
@@ -21,6 +21,19 @@ const emit = defineEmits<{ click: [toolId: string] }>()
       class="absolute top-0 left-0 right-0 h-[3px] opacity-0 group-hover:opacity-100 transition-opacity duration-250"
       :style="{ background: tool.accentColor }"
     />
+    <!-- 固定到侧边栏 -->
+    <button
+      class="absolute top-2.5 right-2.5 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-all duration-150"
+      :class="pinned ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+      :style="{
+        backgroundColor: pinned ? 'rgba(99,102,241,0.15)' : 'var(--bg-base)',
+        color: pinned ? '#6366f1' : 'var(--text-muted)'
+      }"
+      :title="pinned ? '取消固定' : '固定到侧边栏'"
+      @click.stop="emit('togglePin', tool.id)"
+    >
+      <UIcon :name="pinned ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'" size="14" />
+    </button>
     <!-- 图标 -->
     <div
       class="w-11 h-11 rounded-xl flex items-center justify-center text-[22px] mb-3.5"

@@ -19,6 +19,8 @@ const { activeCategory, setCategory } = toolsStore
 
 // 工具详情页：隐藏应用工具栏，扩大工具可用区域
 const isToolPage = computed(() => route.name === 'tool')
+/** 当前打开的工具 id（用于侧边栏高亮/固定当前工具） */
+const activeToolId = computed(() => (route.name === 'tool' ? String(route.params.id ?? '') : ''))
 
 function handleBack(): void {
   router.push('/')
@@ -138,8 +140,31 @@ function togglePin(): void {
   sidebarPinned.value = !sidebarPinned.value
 }
 
-// 路由变化：进入工具页面时自动收起侧边栏（除非固定）
+// ─────────── 工具级固定 ───────────
+/** 从侧边栏固定面板打开工具时，保持侧边栏展开（便于连续切换） */
+let keepSidebarOnNextNavigation = false
+
+function handleOpenTool(toolId: string): void {
+  if (!toolId) return
+  if (route.name === 'tool' && route.params.id === toolId) return
+  keepSidebarOnNextNavigation = true
+  router.push(`/tools/${toolId}`)
+}
+
+function handleUnpinTool(toolId: string): void {
+  void settingsStore.toggleToolPinned(toolId)
+}
+
+function handleToggleCurrentPin(): void {
+  if (activeToolId.value) void settingsStore.toggleToolPinned(activeToolId.value)
+}
+
+// 路由变化：进入工具页面时自动收起侧边栏（除非固定 / 从侧边栏打开）
 router.afterEach((to) => {
+  if (keepSidebarOnNextNavigation) {
+    keepSidebarOnNextNavigation = false
+    return
+  }
   if (to.name === 'tool' && !sidebarPinned.value) {
     sidebarCollapsed.value = true
   }
@@ -162,7 +187,12 @@ router.afterEach((to) => {
         :pinned="sidebarPinned"
         :active-category="activeCategory"
         :is-tool-page="isToolPage"
+        :pinned-tool-ids="settingsStore.pinnedTools.value"
+        :active-tool-id="activeToolId"
         @select="handleSelect"
+        @open-tool="handleOpenTool"
+        @unpin-tool="handleUnpinTool"
+        @toggle-current-pin="handleToggleCurrentPin"
         @back="handleBack"
         @minimize="ipcClient.minimize()"
         @maximize="ipcClient.maximize()"

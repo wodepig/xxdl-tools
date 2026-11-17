@@ -2,8 +2,10 @@
 import type { CategorySection } from '../../../../shared/types/tool'
 import ToolCard from './ToolCard.vue'
 
-defineProps<{ section: CategorySection }>()
-const emit = defineEmits<{ toolClick: [toolId: string] }>()
+withDefaults(defineProps<{ section: CategorySection; pinnedIds?: string[] }>(), {
+  pinnedIds: () => []
+})
+const emit = defineEmits<{ toolClick: [toolId: string]; togglePin: [toolId: string] }>()
 </script>
 
 <template>
@@ -18,7 +20,9 @@ const emit = defineEmits<{ toolClick: [toolId: string] }>()
         v-for="tool in section.tools"
         :key="tool.id"
         :tool="tool"
+        :pinned="pinnedIds.includes(tool.id)"
         @click="emit('toolClick', $event)"
+        @toggle-pin="emit('togglePin', $event)"
       />
     </div>
   </div>
