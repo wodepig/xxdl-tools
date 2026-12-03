@@ -1,0 +1,450 @@
+.fx-card {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+  padding: 20px;
+}
+
+.fx-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.fx-desc {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.fx-code {
+  border-radius: 4px;
+  background-color: var(--bg-base);
+  padding: 1px 5px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.fx-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.fx-input {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text-primary);
+  outline: none;
+}
+.fx-input:focus {
+  border-color: #8b5cf6;
+}
+
+.fx-textarea {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  outline: none;
+  resize: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.fx-textarea:focus {
+  border-color: #8b5cf6;
+}
+
+.fx-btn {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.fx-btn:hover {
+  border-color: #8b5cf6;
+  color: #8b5cf6;
+}
+.fx-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fx-btn-primary {
+  border-color: #8b5cf6;
+  background-color: #8b5cf6;
+  color: #fff;
+}
+.fx-btn-primary:hover {
+  background-color: #7c4df0;
+  border-color: #7c4df0;
+  color: #fff;
+}
+.fx-btn-danger {
+  border-color: #ef444466;
+  color: #ef4444;
+}
+.fx-btn-danger:hover {
+  border-color: #ef4444;
+  background-color: #ef444414;
+  color: #ef4444;
+}
+
+.fx-step {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.fx-step:hover {
+  background-color: var(--bg-card-hover);
+}
+.fx-step.is-active {
+  border-color: #8b5cf6;
+  background-color: #8b5cf612;
+}
+
+.fx-step-index {
+  display: inline-flex;
+  height: 18px;
+  min-width: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  padding: 0 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.fx-step-index.is-active {
+  border-color: #8b5cf6;
+  background-color: #8b5cf6;
+  color: #fff;
+}
+.fx-step-index.is-done {
+  border-color: #10b981;
+  background-color: #10b981;
+  color: #fff;
+}
+
+.fx-stat {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 10px 12px;
+}
+.fx-stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.fx-stat-value {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.fx-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 9999px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.fx-progress {
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--bg-base);
+  overflow: hidden;
+}
+.fx-progress-bar {
+  height: 100%;
+  border-radius: 9999px;
+  background-color: #8b5cf6;
+  transition: width 0.2s;
+}
+.fx-progress-bar.is-error {
+  background-color: #ef4444;
+}
+
+.fx-table-wrap {
+  max-height: 340px;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+/* 汇总表格跟随窗口高度：卡片撑满步骤区，表格吃掉剩余空间 */
+.fx-summary-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+/* 除表格外都不参与压缩，窗口变矮时优先压表格 */
+.fx-summary-card > :not(.fx-table-fill) {
+  flex-shrink: 0;
+}
+.fx-table-fill {
+  flex: 1 1 auto;
+  min-height: 180px;
+  max-height: none;
+}
+
+.fx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.fx-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--bg-base);
+  padding: 8px 10px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.fx-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+.fx-table tbody tr:hover {
+  background-color: var(--bg-card-hover);
+}
+.fx-table tbody tr.is-disabled {
+  opacity: 0.55;
+}
+
+/* 汇总表格：每行都可直接编辑 */
+.fx-table-edit td {
+  padding: 8px;
+  vertical-align: top;
+}
+.fx-input-sm {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.fx-edit-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.fx-edit-cell .fx-input {
+  min-width: 0;
+  flex: 1;
+}
+.fx-mini {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 26px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.fx-mini:hover {
+  border-color: #8b5cf6;
+  color: #8b5cf6;
+}
+.fx-mini:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fx-mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.fx-mode:hover {
+  border-color: #8b5cf6;
+  color: #8b5cf6;
+}
+.fx-mode.is-on {
+  border-color: #8b5cf6;
+  background-color: #8b5cf618;
+  color: #8b5cf6;
+  font-weight: 600;
+}
+.fx-mode:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.fx-cands {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fx-cand {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  padding: 4px 7px;
+  font-size: 11px;
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.fx-cand:hover {
+  border-color: #8b5cf6;
+}
+.fx-cand.is-picked {
+  border-color: #8b5cf6;
+  background-color: #8b5cf614;
+  color: #8b5cf6;
+}
+.fx-cand:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.fx-cand-id {
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+}
+.fx-cand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.fx-cand.is-picked .fx-cand-name {
+  color: inherit;
+}
+.fx-msg {
+  font-size: 11px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.fx-spin {
+  animation: fx-spin 0.9s linear infinite;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fx-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.fx-check {
+  width: 15px;
+  height: 15px;
+  accent-color: #8b5cf6;
+  cursor: pointer;
+}
+.fx-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.fx-scope-off {
+  opacity: 0.6;
+}
+
+.fx-empty {
+  padding: 24px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.fx-list-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+.fx-list-row:hover {
+  background-color: var(--bg-card-hover);
+}
+.fx-list-row.is-active {
+  background-color: #8b5cf612;
+  box-shadow: inset 3px 0 0 #8b5cf6;
+}
+
+.fx-list-item {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background-color: transparent;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fx-list-del {
+  display: flex;
+  width: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background-color: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: all 0.15s;
+}
+.fx-list-row:hover .fx-list-del {
+  opacity: 1;
+}
+.fx-list-del:hover {
+  color: #ef4444;
+  background-color: #ef444414;
+}
