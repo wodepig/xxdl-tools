@@ -14,6 +14,7 @@ import type { ApplyProgress } from '../../shared/types/output'
 import { scanDirectory } from '../utils/fs-scan'
 import { executeBatch } from '../utils/output-path'
 import { getToolData, setToolData } from '../storage'
+import { recordDir } from '../db/repositories/dirHistory'
 import { mlog, merror, logFilePath } from '../utils/logger'
 import {
   newCancelToken,
@@ -34,7 +35,9 @@ export function registerFileRenameHandlers(): void {
         properties: ['openDirectory', 'createDirectory']
       })
       if (result.canceled || result.filePaths.length === 0) return null
-      return result.filePaths[0]
+      const dir = result.filePaths[0]
+      recordDir(TOOL_ID, 'lastRootDir', dir)
+      return dir
     }
   )
 

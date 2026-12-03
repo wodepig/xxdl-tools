@@ -166,7 +166,7 @@ export interface QuickPhraseHotkeyFiredPayload {
   error?: string
 }
 
-// ——— 工具私有配置（落盘到 tools/quick-phrase.json）———
+// ——— 工具私有配置（存于 workbench.db 的 tool_quick_phrase_config 表）———
 
 export interface QuickPhraseConfig {
   schemaVersion?: 1

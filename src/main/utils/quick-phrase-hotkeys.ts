@@ -28,8 +28,7 @@ import {
   listGroups,
   loadGroup,
   readHotkeys,
-  reportStats,
-  resolveDataDir
+  reportStats
 } from './quick-phrase-store'
 import { sendToRenderer } from './progress'
 import { mlog, mwarn, merror } from './logger'
@@ -261,9 +260,6 @@ async function fireHotkey(accelerator: string): Promise<void> {
   }
 
   try {
-    const dir = resolveDataDir()
-    if (!dir) throw new Error('尚未选择数据目录')
-
     const pair: QuickPhraseLoadedGroup = await loadGroup(binding.groupId)
     const item = pair.groupFile.items.find((i) => i.id === binding.itemId)
     if (!item) throw new Error('绑定的短语已被删除')

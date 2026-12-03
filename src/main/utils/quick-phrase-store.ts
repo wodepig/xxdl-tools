@@ -1,22 +1,18 @@
 /**
- * 快捷短语库存储层（非 IPC 纯逻辑）
+ * 快捷短语库存储层（SQLite 版）
  *
- * 目录结构：
- *   <数据目录>/<分组名>.json        分组数据
- *   <数据目录>/<分组名>.meta.json   该分组的编辑/复制统计
+ * 分组 / 条目 / 统计分别落在 workbench.db 的三张表里：
+ *   tool_quick_phrase_groups / _items / _item_stats
+ * 旧版「分组名即文件名 + .json/.meta.json 双文件 + 目录锁 + 原子 rename」
+ * 全部由 withTransaction() + ON DELETE CASCADE 取代。
  *
- * 约定：
- * - 分组名即文件基名，因此必须做消毒与重名检测
- * - json 与 meta 是两个文件，没有跨文件原子事务，删除/改名要按顺序 + 失败回滚
- * - 所有写操作走按目录串行化的 Promise 队列，避免统计 flush 与保存竞争
+ * 对外导出签名与返回结构完全保持不变，因此 quick-phrase.ts handler、
+ * 管理页面、导入导出信封（format: 'xxdl-tools.quick-phrase'）都零改动。
  */
 
-import { existsSync } from 'fs'
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
-import { basename, dirname, extname, isAbsolute, join } from 'path'
-import {
-  QUICK_PHRASE_SCHEMA_VERSION
-} from '../../shared/types/quick-phrase'
+import { readFile, stat } from 'fs/promises'
+import { basename, extname } from 'path'
+import { QUICK_PHRASE_SCHEMA_VERSION } from '../../shared/types/quick-phrase'
 import type {
   QuickPhraseConfig,
   QuickPhraseGroupFile,
@@ -37,7 +33,9 @@ import type {
 } from '../../shared/types/quick-phrase'
 import { getToolData, setToolData } from '../storage'
 import { getDataRootDir } from './paths'
-import { mlog, mwarn } from './logger'
+import { getDb } from '../db/connection'
+import { withTransaction } from '../db/transaction'
+import { mlog } from './logger'
 
 const TOOL_ID = 'quick-phrase'
 const TAG = 'quick-phrase'
@@ -72,10 +70,14 @@ class QuickPhraseError extends Error {
 
 // ————————————————————————————————————————
 // 目录与配置
+//
+// SQL 版不再有独立的短语库目录：所有数据都在 workbench.db。
+// 这里保留 dataDir 字段只是为了让「打开目录」按钮和既有配置结构仍可用，
+// 它指向工作台的数据根目录（能看到 workbench.db），不再参与读写。
 // ————————————————————————————————————————
 
 export function defaultDataDir(): string {
-  return join(getDataRootDir(), 'quick-phrase')
+  return getDataRootDir()
 }
 
 export function readConfig(): QuickPhraseConfig {
@@ -91,42 +93,38 @@ function writeConfig(config: QuickPhraseConfig): void {
   setToolData(TOOL_ID, config)
 }
 
-/** 已配置的数据目录；未初始化返回 null */
-export function resolveDataDir(): string | null {
-  const dir = readConfig().dataDir
-  return typeof dir === 'string' && dir ? dir : null
+/** 恒返回工作台数据根目录（不再有「未初始化」状态） */
+export function resolveDataDir(): string {
+  return getDataRootDir()
 }
 
 export function requireDataDir(): string {
-  const dir = resolveDataDir()
-  if (!dir) throw new QuickPhraseError('尚未选择数据目录', 'NOT_INITIALIZED')
-  return dir
+  return getDataRootDir()
 }
 
-/** 初始化（或切换）数据目录 */
+/** 兼容旧入口：只记录一次用户的选择，不再创建/切换任何目录 */
 export async function initializeDataDir(input: string): Promise<void> {
   if (typeof input !== 'string' || !input.trim()) {
     throw new QuickPhraseError('数据目录不能为空', 'INVALID_PARAMS')
   }
-  const dir = input.trim()
-  if (!isAbsolute(dir)) {
-    throw new QuickPhraseError('请使用绝对路径', 'INVALID_PARAMS')
-  }
-  await mkdir(dir, { recursive: true })
   const prev = readConfig()
-  writeConfig({ ...prev, schemaVersion: 1, dataDir: dir, initializedAt: new Date().toISOString() })
-  mlog(TAG, `数据目录已设置为 ${dir}`)
+  writeConfig({
+    ...prev,
+    schemaVersion: 1,
+    dataDir: input.trim(),
+    initializedAt: new Date().toISOString()
+  })
+  mlog(TAG, `已记录数据目录 ${input.trim()}（实际数据统一存于 workbench.db）`)
 }
 
 export function patchConfig(patch: QuickPhraseConfigPatch): void {
-  // Patch 类型已排除 dataDir / initializedAt，它们只能由 initializeDataDir 修改
   writeConfig({ ...readConfig(), ...patch })
 }
 
 // ————————————————————————————————————————
 // 全局快捷键绑定
 //
-// 绑定存在 tools/quick-phrase.json 里而不是分组文件中：
+// 绑定继续留在 tool_quick_phrase_config.data_json.hotkeys 里：
 // 快捷键必须全局唯一，独立成一维数组天然保证唯一；
 // 且导出分组给他人时不该带上本机的按键习惯。
 // ————————————————————————————————————————
@@ -143,7 +141,6 @@ function isBinding(v: unknown): v is QuickPhraseHotkeyBinding {
   )
 }
 
-/** 读取绑定列表，顺手丢掉结构损坏的条目 */
 export function readHotkeys(): QuickPhraseHotkeyBinding[] {
   const raw = readConfig().hotkeys
   if (!Array.isArray(raw)) return []
@@ -158,7 +155,6 @@ export function findHotkey(accelerator: string): QuickPhraseHotkeyBinding | unde
   return readHotkeys().find((b) => b.accelerator === accelerator)
 }
 
-/** 新增或覆盖一条绑定（同一 accelerator 只保留最后一条） */
 export function upsertHotkey(
   accelerator: string,
   groupId: string,
@@ -191,7 +187,6 @@ export function setHotkeyEnabled(
   return list
 }
 
-/** 清空短语库时一并解绑 */
 export function clearHotkeys(): void {
   const n = readHotkeys().length
   if (n === 0) return
@@ -199,7 +194,6 @@ export function clearHotkeys(): void {
   mlog(TAG, `短语库已清空，解绑 ${n} 条快捷键`)
 }
 
-/** 删除分组后清理：返回是否真的删掉了东西（决定是否要重新注册） */
 export function pruneHotkeysByGroup(groupId: string): boolean {
   const before = readHotkeys()
   const after = before.filter((b) => b.groupId !== groupId)
@@ -209,7 +203,6 @@ export function pruneHotkeysByGroup(groupId: string): boolean {
   return true
 }
 
-/** 删除条目后清理 */
 export function pruneHotkeysByItems(groupId: string, itemIds: string[]): boolean {
   const drop = new Set(itemIds)
   const before = readHotkeys()
@@ -221,14 +214,12 @@ export function pruneHotkeysByItems(groupId: string, itemIds: string[]): boolean
 }
 
 // ————————————————————————————————————————
-// 文件名消毒与路径
+// 名称消毒（不再是文件名，但仍用于校验 / 截断 / 重名判定）
 // ————————————————————————————————————————
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i
 const MAX_NAME_CHARS = 100
-const MAX_PATH_CHARS = 240
 
-/** 分组名 → 合法文件基名。非法输入抛 QuickPhraseError(INVALID_NAME) */
 export function sanitizeGroupName(input: string): string {
   if (typeof input !== 'string') throw new QuickPhraseError('分组名称无效', 'INVALID_NAME')
 
@@ -237,14 +228,12 @@ export function sanitizeGroupName(input: string): string {
     .replace(/\.meta\.json$/i, '')
     .replace(/\.json$/i, '')
     .replace(/^[\s.]+|[\s.]+$/g, '')
-    // 控制字符 + Windows 非法字符
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
     .replace(/_+/g, '_')
     .replace(/^[\s.]+|[\s.]+$/g, '')
 
   if (!name) throw new QuickPhraseError('分组名称不能为空', 'INVALID_NAME')
   if (WINDOWS_RESERVED.test(name)) name = `_${name}`
-  // 避免与 meta 文件命名撞车
   if (/\.meta$/i.test(name)) name = `${name}-分组`
 
   name = Array.from(name).slice(0, MAX_NAME_CHARS).join('')
@@ -253,29 +242,10 @@ export function sanitizeGroupName(input: string): string {
   return name
 }
 
-/** 重名比较键：NFC + 小写（Windows 大小写不敏感） */
 function canonicalName(value: string): string {
   return value.normalize('NFC').toLowerCase()
 }
 
-function groupPathOf(dir: string, name: string): string {
-  return join(dir, `${name}.json`)
-}
-
-function metaPathOf(dir: string, name: string): string {
-  return join(dir, `${name}.meta.json`)
-}
-
-/** 排除 meta、临时文件、非 json */
-function isGroupFileName(fileName: string): boolean {
-  if (!fileName.toLowerCase().endsWith('.json')) return false
-  if (fileName.toLowerCase().endsWith('.meta.json')) return false
-  if (fileName.startsWith('.qp-')) return false
-  if (fileName.startsWith('.')) return false
-  return true
-}
-
-/** 生成不冲突的导入名：客服话术 → 客服话术 (2) */
 function uniqueImportName(base: string, taken: Set<string>): string {
   if (!taken.has(canonicalName(base))) return base
   for (let i = 2; i < 10000; i++) {
@@ -286,37 +256,8 @@ function uniqueImportName(base: string, taken: Set<string>): string {
 }
 
 // ————————————————————————————————————————
-// 写队列（按目录串行化）
+// 通用小工具（与旧版一致）
 // ————————————————————————————————————————
-
-const dirLocks = new Map<string, Promise<unknown>>()
-
-function withDirLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-  const prev = dirLocks.get(dir) ?? Promise.resolve()
-  const run = prev.then(fn, fn)
-  dirLocks.set(
-    dir,
-    run.then(
-      () => undefined,
-      () => undefined
-    )
-  )
-  return run
-}
-
-// ————————————————————————————————————————
-// 基础读写
-// ————————————————————————————————————————
-
-async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true })
-  const tmp = join(
-    dirname(filePath),
-    `.qp-tmp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-  )
-  await writeFile(tmp, JSON.stringify(data, null, 2), 'utf-8')
-  await rename(tmp, filePath)
-}
 
 function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 11)}`
@@ -324,6 +265,11 @@ function newId(prefix: string): string {
 
 function nowIso(): string {
   return new Date().toISOString()
+}
+
+function toMs(iso: string | null | undefined): number {
+  const n = Date.parse(iso ?? '')
+  return Number.isFinite(n) ? n : Date.now()
 }
 
 function emptyStats(): QuickPhraseItemStats {
@@ -336,7 +282,6 @@ function emptyStats(): QuickPhraseItemStats {
   }
 }
 
-/** 把任意输入收敛成合法条目字段，不抛异常 */
 function normalizeDraftPart(raw: unknown): {
   title: string
   content: string
@@ -370,7 +315,6 @@ function normalizeDraftPart(raw: unknown): {
   }
 }
 
-/** 结构校验 + 补全；返回 null 表示文件不可用 */
 function normalizeGroupFile(raw: unknown, fallbackName: string): QuickPhraseGroupFile | null {
   if (!raw || typeof raw !== 'object') return null
   const obj = raw as Record<string, unknown>
@@ -416,7 +360,6 @@ function normalizeGroupFile(raw: unknown, fallbackName: string): QuickPhraseGrou
 
 function normalizeMetaFile(raw: unknown, groupId: string): QuickPhraseMetaFile {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  // groupId 不一致的 meta 不能直接套用
   const rawById =
     obj.groupId === groupId && obj.statsById && typeof obj.statsById === 'object'
       ? (obj.statsById as Record<string, unknown>)
@@ -426,7 +369,8 @@ function normalizeMetaFile(raw: unknown, groupId: string): QuickPhraseMetaFile {
   for (const [key, value] of Object.entries(rawById)) {
     if (!value || typeof value !== 'object') continue
     const s = value as Record<string, unknown>
-    const num = (v: unknown): number => (typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0)
+    const num = (v: unknown): number =>
+      typeof v === 'number' && isFinite(v) && v > 0 ? Math.floor(v) : 0
     statsById[key] = {
       editCount: num(s.editCount),
       copyCount: num(s.copyCount),
@@ -443,45 +387,244 @@ function normalizeMetaFile(raw: unknown, groupId: string): QuickPhraseMetaFile {
   }
 }
 
-async function readJsonFile(filePath: string): Promise<unknown> {
-  const raw = await readFile(filePath, 'utf-8')
-  return JSON.parse(raw)
-}
-
-async function loadPair(dir: string, name: string): Promise<QuickPhraseLoadedGroup> {
-  const gp = groupPathOf(dir, name)
-  const mp = metaPathOf(dir, name)
-  const groupFile = normalizeGroupFile(await readJsonFile(gp), name)
-  if (!groupFile) throw new QuickPhraseError('分组文件结构无效', 'INVALID_FILE')
-  const metaFile = existsSync(mp)
-    ? normalizeMetaFile(await readJsonFile(mp), groupFile.group.id)
-    : normalizeMetaFile(null, groupFile.group.id)
-  return { groupFile, metaFile }
-}
-
-/** 按 groupId 找到对应文件名 */
-async function findNameByGroupId(dir: string, groupId: string): Promise<string | null> {
-  const entries = await readdir(dir).catch(() => [] as string[])
-  for (const fileName of entries) {
-    if (!isGroupFileName(fileName)) continue
-    const base = basename(fileName, extname(fileName))
-    try {
-      const raw = await readJsonFile(join(dir, fileName))
-      const gf = normalizeGroupFile(raw, base)
-      if (gf && gf.group.id === groupId) return gf.group.name
-    } catch {
-      continue
-    }
-  }
-  return null
-}
-
 /** 重排 sortOrder 为 1000/2000/3000… */
 function reindex(items: QuickPhraseItem[]): void {
   const sorted = [...items].sort((a, b) => a.sortOrder - b.sortOrder)
   sorted.forEach((it, i) => {
     it.sortOrder = (i + 1) * 1000
   })
+}
+
+// ————————————————————————————————————————
+// SQL 底层读写
+// ————————————————————————————————————————
+
+type GroupShape = QuickPhraseGroupFile['group']
+
+type GroupRow = {
+  id: string
+  name: string
+  data_json: string
+  created_at: number
+  updated_at: number
+}
+type ItemRow = { id: string; group_id: string; data_json: string }
+type StatsRow = { item_id: string; data_json: string }
+
+function getGroupRow(groupId: string): GroupRow | null {
+  const row = getDb()
+    .prepare('SELECT * FROM tool_quick_phrase_groups WHERE id = ?')
+    .get(groupId) as unknown as GroupRow | undefined
+  return row ?? null
+}
+
+function getGroupRowByName(name: string): GroupRow | null {
+  const row = getDb()
+    .prepare('SELECT * FROM tool_quick_phrase_groups WHERE name = ? COLLATE NOCASE')
+    .get(name) as unknown as GroupRow | undefined
+  return row ?? null
+}
+
+function listGroupRows(): GroupRow[] {
+  return getDb()
+    .prepare('SELECT * FROM tool_quick_phrase_groups ORDER BY name COLLATE NOCASE')
+    .all() as unknown as GroupRow[]
+}
+
+function parseGroup(row: GroupRow): GroupShape {
+  const fallback: GroupShape = {
+    id: row.id,
+    name: row.name,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString()
+  }
+  try {
+    const v = JSON.parse(row.data_json) as Record<string, unknown>
+    return {
+      id: row.id,
+      name: typeof v.name === 'string' ? v.name : row.name,
+      createdAt: typeof v.createdAt === 'string' ? v.createdAt : fallback.createdAt,
+      updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : fallback.updatedAt
+    }
+  } catch {
+    return fallback
+  }
+}
+
+function parseItem(row: ItemRow): QuickPhraseItem {
+  try {
+    const v = JSON.parse(row.data_json) as QuickPhraseItem
+    if (v && typeof v.id === 'string' && Array.isArray(v.tags)) return v
+  } catch {
+    /* 落到兜底 */
+  }
+  return {
+    id: row.id,
+    title: '',
+    content: '',
+    tags: [],
+    pinned: false,
+    favorite: false,
+    sortOrder: 0,
+    createdAt: nowIso(),
+    updatedAt: nowIso()
+  }
+}
+
+function listItemRows(groupId: string): ItemRow[] {
+  return getDb()
+    .prepare(
+      'SELECT id, group_id, data_json FROM tool_quick_phrase_items WHERE group_id = ? ORDER BY sort_order, rowid'
+    )
+    .all(groupId) as unknown as ItemRow[]
+}
+
+function readStatsMap(groupId: string): Record<string, QuickPhraseItemStats> {
+  const rows = getDb()
+    .prepare(
+      `SELECT s.item_id, s.data_json FROM tool_quick_phrase_item_stats s
+       JOIN tool_quick_phrase_items i ON i.id = s.item_id
+       WHERE i.group_id = ?`
+    )
+    .all(groupId) as unknown as StatsRow[]
+  const out: Record<string, QuickPhraseItemStats> = {}
+  for (const row of rows) {
+    try {
+      out[row.item_id] = JSON.parse(row.data_json) as QuickPhraseItemStats
+    } catch {
+      /* 跳过损坏行 */
+    }
+  }
+  return out
+}
+
+function readOneStats(itemId: string): QuickPhraseItemStats {
+  const row = getDb()
+    .prepare('SELECT data_json FROM tool_quick_phrase_item_stats WHERE item_id = ?')
+    .get(itemId) as unknown as StatsRow | undefined
+  if (!row) return emptyStats()
+  try {
+    return JSON.parse(row.data_json) as QuickPhraseItemStats
+  } catch {
+    return emptyStats()
+  }
+}
+
+function readAllStats(): Map<string, QuickPhraseItemStats> {
+  const rows = getDb()
+    .prepare('SELECT item_id, data_json FROM tool_quick_phrase_item_stats')
+    .all() as unknown as StatsRow[]
+  const out = new Map<string, QuickPhraseItemStats>()
+  for (const row of rows) {
+    try {
+      out.set(row.item_id, JSON.parse(row.data_json) as QuickPhraseItemStats)
+    } catch {
+      /* 跳过损坏行 */
+    }
+  }
+  return out
+}
+
+function itemExists(itemId: string): boolean {
+  return !!getDb()
+    .prepare('SELECT 1 FROM tool_quick_phrase_items WHERE id = ?')
+    .get(itemId)
+}
+
+function insertGroup(group: GroupShape): void {
+  getDb()
+    .prepare(
+      `INSERT INTO tool_quick_phrase_groups
+       (id, name, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(group.id, group.name, JSON.stringify(group), toMs(group.createdAt), toMs(group.updatedAt))
+}
+
+function updateGroup(group: GroupShape): void {
+  getDb()
+    .prepare(
+      `UPDATE tool_quick_phrase_groups SET name = ?, data_json = ?, updated_at = ? WHERE id = ?`
+    )
+    .run(group.name, JSON.stringify(group), toMs(group.updatedAt), group.id)
+}
+
+/** 插入整组条目 + 统计（不清空，调用方负责先删） */
+function insertPairItems(pair: QuickPhraseLoadedGroup): void {
+  const db = getDb()
+  const groupId = pair.groupFile.group.id
+  const t = Date.now()
+  const insertItem = db.prepare(
+    `INSERT OR REPLACE INTO tool_quick_phrase_items
+     (id, group_id, title, content, tags_json, data_json, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+  const upsertStats = db.prepare(
+    `INSERT INTO tool_quick_phrase_item_stats
+     (item_id, edit_count, copy_count, data_json, last_used_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(item_id) DO UPDATE SET
+       edit_count = excluded.edit_count, copy_count = excluded.copy_count,
+       data_json = excluded.data_json, last_used_at = excluded.last_used_at,
+       updated_at = excluded.updated_at`
+  )
+  for (const item of pair.groupFile.items) {
+    insertItem.run(
+      item.id,
+      groupId,
+      item.title,
+      item.content,
+      JSON.stringify(item.tags),
+      JSON.stringify(item),
+      item.sortOrder,
+      toMs(item.createdAt),
+      toMs(item.updatedAt)
+    )
+    const s = pair.metaFile.statsById[item.id] ?? emptyStats()
+    upsertStats.run(
+      item.id,
+      s.editCount,
+      s.copyCount,
+      JSON.stringify(s),
+      s.lastUsedAt ? toMs(s.lastUsedAt) : null,
+      t
+    )
+  }
+}
+
+/** 整组覆盖写（DELETE items 会级联删掉 stats） */
+function persistPair(pair: QuickPhraseLoadedGroup): void {
+  const groupId = pair.groupFile.group.id
+  getDb().prepare('DELETE FROM tool_quick_phrase_items WHERE group_id = ?').run(groupId)
+  updateGroup(pair.groupFile.group)
+  insertPairItems(pair)
+}
+
+/** 按 groupId 组装出与旧版完全一致的 { groupFile, metaFile } */
+function loadPair(groupId: string): QuickPhraseLoadedGroup {
+  const row = getGroupRow(groupId)
+  if (!row) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
+  const items = listItemRows(groupId).map(parseItem)
+  const statsById = readStatsMap(groupId)
+  const valid = new Set(items.map((i) => i.id))
+  for (const id of Object.keys(statsById)) {
+    if (!valid.has(id)) delete statsById[id]
+  }
+  for (const item of items) {
+    if (!statsById[item.id]) statsById[item.id] = emptyStats()
+  }
+  return {
+    groupFile: {
+      schemaVersion: QUICK_PHRASE_SCHEMA_VERSION,
+      group: parseGroup(row),
+      items
+    },
+    metaFile: {
+      schemaVersion: QUICK_PHRASE_SCHEMA_VERSION,
+      groupId,
+      updatedAt: nowIso(),
+      statsById
+    }
+  }
 }
 
 // ————————————————————————————————————————
@@ -494,158 +637,96 @@ export interface GroupListResult {
 }
 
 export async function listGroups(): Promise<GroupListResult> {
-  const dir = requireDataDir()
-  await mkdir(dir, { recursive: true })
-  const entries = await readdir(dir).catch(() => [] as string[])
   const groups: QuickPhraseGroupSummary[] = []
-  const warnings: string[] = []
-
-  for (const fileName of entries) {
-    if (!isGroupFileName(fileName)) continue
-    const base = basename(fileName, extname(fileName))
-    const gp = join(dir, fileName)
-    try {
-      const gf = normalizeGroupFile(await readJsonFile(gp), base)
-      if (!gf) {
-        warnings.push(`${fileName} 结构无效，已跳过`)
-        continue
-      }
-      const metaPath = metaPathOf(dir, gf.group.name)
-      const meta = existsSync(metaPath)
-        ? normalizeMetaFile(await readJsonFile(metaPath), gf.group.id)
-        : normalizeMetaFile(null, gf.group.id)
-
-      let totalCopyCount = 0
-      for (const s of Object.values(meta.statsById)) totalCopyCount += s.copyCount
-
-      groups.push({
-        id: gf.group.id,
-        name: gf.group.name,
-        fileName: `${gf.group.name}.json`,
-        itemCount: gf.items.length,
-        favoriteCount: gf.items.filter((i) => i.favorite).length,
-        pinnedCount: gf.items.filter((i) => i.pinned).length,
-        totalCopyCount,
-        createdAt: gf.group.createdAt,
-        updatedAt: gf.group.updatedAt
-      })
-    } catch (e) {
-      warnings.push(`${fileName} 读取失败，已跳过`)
-      mwarn(TAG, `读取分组文件失败 ${fileName}:`, e)
-    }
+  for (const row of listGroupRows()) {
+    const items = listItemRows(row.id).map(parseItem)
+    let totalCopyCount = 0
+    for (const s of Object.values(readStatsMap(row.id))) totalCopyCount += s.copyCount
+    const g = parseGroup(row)
+    groups.push({
+      id: row.id,
+      name: g.name,
+      fileName: `${g.name}.json`, // 兼容字段：SQL 版已无文件
+      itemCount: items.length,
+      favoriteCount: items.filter((i) => i.favorite).length,
+      pinnedCount: items.filter((i) => i.pinned).length,
+      totalCopyCount,
+      createdAt: g.createdAt,
+      updatedAt: g.updatedAt
+    })
   }
-
   groups.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
-  return { groups, warnings }
+  return { groups, warnings: [] }
 }
 
 // ————————————————————————————————————————
 // 分组 CRUD
 // ————————————————————————————————————————
 
-async function collectTakenNames(dir: string): Promise<Set<string>> {
-  const entries = await readdir(dir).catch(() => [] as string[])
-  const taken = new Set<string>()
-  for (const fileName of entries) {
-    if (!isGroupFileName(fileName)) continue
-    taken.add(canonicalName(basename(fileName, extname(fileName))))
-  }
-  return taken
-}
-
 export async function createGroup(input: string): Promise<QuickPhraseLoadedGroup> {
-  const dir = requireDataDir()
   const name = sanitizeGroupName(input)
-  return withDirLock(dir, async () => {
-    await mkdir(dir, { recursive: true })
-    const taken = await collectTakenNames(dir)
-    if (taken.has(canonicalName(name))) {
+  return withTransaction(() => {
+    if (getGroupRowByName(name)) {
       throw new QuickPhraseError(`已存在同名分组「${name}」`, 'NAME_CONFLICT')
     }
     const ts = nowIso()
-    const groupFile: QuickPhraseGroupFile = {
-      schemaVersion: QUICK_PHRASE_SCHEMA_VERSION,
-      group: { id: newId('group'), name, createdAt: ts, updatedAt: ts },
-      items: []
+    const group: GroupShape = { id: newId('group'), name, createdAt: ts, updatedAt: ts }
+    try {
+      insertGroup(group)
+    } catch (e) {
+      if (String(e).includes('UNIQUE')) {
+        throw new QuickPhraseError(`已存在同名分组「${name}」`, 'NAME_CONFLICT')
+      }
+      throw e
     }
-    const metaFile = normalizeMetaFile(null, groupFile.group.id)
-    await writeJsonAtomic(groupPathOf(dir, name), groupFile)
-    await writeJsonAtomic(metaPathOf(dir, name), metaFile)
     mlog(TAG, `新建分组「${name}」`)
-    return { groupFile, metaFile }
+    return {
+      groupFile: { schemaVersion: QUICK_PHRASE_SCHEMA_VERSION, group, items: [] },
+      metaFile: {
+        schemaVersion: QUICK_PHRASE_SCHEMA_VERSION,
+        groupId: group.id,
+        updatedAt: ts,
+        statsById: {}
+      }
+    }
   })
 }
 
-export async function renameGroup(groupId: string, input: string): Promise<QuickPhraseLoadedGroup> {
-  const dir = requireDataDir()
+export async function renameGroup(
+  groupId: string,
+  input: string
+): Promise<QuickPhraseLoadedGroup> {
   const nextName = sanitizeGroupName(input)
-  return withDirLock(dir, async () => {
-    const curName = await findNameByGroupId(dir, groupId)
-    if (!curName) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
-    if (canonicalName(curName) === canonicalName(nextName)) {
-      // 仅大小写变化时按「无变化」处理
-      const pair = await loadPair(dir, curName)
-      return pair
-    }
+  return withTransaction(() => {
+    const row = getGroupRow(groupId)
+    if (!row) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
+    if (canonicalName(row.name) === canonicalName(nextName)) return loadPair(groupId)
 
-    const taken = await collectTakenNames(dir)
-    if (taken.has(canonicalName(nextName))) {
+    const clash = getGroupRowByName(nextName)
+    if (clash && clash.id !== groupId) {
       throw new QuickPhraseError(`已存在同名分组「${nextName}」`, 'NAME_CONFLICT')
     }
 
-    const pair = await loadPair(dir, curName)
+    const pair = loadPair(groupId)
     pair.groupFile.group.name = nextName
     pair.groupFile.group.updatedAt = nowIso()
     pair.metaFile.updatedAt = nowIso()
-
-    const newGroupPath = groupPathOf(dir, nextName)
-    const newMetaPath = metaPathOf(dir, nextName)
-    if (newGroupPath.length > MAX_PATH_CHARS || newMetaPath.length > MAX_PATH_CHARS) {
-      throw new QuickPhraseError('分组名称过长，请缩短后重试', 'INVALID_NAME')
-    }
-
-    // 顺序：写新 → 删旧；中途失败则清理已生成的新文件
-    try {
-      await writeJsonAtomic(newGroupPath, pair.groupFile)
-      await writeJsonAtomic(newMetaPath, pair.metaFile)
-    } catch (e) {
-      await rm(newGroupPath, { force: true }).catch(() => undefined)
-      await rm(newMetaPath, { force: true }).catch(() => undefined)
-      throw new QuickPhraseError('重命名失败，已回滚', 'IO_ERROR')
-    }
-    await rm(groupPathOf(dir, curName), { force: true }).catch(() => undefined)
-    await rm(metaPathOf(dir, curName), { force: true }).catch(() => undefined)
-
-    mlog(TAG, `分组重命名「${curName}」→「${nextName}」`)
+    updateGroup(pair.groupFile.group) // 只改名，条目与统计不动
+    mlog(TAG, `分组重命名「${row.name}」→「${nextName}」`)
     return pair
   })
 }
 
 export async function deleteGroup(groupId: string): Promise<void> {
-  const dir = requireDataDir()
-  return withDirLock(dir, async () => {
-    const name = await findNameByGroupId(dir, groupId)
-    if (!name) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
-    await rm(groupPathOf(dir, name), { force: true })
-    await rm(metaPathOf(dir, name), { force: true })
-    mlog(TAG, `删除分组「${name}」`)
-  })
+  const row = getGroupRow(groupId)
+  if (!row) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
+  // ON DELETE CASCADE 自动删掉该组的 items 与 item_stats
+  getDb().prepare('DELETE FROM tool_quick_phrase_groups WHERE id = ?').run(groupId)
+  mlog(TAG, `删除分组「${row.name}」`)
 }
 
 export async function loadGroup(groupId: string): Promise<QuickPhraseLoadedGroup> {
-  const dir = requireDataDir()
-  const name = await findNameByGroupId(dir, groupId)
-  if (!name) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
-  const pair = await loadPair(dir, name)
-  // meta 里缺的条目补零值，多的条目丢弃
-  const valid = new Set(pair.groupFile.items.map((i) => i.id))
-  for (const id of Object.keys(pair.metaFile.statsById)) {
-    if (!valid.has(id)) delete pair.metaFile.statsById[id]
-  }
-  for (const item of pair.groupFile.items) {
-    if (!pair.metaFile.statsById[item.id]) pair.metaFile.statsById[item.id] = emptyStats()
-  }
-  return pair
+  return loadPair(groupId)
 }
 
 // ————————————————————————————————————————
@@ -661,11 +742,8 @@ export async function saveGroup(
   groupId: string,
   mutation: QuickPhraseMutation
 ): Promise<SaveGroupOutcome> {
-  const dir = requireDataDir()
-  return withDirLock(dir, async () => {
-    const name = await findNameByGroupId(dir, groupId)
-    if (!name) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
-    const pair = await loadPair(dir, name)
+  return withTransaction(() => {
+    const pair = loadPair(groupId)
     const items = pair.groupFile.items
     const ts = nowIso()
     const affected: string[] = []
@@ -735,7 +813,6 @@ export async function saveGroup(
           if (!ids.has(it.id)) continue
           if (mutation.pinned !== undefined) it.pinned = mutation.pinned
           if (mutation.favorite !== undefined) it.favorite = mutation.favorite
-          // 置顶/收藏不计编辑次数，因此不更新 updatedAt
           affected.push(it.id)
         }
         break
@@ -746,8 +823,7 @@ export async function saveGroup(
 
     pair.groupFile.group.updatedAt = ts
     pair.metaFile.updatedAt = ts
-    await writeJsonAtomic(groupPathOf(dir, name), pair.groupFile)
-    await writeJsonAtomic(metaPathOf(dir, name), pair.metaFile)
+    persistPair(pair)
     return { group: pair, affectedItemIds: affected }
   })
 }
@@ -758,17 +834,12 @@ export async function moveItems(
   targetGroupId: string,
   itemIds: string[]
 ): Promise<{ source: QuickPhraseLoadedGroup; target: QuickPhraseLoadedGroup }> {
-  const dir = requireDataDir()
   if (sourceGroupId === targetGroupId) {
     throw new QuickPhraseError('源分组与目标分组相同', 'INVALID_PARAMS')
   }
-  return withDirLock(dir, async () => {
-    const srcName = await findNameByGroupId(dir, sourceGroupId)
-    const dstName = await findNameByGroupId(dir, targetGroupId)
-    if (!srcName || !dstName) throw new QuickPhraseError('分组不存在', 'GROUP_NOT_FOUND')
-
-    const src = await loadPair(dir, srcName)
-    const dst = await loadPair(dir, dstName)
+  return withTransaction(() => {
+    const src = loadPair(sourceGroupId)
+    const dst = loadPair(targetGroupId)
     const ids = new Set(itemIds)
     const moving = src.groupFile.items.filter((i) => ids.has(i.id))
     if (moving.length === 0) throw new QuickPhraseError('请先选择要移动的短语', 'INVALID_PARAMS')
@@ -799,12 +870,10 @@ export async function moveItems(
     src.metaFile.updatedAt = ts
     dst.metaFile.updatedAt = ts
 
-    await writeJsonAtomic(groupPathOf(dir, srcName), src.groupFile)
-    await writeJsonAtomic(metaPathOf(dir, srcName), src.metaFile)
-    await writeJsonAtomic(groupPathOf(dir, dstName), dst.groupFile)
-    await writeJsonAtomic(metaPathOf(dir, dstName), dst.metaFile)
+    persistPair(src)
+    persistPair(dst)
 
-    mlog(TAG, `移动 ${moving.length} 条短语：${srcName} → ${dstName}`)
+    mlog(TAG, `移动 ${moving.length} 条短语：${src.groupFile.group.name} → ${dst.groupFile.group.name}`)
     return { source: src, target: dst }
   })
 }
@@ -813,9 +882,7 @@ export async function moveItems(
 // 统计上报
 // ————————————————————————————————————————
 
-/** 合并增量；按 groupId 分组，每个 meta 只读一次写一次 */
 export async function reportStats(deltas: QuickPhraseStatsDelta[]): Promise<number> {
-  const dir = requireDataDir()
   if (!Array.isArray(deltas) || deltas.length === 0) return 0
 
   const byGroup = new Map<string, QuickPhraseStatsDelta[]>()
@@ -827,17 +894,23 @@ export async function reportStats(deltas: QuickPhraseStatsDelta[]): Promise<numb
   }
   if (byGroup.size === 0) return 0
 
-  return withDirLock(dir, async () => {
+  return withTransaction(() => {
+    const db = getDb()
+    const upsert = db.prepare(
+      `INSERT INTO tool_quick_phrase_item_stats
+       (item_id, edit_count, copy_count, data_json, last_used_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(item_id) DO UPDATE SET
+         edit_count = excluded.edit_count, copy_count = excluded.copy_count,
+         data_json = excluded.data_json, last_used_at = excluded.last_used_at,
+         updated_at = excluded.updated_at`
+    )
     let accepted = 0
     for (const [groupId, list] of byGroup) {
-      const name = await findNameByGroupId(dir, groupId)
-      if (!name) continue
-      const metaPath = metaPathOf(dir, name)
-      const raw = existsSync(metaPath) ? await readJsonFile(metaPath).catch(() => null) : null
-      const meta = normalizeMetaFile(raw, groupId)
-
+      if (!getGroupRow(groupId)) continue
       for (const d of list) {
-        const cur = meta.statsById[d.itemId] ?? emptyStats()
+        if (!itemExists(d.itemId)) continue // 条目已删，统计作废（外键约束）
+        const cur = readOneStats(d.itemId)
         cur.editCount += typeof d.editDelta === 'number' && d.editDelta > 0 ? Math.floor(d.editDelta) : 0
         cur.copyCount += typeof d.copyDelta === 'number' && d.copyDelta > 0 ? Math.floor(d.copyDelta) : 0
         if (d.lastEditedAt) cur.lastEditedAt = d.lastEditedAt
@@ -845,11 +918,16 @@ export async function reportStats(deltas: QuickPhraseStatsDelta[]): Promise<numb
           cur.lastCopiedAt = d.lastCopiedAt
           cur.lastUsedAt = d.lastCopiedAt
         }
-        meta.statsById[d.itemId] = cur
+        upsert.run(
+          d.itemId,
+          cur.editCount,
+          cur.copyCount,
+          JSON.stringify(cur),
+          cur.lastUsedAt ? toMs(cur.lastUsedAt) : null,
+          Date.now()
+        )
         accepted++
       }
-      meta.updatedAt = nowIso()
-      await writeJsonAtomic(metaPath, meta)
     }
     return accepted
   })
@@ -871,60 +949,51 @@ export async function globalSearch(
   favoriteOnly: boolean,
   limit: number
 ): Promise<GlobalSearchOutcome> {
-  const dir = requireDataDir()
   const kw = query.trim().toLowerCase()
   const max = typeof limit === 'number' && limit > 0 ? Math.min(limit, 1000) : DEFAULT_SEARCH_LIMIT
   if (!kw) return { query, total: 0, truncated: false, results: [] }
 
-  const entries = await readdir(dir).catch(() => [] as string[])
+  const rows = getDb()
+    .prepare(
+      `SELECT i.id, i.group_id, i.data_json, g.name AS group_name
+       FROM tool_quick_phrase_items i
+       JOIN tool_quick_phrase_groups g ON g.id = i.group_id`
+    )
+    .all() as unknown as (ItemRow & { group_name: string })[]
+  const statsByItem = readAllStats()
   let total = 0
-  /** 内部评分用，不对外暴露 */
   const scored: { result: QuickPhraseSearchResult; score: number }[] = []
 
-  for (const fileName of entries) {
-    if (!isGroupFileName(fileName)) continue
-    const base = basename(fileName, extname(fileName))
-    try {
-      const gf = normalizeGroupFile(await readJsonFile(join(dir, fileName)), base)
-      if (!gf) continue
-      const metaPath = metaPathOf(dir, gf.group.name)
-      const meta = existsSync(metaPath)
-        ? normalizeMetaFile(await readJsonFile(metaPath), gf.group.id)
-        : normalizeMetaFile(null, gf.group.id)
-
-      for (const item of gf.items) {
-        if (favoriteOnly && !item.favorite) continue
-        const matchedFields: ('title' | 'content' | 'tags')[] = []
-        let score = 0
-        if (item.title.toLowerCase().includes(kw)) {
-          matchedFields.push('title')
-          score += 4
-        }
-        if (item.tags.some((t) => t.toLowerCase().includes(kw))) {
-          matchedFields.push('tags')
-          score += 2
-        }
-        if (item.content.toLowerCase().includes(kw)) {
-          matchedFields.push('content')
-          score += 1
-        }
-        if (matchedFields.length === 0) continue
-        total++
-        scored.push({
-          result: {
-            key: `${gf.group.id}:${item.id}`,
-            groupId: gf.group.id,
-            groupName: gf.group.name,
-            item,
-            stats: meta.statsById[item.id] ?? emptyStats(),
-            matchedFields
-          },
-          score
-        })
-      }
-    } catch {
-      continue
+  for (const row of rows) {
+    const item = parseItem(row)
+    if (favoriteOnly && !item.favorite) continue
+    const matchedFields: ('title' | 'content' | 'tags')[] = []
+    let score = 0
+    if (item.title.toLowerCase().includes(kw)) {
+      matchedFields.push('title')
+      score += 4
     }
+    if (item.tags.some((t) => t.toLowerCase().includes(kw))) {
+      matchedFields.push('tags')
+      score += 2
+    }
+    if (item.content.toLowerCase().includes(kw)) {
+      matchedFields.push('content')
+      score += 1
+    }
+    if (matchedFields.length === 0) continue
+    total++
+    scored.push({
+      result: {
+        key: `${row.group_id}:${item.id}`,
+        groupId: row.group_id,
+        groupName: row.group_name,
+        item,
+        stats: statsByItem.get(item.id) ?? emptyStats(),
+        matchedFields
+      },
+      score
+    })
   }
 
   scored.sort((a, b) => {
@@ -944,26 +1013,21 @@ export async function globalSearch(
 }
 
 // ————————————————————————————————————————
-// 导出
+// 导出（信封保持不变，后续旧数据导入方法可复用同一格式）
 // ————————————————————————————————————————
 
 export async function buildBackup(
   scope: 'group' | 'library',
   groupId?: string
 ): Promise<QuickPhraseBackupFile> {
-  requireDataDir()
   const groups: QuickPhraseBackupGroup[] = []
-
   if (scope === 'library') {
     const { groups: summaries } = await listGroups()
-    for (const s of summaries) {
-      groups.push(await loadGroup(s.id))
-    }
+    for (const s of summaries) groups.push(await loadGroup(s.id))
   } else {
     if (!groupId) throw new QuickPhraseError('缺少分组 ID', 'INVALID_PARAMS')
     groups.push(await loadGroup(groupId))
   }
-
   return {
     format: 'xxdl-tools.quick-phrase',
     schemaVersion: 1,
@@ -1016,12 +1080,11 @@ export async function buildCsv(groupId: string): Promise<string> {
         .join(',')
     )
   }
-  // UTF-8 BOM，便于 Windows Excel 正确识别中文
-  return `﻿${rows.join('\r\n')}\r\n`
+  return `\uFEFF${rows.join('\r\n')}\r\n`
 }
 
 // ————————————————————————————————————————
-// 导入
+// 导入（读用户选的文件仍走 fs，写库走 SQL 单事务）
 // ————————————————————————————————————————
 
 interface PendingImport {
@@ -1047,8 +1110,6 @@ export async function parseImportFile(filePath: string): Promise<{
   warnings: string[]
 }> {
   gcPendingImports()
-  const dir = requireDataDir()
-  await mkdir(dir, { recursive: true })
 
   const st = await stat(filePath).catch(() => null)
   if (!st || !st.isFile()) throw new QuickPhraseError('文件不存在', 'INVALID_FILE')
@@ -1082,7 +1143,6 @@ export async function parseImportFile(filePath: string): Promise<{
       groups.push({ groupFile: gf, metaFile: normalizeMetaFile(gr.metaFile, gf.group.id) })
     }
   } else {
-    // 兼容：直接是一个分组文件的裸结构
     const gf = normalizeGroupFile(obj, basename(filePath, extname(filePath)))
     if (!gf) throw new QuickPhraseError('不是有效的快捷短语备份文件', 'INVALID_FILE')
     groups.push({ groupFile: gf, metaFile: normalizeMetaFile(null, gf.group.id) })
@@ -1091,11 +1151,9 @@ export async function parseImportFile(filePath: string): Promise<{
 
   if (groups.length === 0) throw new QuickPhraseError('备份文件中没有可用分组', 'INVALID_FILE')
 
-  const taken = await collectTakenNames(dir)
-  const { groups: existing } = await listGroups()
-  const existingIds = new Set(existing.map((g) => g.id))
+  const taken = new Set(listGroupRows().map((r) => canonicalName(r.name)))
+  const existingIds = new Set(listGroupRows().map((r) => r.id))
 
-  // 文件内部 ID 去重
   const seenIds = new Set<string>()
   for (const g of groups) {
     if (seenIds.has(g.groupFile.group.id)) {
@@ -1117,12 +1175,7 @@ export async function parseImportFile(filePath: string): Promise<{
   pendingImports.set(token, { groups, warnings, createdAt: Date.now() })
   mlog(TAG, `导入预览：${groups.length} 个分组，${preview.filter((p) => p.conflict).length} 个冲突`)
 
-  return {
-    token,
-    sourceName: basename(filePath),
-    groups: preview,
-    warnings
-  }
+  return { token, sourceName: basename(filePath), groups: preview, warnings }
 }
 
 export async function applyImport(
@@ -1130,15 +1183,13 @@ export async function applyImport(
   strategy: QuickPhraseConflictStrategy
 ): Promise<QuickPhraseImportResultData> {
   gcPendingImports()
-  const dir = requireDataDir()
   const pending = pendingImports.get(token)
   if (!pending) throw new QuickPhraseError('导入预览已过期，请重新选择文件', 'INVALID_PARAMS')
 
-  return withDirLock(dir, async () => {
-    await mkdir(dir, { recursive: true })
-    const taken = await collectTakenNames(dir)
-    const { groups: existing } = await listGroups()
-    const existingById = new Map(existing.map((g) => [g.id, g]))
+  return withTransaction(() => {
+    const db = getDb()
+    const taken = new Set(listGroupRows().map((r) => canonicalName(r.name)))
+    const existingById = new Set(listGroupRows().map((r) => r.id))
 
     const result: QuickPhraseImportResultData = {
       importedGroups: 0,
@@ -1152,8 +1203,7 @@ export async function applyImport(
     for (const g of pending.groups) {
       const gf = g.groupFile
       const rawName = sanitizeGroupName(gf.group.name)
-      const conflict =
-        existingById.has(gf.group.id) || taken.has(canonicalName(rawName))
+      const conflict = existingById.has(gf.group.id) || taken.has(canonicalName(rawName))
 
       if (conflict && strategy === 'skip') {
         result.skippedGroups++
@@ -1168,9 +1218,8 @@ export async function applyImport(
         keepId = newId('group')
         result.renamedGroups++
       } else if (conflict && strategy === 'overwrite') {
-        // 覆盖时保留本地规范名，避免已有配置引用失效
-        const localName = await findNameByGroupId(dir, keepId)
-        name = localName ?? rawName
+        const local = getGroupRow(keepId)
+        name = local?.name ?? rawName // 覆盖时保留本地规范名
         result.overwrittenGroups++
       }
 
@@ -1180,7 +1229,6 @@ export async function applyImport(
 
       const meta = normalizeMetaFile(g.metaFile, keepId)
       meta.updatedAt = nowIso()
-      // 只保留仍存在的条目统计
       const valid = new Set(gf.items.map((i) => i.id))
       for (const id of Object.keys(meta.statsById)) {
         if (!valid.has(id)) delete meta.statsById[id]
@@ -1190,8 +1238,17 @@ export async function applyImport(
       }
       reindex(gf.items)
 
-      await writeJsonAtomic(groupPathOf(dir, name), gf)
-      await writeJsonAtomic(metaPathOf(dir, name), meta)
+      const pair: QuickPhraseLoadedGroup = { groupFile: gf, metaFile: meta }
+      if (existingById.has(keepId)) {
+        // 覆盖：先清掉旧条目（级联删统计），再更新分组行
+        db.prepare('DELETE FROM tool_quick_phrase_items WHERE group_id = ?').run(keepId)
+        updateGroup(gf.group)
+      } else {
+        insertGroup(gf.group)
+        existingById.add(keepId)
+      }
+      insertPairItems(pair)
+
       taken.add(canonicalName(name))
       result.importedGroups++
       result.importedItems += gf.items.length
@@ -1210,30 +1267,23 @@ export async function applyImport(
 // 清理
 // ————————————————————————————————————————
 
-/** 只删结构校验通过的分组与 meta，绝不递归删用户自选目录 */
-export async function clearLibrary(): Promise<number> {
-  const dir = resolveDataDir()
-  if (!dir) return 0
-  return withDirLock(dir, async () => {
-    if (!existsSync(dir)) return 0
-    const entries = await readdir(dir).catch(() => [] as string[])
-    let deleted = 0
-    for (const fileName of entries) {
-      if (!isGroupFileName(fileName)) continue
-      const base = basename(fileName, extname(fileName))
-      try {
-        const gf = normalizeGroupFile(await readJsonFile(join(dir, fileName)), base)
-        if (!gf) continue
-      } catch {
-        continue
-      }
-      await rm(join(dir, fileName), { force: true })
-      await rm(metaPathOf(dir, base), { force: true })
-      deleted++
-    }
-    mlog(TAG, `清理快捷短语库，删除 ${deleted} 个分组`)
-    return deleted
+/** 清掉三张表，返回删前的分组数；不再依赖任何目录（同步版供单事务清空复用） */
+export function clearLibrarySync(): number {
+  return withTransaction(() => {
+    const db = getDb()
+    const row = db
+      .prepare('SELECT COUNT(*) AS c FROM tool_quick_phrase_groups')
+      .get() as unknown as { c: number }
+    db.prepare('DELETE FROM tool_quick_phrase_item_stats').run()
+    db.prepare('DELETE FROM tool_quick_phrase_items').run()
+    db.prepare('DELETE FROM tool_quick_phrase_groups').run()
+    mlog(TAG, `清理快捷短语库，删除 ${row.c} 个分组`)
+    return row.c
   })
+}
+
+export async function clearLibrary(): Promise<number> {
+  return clearLibrarySync()
 }
 
 /** 供 handler 把 QuickPhraseError 转成错误码 */

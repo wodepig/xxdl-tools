@@ -32,8 +32,6 @@ const ACCENT = '#6366f1'
 // ——— 状态 ———
 const dataDir = ref('')
 const ready = ref(false)
-const showInit = ref(false)
-const initDir = ref('')
 
 const groups = ref<QuickPhraseGroupSummary[]>([])
 const warnings = ref<string[]>([])
@@ -145,46 +143,9 @@ async function loadInitState(): Promise<void> {
     notify(res.error || '读取目录状态失败', 'error')
     return
   }
-  dataDir.value = res.state.dataDir
-  ready.value = res.state.configured
-  if (!res.state.configured) {
-    initDir.value = res.state.defaultDataDir
-    showInit.value = true
-  } else {
-    await refreshGroups()
-  }
-}
-
-async function browseInitDir(): Promise<void> {
-  const picked = await ipcClient.quickPhrase.selectDataDir({ defaultPath: initDir.value })
-  if (picked) initDir.value = picked
-}
-
-async function confirmInit(): Promise<void> {
-  const res = await ipcClient.quickPhrase.initialize(initDir.value)
-  if (!res.ok) {
-    notify(res.error || '设置数据目录失败', 'error')
-    return
-  }
+  // 数据已统一存到工作台数据库 workbench.db，不再需要「选择短语库目录」引导
   dataDir.value = res.state.dataDir
   ready.value = true
-  showInit.value = false
-  notify('数据目录已就绪')
-  await refreshGroups()
-}
-
-async function switchDataDir(): Promise<void> {
-  const picked = await ipcClient.quickPhrase.selectDataDir({ defaultPath: dataDir.value })
-  if (!picked) return
-  const res = await ipcClient.quickPhrase.initialize(picked)
-  if (!res.ok) {
-    notify(res.error || '切换数据目录失败', 'error')
-    return
-  }
-  dataDir.value = res.state.dataDir
-  activeGroupId.value = ''
-  loaded.value = null
-  notify('已切换数据目录')
   await refreshGroups()
 }
 
@@ -900,7 +861,6 @@ async function loadConfig(): Promise<void> {
 /** 有弹窗打开时不响应应用内快捷键，避免和输入框抢按键 */
 const anyModalOpen = computed(
   () =>
-    showInit.value ||
     showGroupDialog.value ||
     showItemDialog.value ||
     showCopyDialog.value ||
@@ -1249,7 +1209,7 @@ onBeforeUnmount(() => {
           快捷短语批量管理
         </div>
         <div class="truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          {{ shortDir(dataDir) }}
+          工作台数据库 · {{ shortDir(dataDir) }}
         </div>
       </div>
       <UButton variant="outline" color="neutral" size="sm" icon="i-heroicons-command-line" @click="openHotkeyManager">
@@ -1261,8 +1221,7 @@ onBeforeUnmount(() => {
       <UButton variant="outline" color="neutral" size="sm" icon="i-heroicons-arrow-up-tray" @click="openExportDialog">
         导出
       </UButton>
-      <UButton variant="ghost" color="neutral" size="sm" square icon="i-heroicons-folder-open" title="打开数据目录" @click="openDataFolder" />
-      <UButton variant="ghost" color="neutral" size="sm" square icon="i-heroicons-cog-6-tooth" title="切换数据目录" @click="switchDataDir" />
+      <UButton variant="ghost" color="neutral" size="sm" square icon="i-heroicons-folder-open" title="打开工作台数据目录" @click="openDataFolder" />
     </div>
 
     <!-- 主体 -->
@@ -1703,49 +1662,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 初始化 / 切换数据目录 -->
-    <div
-      v-if="showInit"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-    >
-      <div
-        class="w-[480px] max-w-[90vw] rounded-2xl border p-6 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <div class="mb-4 flex items-center gap-3">
-          <div
-            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-            :style="{ backgroundColor: '#6366f11f', color: ACCENT }"
-          >
-            <UIcon name="i-heroicons-folder-open" size="24" />
-          </div>
-          <div>
-            <h2 class="text-base font-semibold" :style="{ color: 'var(--text-primary)' }">
-              选择短语数据目录
-            </h2>
-            <p class="mt-0.5 text-xs" :style="{ color: 'var(--text-secondary)' }">
-              一个分组对应一个 .json 文件，另有同名 .meta.json 记录使用次数
-            </p>
-          </div>
-        </div>
-
-        <label class="qp-label">数据目录</label>
-        <div class="flex gap-2">
-          <input v-model="initDir" class="qp-input" placeholder="选择一个目录…" />
-          <UButton variant="outline" color="neutral" @click="browseInitDir">浏览</UButton>
-        </div>
-        <p class="mt-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          默认是工具数据目录下的 quick-phrase，可改到任意位置（如网盘同步目录）
-        </p>
-
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showInit = false">稍后再说</UButton>
-          <UButton @click="confirmInit">开始使用</UButton>
-        </div>
-      </div>
-    </div>
-
     <!-- 新建 / 重命名分组 -->
     <div
       v-if="showGroupDialog"
@@ -1918,8 +1834,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <p class="text-[13px]" :style="{ color: 'var(--text-secondary)' }">
-          确定删除「{{ pendingDeleteGroup?.name }}」及其 {{ pendingDeleteGroup?.itemCount ?? 0 }} 条短语吗？对应的
-          .json 与 .meta.json 文件都会被删除。
+          确定删除「{{ pendingDeleteGroup?.name }}」及其 {{ pendingDeleteGroup?.itemCount ?? 0 }} 条短语吗？
+          分组、短语与对应的使用统计都会从工作台数据库中一并删除。
         </p>
         <div class="mt-5 flex justify-end gap-2">
           <UButton variant="ghost" color="neutral" @click="showDeleteGroup = false">取消</UButton>

@@ -10,15 +10,17 @@ const emit = defineEmits<{
 
 const choosing = ref(false)
 
-const STORAGE_KEY = 'xxdl-data-dir-setup-dismissed'
-
 watch(
   () => props.visible,
-  (v) => {
+  async (v) => {
     if (!v) return
-    // 避免每次都弹出：选择过或点过“暂不设置”都不再自动弹出
-    if (localStorage.getItem(STORAGE_KEY) === '1') {
-      emit('close')
+    // 避免每次都弹出：选择过或点过「暂不设置」都不再自动弹出。
+    // 标记存到 workbench_config 表，不再用 localStorage（切换数据目录后依然生效）
+    try {
+      const cfg = await ipcClient.workbench.getConfig()
+      if (cfg.data_dir_setup_dismissed) emit('close')
+    } catch (e) {
+      console.error('Failed to read workbench config:', e)
     }
   },
   { immediate: true }
@@ -30,7 +32,7 @@ async function handleChoose(): Promise<void> {
   try {
     const next = await ipcClient.chooseDataDir()
     if (next) {
-      localStorage.setItem(STORAGE_KEY, '1')
+      await ipcClient.workbench.setConfig({ data_dir_setup_dismissed: true })
       emit('configured', next)
     }
   } catch (e) {
@@ -40,8 +42,12 @@ async function handleChoose(): Promise<void> {
   }
 }
 
-function handleDismiss(): void {
-  localStorage.setItem(STORAGE_KEY, '1')
+async function handleDismiss(): Promise<void> {
+  try {
+    await ipcClient.workbench.setConfig({ data_dir_setup_dismissed: true })
+  } catch (e) {
+    console.error('Failed to save workbench config:', e)
+  }
   emit('close')
 }
 </script>

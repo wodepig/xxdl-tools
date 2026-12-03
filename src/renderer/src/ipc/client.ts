@@ -1,6 +1,10 @@
 import type { AppSettings } from '../../../shared/types/settings'
-import { SEENTAO_IPC } from '../../../shared/types/seentao-record'
-import type { SeentaoRecord, DayRecords, SeentaoRecordConfig } from '../../../shared/types/seentao-record'
+import { WORKBENCH_IPC } from '../../../shared/types/workbench'
+import type {
+  WorkbenchConfig,
+  ToolState,
+  DirHistoryEntry
+} from '../../../shared/types/workbench'
 import type { HttpRequestParams, HttpResponse } from '../../../shared/types/yingdao-study'
 import { WATERMARK_IPC } from '../../../shared/types/watermark'
 import type {
@@ -143,38 +147,35 @@ export const ipcClient = {
   deleteToolData: (toolId: string): Promise<void> =>
     invokeIpc('data:delete', toolId),
 
-  // 清空所有工具数据
-  clearAllToolData: (toolIds: string[]): Promise<void[]> =>
-    Promise.all(toolIds.map((id) => invokeIpc<void>('data:delete', id))),
+  // 清空所有工具数据（主进程单事务完成，参数保留仅为兼容旧调用点）
+  clearAllToolData: (_toolIds?: string[]): Promise<{ ok: boolean }> =>
+    invokeIpc(WORKBENCH_IPC.CLEAR_ALL_TOOL_DATA),
 
-  // 新道云刷课记录
-  seentaoRecord: {
-    selectDirectory: (): Promise<string | null> =>
-      invokeIpc(SEENTAO_IPC.SELECT_DIRECTORY),
-    init: (storagePath: string): Promise<void> =>
-      invokeIpc(SEENTAO_IPC.INIT, storagePath),
-    getConfig: (storagePath: string): Promise<SeentaoRecordConfig | null> =>
-      invokeIpc(SEENTAO_IPC.CONFIG, storagePath),
-    list: (yearMonth: string): Promise<DayRecords[]> =>
-      invokeIpc(SEENTAO_IPC.LIST, yearMonth),
-    create: (
-      yearMonth: string,
-      record: Omit<SeentaoRecord, 'id' | 'createdAt'>
-    ): Promise<SeentaoRecord> =>
-      invokeIpc(SEENTAO_IPC.CREATE, yearMonth, record),
-    get: (yearMonth: string, dateKey: string, recordId: string): Promise<SeentaoRecord | null> =>
-      invokeIpc(SEENTAO_IPC.GET, yearMonth, dateKey, recordId),
-    delete: (
-      yearMonth: string,
-      dateKey: string,
-      recordId: string,
-      imageFilenames: string[]
-    ): Promise<void> =>
-      invokeIpc(SEENTAO_IPC.DELETE, yearMonth, dateKey, recordId, imageFilenames),
-    getImage: (yearMonth: string, filename: string): Promise<string | null> =>
-      invokeIpc(SEENTAO_IPC.GET_IMAGE, yearMonth, filename),
-    saveImage: (yearMonth: string, base64Data: string): Promise<string> =>
-      invokeIpc(SEENTAO_IPC.SAVE_IMAGE, yearMonth, base64Data)
+  // 工作台：配置 / 工具状态 / 目录历史
+  workbench: {
+    getConfig: (): Promise<WorkbenchConfig> => invokeIpc(WORKBENCH_IPC.GET_CONFIG),
+    setConfig: (patch: Partial<WorkbenchConfig>): Promise<WorkbenchConfig> =>
+      invokeIpc(WORKBENCH_IPC.SET_CONFIG, patch),
+    toolOpened: (toolId: string): Promise<void> =>
+      invokeIpc(WORKBENCH_IPC.TOOL_OPENED, toolId),
+    getToolState: (): Promise<ToolState[]> => invokeIpc(WORKBENCH_IPC.GET_TOOL_STATE),
+    setToolLayout: (params: {
+      toolId: string
+      sortOrder?: number
+      categoryOverride?: string | null
+      layoutJson?: string | null
+      maxHistoryOverride?: number | null
+    }): Promise<{ ok: boolean }> =>
+      invokeIpc(WORKBENCH_IPC.SET_TOOL_LAYOUT, params),
+    recordDir: (
+      toolId: string,
+      slot: string,
+      path: string,
+      meta?: unknown
+    ): Promise<DirHistoryEntry[]> =>
+      invokeIpc(WORKBENCH_IPC.RECORD_DIR, { toolId, slot, path, meta }),
+    getDirHistory: (toolId: string, slot?: string): Promise<DirHistoryEntry[]> =>
+      invokeIpc(WORKBENCH_IPC.GET_DIR_HISTORY, { toolId, slot })
   },
 
   // 影刀学习时长

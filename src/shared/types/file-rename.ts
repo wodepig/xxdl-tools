@@ -48,7 +48,7 @@ export interface RenameApplyParams {
 
 export type RenameApplyResult = ApplyResult
 
-/** 工具私有配置（持久化到 tools/file-rename.json） */
+/** 工具私有配置（存于 workbench.db 的 tool_file_rename_config 表） */
 export interface FileRenameConfig {
   lastRootDir?: string
   lastRule?: RenameRule

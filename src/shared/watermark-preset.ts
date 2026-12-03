@@ -9,7 +9,7 @@
 
 import type { WatermarkPreset, WatermarkPresetItem } from './types/watermark'
 
-/** 一个预设最多几组内容（避免 watermark.json 被 base64 撑爆） */
+/** 一个预设最多几组内容（避免单条预设的 base64 图片过大） */
 export const MAX_WATERMARK_ITEMS = 8
 
 /**

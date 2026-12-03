@@ -20,14 +20,6 @@ export interface ToolDefinition {
   configurable?: boolean
 }
 
-export interface RecentItem {
-  toolId: string
-  toolName: string
-  icon: string
-  description: string
-  timestamp: number
-}
-
 export interface CategorySection {
   id: string
   title: string

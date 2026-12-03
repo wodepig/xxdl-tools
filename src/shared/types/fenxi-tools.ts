@@ -76,7 +76,7 @@ export const FENXI_IPC = {
 
 // ─────────────────────────── 配置 ───────────────────────────
 
-/** 工具私有配置（存在 {数据根目录}/tools/fenxi-tools.json） */
+/** 工具私有配置（存于 workbench.db 的 tool_fenxi_tools_config 表） */
 export interface FenxiConfig {
   /** 工具工作目录，默认 {数据根目录}/fenxi_tools */
   workDir: string

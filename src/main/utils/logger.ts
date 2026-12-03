@@ -41,6 +41,12 @@ export function logFilePath(): string {
   return join(root, 'logs', `xxdl-tools-${day()}.log`)
 }
 
+/** 切换数据目录后刷新进程内缓存，否则日志仍会写进旧目录 */
+export function resetLoggerCache(): void {
+  logDirReady = false
+  logFile = null
+}
+
 function ensureDir(): void {
   if (logDirReady) return
   logDirReady = true

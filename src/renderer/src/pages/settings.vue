@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useToolsStore } from '../stores/toolsStore'
 import { ipcClient } from '../ipc/client'
 
 const settingsStore = useSettingsStore()
-const { tools } = useToolsStore()
 const clearingData = ref(false)
 const clearDone = ref(false)
 const dataDir = ref('')
 const changingDataDir = ref(false)
+const maxHistory = ref(20)
 
 const ipc = window.electron.ipcRenderer
 const checkingUpdate = ref(false)
@@ -46,13 +45,9 @@ async function handleClearAllToolData(): Promise<void> {
   clearingData.value = true
   clearDone.value = false
   try {
-    // 快捷短语库存的是用户自选目录下的分组文件，必须先清，
-    // 否则删掉 tools/quick-phrase.json 后就找不到数据目录了
-    const qp = await ipcClient.quickPhrase.clearLibrary()
-    if (!qp.ok) console.warn('Failed to clear quick phrase library:', qp.error)
-
-    const toolIds = tools.map(t => t.id)
-    await ipcClient.clearAllToolData(toolIds)
+    // SQL 化后由主进程在单个事务里清空所有工具表，不再有顺序依赖
+    const res = await ipcClient.clearAllToolData()
+    if (!res.ok) console.warn('Failed to clear tool data')
     clearDone.value = true
     setTimeout(() => { clearDone.value = false }, 3000)
   } catch (e) {
@@ -74,6 +69,30 @@ async function loadDataDir(): Promise<void> {
     dataDir.value = await ipcClient.getDataDir()
   } catch (e) {
     console.error('Failed to load data dir:', e)
+  }
+}
+
+async function loadWorkbenchConfig(): Promise<void> {
+  try {
+    const cfg = await ipcClient.workbench.getConfig()
+    maxHistory.value = cfg.max_history_records
+  } catch (e) {
+    console.error('Failed to load workbench config:', e)
+  }
+}
+
+async function saveMaxHistory(): Promise<void> {
+  const n = Number(maxHistory.value)
+  if (!Number.isFinite(n) || n < 1) {
+    maxHistory.value = 20
+    return
+  }
+  try {
+    const cfg = await ipcClient.workbench.setConfig({ max_history_records: Math.floor(n) })
+    maxHistory.value = cfg.max_history_records
+    showToast('已更新工具最大历史记录', 'success')
+  } catch (e) {
+    console.error('Failed to save workbench config:', e)
   }
 }
 
@@ -112,6 +131,7 @@ function applyUpdateResult(
 
 onMounted(() => {
   loadDataDir()
+  loadWorkbenchConfig()
   ipcClient.onUpdateNotAvailable(() => applyUpdateResult('latest'))
   ipcClient.onUpdateAvailable((info) => applyUpdateResult('available', info.version))
   ipcClient.onUpdateError(() => applyUpdateResult('error'))
@@ -167,7 +187,8 @@ onUnmounted(() => {
       }">
         <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">当前数据目录</p>
         <p class="text-xs mb-1" :style="{ color: 'var(--text-secondary)' }">
-          应用所有数据（工具记录、设置等）保存在该目录下，升级或重装不会丢失
+          结构化数据保存在该目录下的 <code class="font-mono">workbench.db</code>（SQLite），
+          日志与导出文件也在同一目录；升级或重装不会丢失
         </p>
         <div
           class="flex items-center gap-2 mt-2 mb-4 rounded-lg border px-3 py-2 font-mono text-[13px] break-all"
@@ -222,6 +243,30 @@ onUnmounted(() => {
             class="text-sm text-green-500"
           >✓ 已清空</span>
         </div>
+
+        <!-- 工作台配置：工具最大历史记录 -->
+        <div class="mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">
+          <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">工具最大历史记录</p>
+          <p class="text-xs mb-3" :style="{ color: 'var(--text-secondary)' }">
+            每个工具保存的目录选择历史条数上限（1–1000），超限时自动裁剪最旧的记录
+          </p>
+          <div class="flex items-center gap-2">
+            <input
+              v-model.number="maxHistory"
+              type="number"
+              min="1"
+              max="1000"
+              class="w-24 rounded-lg border px-3 py-1.5 text-[13px] outline-none"
+              :style="{
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)'
+              }"
+              @change="saveMaxHistory"
+            />
+            <span class="text-xs" :style="{ color: 'var(--text-muted)' }">条</span>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -237,7 +282,7 @@ onUnmounted(() => {
         color: 'var(--text-secondary)'
       }">
         <p>筱筱的工具箱 v1.0.11</p>
-        <p class="mt-2">一个全能的开发者工具箱</p>
+        <p class="mt-2">个人工作台 · 工具集合</p>
 
         <!-- 检查更新 -->
         <div class="flex items-center justify-between mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">

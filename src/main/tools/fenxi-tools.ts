@@ -13,6 +13,7 @@ import { ipcMain, dialog, shell } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, basename } from 'node:path'
 import { FENXI_IPC } from '../../shared/types/fenxi-tools'
+import { recordDir } from '../db/repositories/dirHistory'
 import type {
   FenxiCleanResult,
   FenxiCleanTarget,
@@ -286,7 +287,9 @@ export function registerFenxiToolsHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    const dir = result.filePaths[0]
+    recordDir('fenxi-tools', 'workDir', dir)
+    return dir
   })
 
   ipcMain.handle(

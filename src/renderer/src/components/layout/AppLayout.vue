@@ -22,6 +22,15 @@ const isToolPage = computed(() => route.name === 'tool')
 /** 当前打开的工具 id（用于侧边栏高亮/固定当前工具） */
 const activeToolId = computed(() => (route.name === 'tool' ? String(route.params.id ?? '') : ''))
 
+// 上报「上次打开」：写入 tool_state.last_opened_at / open_count，供后续 Dashboard 使用
+watch(
+  activeToolId,
+  (id) => {
+    if (id) void ipcClient.workbench.toolOpened(id)
+  },
+  { immediate: true }
+)
+
 function handleBack(): void {
   router.push('/')
 }

@@ -26,7 +26,7 @@ import type { PreparedSource } from '../utils/watermark-engine'
 import { resolveSourceItems, readFileAsDataUrl } from '../utils/watermark-source'
 import type { WatermarkSourceItem } from '../utils/watermark-source'
 
-// 预设存储与批量图片加水印工具共用 watermark.json
+// 预设存储与批量图片/视频加水印工具共用 workbench.db 的 tool_watermark_presets 表
 
 function cleanTempDir(tempDir: string): void {
   try {

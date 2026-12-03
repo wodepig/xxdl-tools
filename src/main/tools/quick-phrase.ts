@@ -9,7 +9,6 @@
 
 import { ipcMain, dialog, shell } from 'electron'
 import { mkdir, writeFile } from 'fs/promises'
-import { existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { QUICK_PHRASE_IPC } from '../../shared/types/quick-phrase'
 import type {
@@ -34,6 +33,7 @@ import type {
   QuickPhraseToggleHotkeyParams
 } from '../../shared/types/quick-phrase'
 import { getToolData } from '../storage'
+import { recordDir } from '../db/repositories/dirHistory'
 import {
   defaultDataDir,
   readConfig,
@@ -138,14 +138,14 @@ function parseDeltas(raw: unknown): QuickPhraseStatsDelta[] {
 }
 
 function buildInitState(): QuickPhraseInitState {
-  const configured = readConfig().dataDir
-  const current = resolveDataDir()
-  const dir = current ?? defaultDataDir()
+  // SQL 版没有「选择短语库目录」这一步：分组/条目/统计都在 workbench.db，
+  // 恒为已配置状态，dataDir 指向工作台数据根目录（供「打开目录」按钮使用）。
+  const dir = resolveDataDir()
   return {
-    configured: typeof configured === 'string' && !!configured,
+    configured: true,
     dataDir: dir,
     defaultDataDir: defaultDataDir(),
-    exists: existsSync(dir)
+    exists: true
   }
 }
 
@@ -176,7 +176,9 @@ export function registerQuickPhraseHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    const dir = result.filePaths[0]
+    recordDir(TOOL_ID, 'dataDir', dir)
+    return dir
   })
 
   // 初始化 / 切换数据目录

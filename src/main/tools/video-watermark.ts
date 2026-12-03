@@ -20,6 +20,7 @@ import type { ApplyProgress } from '../../shared/types/output'
 import { scanDirectory } from '../utils/fs-scan'
 import { executeBatch } from '../utils/output-path'
 import { getToolData, setToolData } from '../storage'
+import { recordDir } from '../db/repositories/dirHistory'
 import { loadWatermarkPresets } from '../utils/watermark-presets'
 import { genId, prepareWatermarkSources } from '../utils/watermark-engine'
 import type { PreparedSource } from '../utils/watermark-engine'
@@ -140,7 +141,9 @@ export function registerVideoWatermarkHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    const dir = result.filePaths[0]
+    recordDir('video-watermark', 'lastRootDir', dir)
+    return dir
   })
 
   ipcMain.handle(
@@ -152,7 +155,9 @@ export function registerVideoWatermarkHandlers(): void {
         properties: ['openDirectory', 'createDirectory']
       })
       if (result.canceled || result.filePaths.length === 0) return null
-      return result.filePaths[0]
+      const dir = result.filePaths[0]
+      recordDir('video-watermark', 'lastOutput.outputDir', dir)
+      return dir
     }
   )
 

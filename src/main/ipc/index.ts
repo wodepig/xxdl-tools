@@ -2,7 +2,7 @@ import { registerSystemHandlers } from './system'
 import { registerSettingsHandlers } from './settings'
 import { registerDataHandlers } from './data'
 import { registerToolHandlers } from '../tools'
-import { registerSeentaoRecordHandlers } from './seentao-record'
+import { registerWorkbenchHandlers } from './workbench'
 import { registerUpdaterHandlers } from './updater'
 
 export function registerAllIpcHandlers(): void {
@@ -10,6 +10,6 @@ export function registerAllIpcHandlers(): void {
   registerSettingsHandlers()
   registerDataHandlers()
   registerToolHandlers()
-  registerSeentaoRecordHandlers()
+  registerWorkbenchHandlers()
   registerUpdaterHandlers()
 }

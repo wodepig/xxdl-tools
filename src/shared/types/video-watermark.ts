@@ -188,7 +188,7 @@ export type VideoApplyResult = ApplyResult
 /** 扩展后的进度（带单文件百分比） */
 export type VideoApplyProgress = ApplyProgress
 
-/** 工具私有配置（持久化到 tools/video-watermark.json） */
+/** 工具私有配置（存于 workbench.db 的 tool_video_watermark_config 表） */
 export interface VideoWatermarkConfig {
   lastRootDir?: string
   lastExtensions?: string[]

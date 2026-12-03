@@ -47,7 +47,7 @@ export interface ImageHostingPrefs {
   listCount: ListCount        // 最近上传列表读取条数：5 / 10 / 20 / 50
 }
 
-/** 图床工具完整配置（持久化到 tools/image-hosting.json） */
+/** 图床工具完整配置（存于 workbench.db 的 tool_image_hosting_config 表） */
 export interface ImageHostingConfig {
   provider: ImageProvider
   oss: OssConfig

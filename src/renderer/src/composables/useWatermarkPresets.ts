@@ -6,7 +6,7 @@ import { ipcClient } from '../ipc/client'
  * 水印预设 CRUD。
  *
  * 走已有的 `watermark:get-presets / save-preset / delete-preset`，
- * 与 DOCX/PPT 水印工具共用同一份 watermark.json，两边实时互通。
+ * 与 DOCX/PPT 水印工具共用 workbench.db 里的 tool_watermark_presets 表，两边实时互通。
  */
 export function useWatermarkPresets() {
   const presets = ref<WatermarkPreset[]>([])

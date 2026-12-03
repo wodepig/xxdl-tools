@@ -1,5 +1,6 @@
 import type { ToolDefinition, CategorySection } from '../../../shared/types/tool'
 import { ToolCategory } from '../../../shared/types/tool'
+import { TOOL_IDS } from '../../../shared/tools'
 
 export const tools: ToolDefinition[] = [
   {
@@ -53,16 +54,6 @@ export const tools: ToolDefinition[] = [
     tags: ['开发', '业务']
   },
   {
-    id: 'seentao-record',
-    name: '新道云刷课记录',
-    description: '记录学员刷课信息与截图，支持按年月归档',
-    icon: 'i-heroicons-academic-cap',
-    category: ToolCategory.Data,
-    accentColor: '#f97316',
-    rating: 4.0,
-    tags: ['数据', '业务']
-  },
-  {
     id: 'watermark-manager',
     name: '水印管理',
     description: '集中维护水印预设：内容组、透明度、平铺间距、旋转与缩放，两处加水印工具共用',
@@ -81,16 +72,6 @@ export const tools: ToolDefinition[] = [
     accentColor: '#06b6d4',
     rating: 4.0,
     tags: ['图片', '文档']
-  },
-  {
-    id: 'cloud-drive-share',
-    name: '网盘快捷分享',
-    description: '百度网盘/夸克网盘文件浏览与分享，支持查看次数限制',
-    icon: 'i-heroicons-share',
-    category: ToolCategory.Data,
-    accentColor: '#3b82f6',
-    rating: 4.0,
-    tags: ['网盘', '分享']
   },
   {
     id: 'file-rename',
@@ -200,3 +181,14 @@ export const categories: CategorySection[] = [
     tools: tools.filter(t => t.category === ToolCategory.Text)
   }
 ]
+
+// 注册表一致性自检：漏注册会导致该工具没有数据表 / 没有 tool_registry 记录。
+// 只告警不抛错，避免新增工具时整个首页白屏。
+const displayedIds = new Set(tools.map((t) => t.id))
+const missingInUi = TOOL_IDS.filter((id) => !displayedIds.has(id))
+const extraInUi = tools
+  .map((t) => t.id)
+  .filter((id) => !(TOOL_IDS as readonly string[]).includes(id))
+if (missingInUi.length || extraInUi.length) {
+  console.error('[tools] TOOL_IDS 与展示清单不一致', { missingInUi, extraInUi })
+}

@@ -18,6 +18,7 @@ import type { ApplyProgress } from '../../shared/types/output'
 import { scanDirectory } from '../utils/fs-scan'
 import { executeBatch } from '../utils/output-path'
 import { getToolData, setToolData } from '../storage'
+import { recordDir } from '../db/repositories/dirHistory'
 import { loadWatermarkPresets } from '../utils/watermark-presets'
 import {
   applyWatermarkToImage,
@@ -65,7 +66,9 @@ export function registerImageWatermarkHandlers(): void {
       properties: ['openDirectory', 'createDirectory']
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    return result.filePaths[0]
+    const dir = result.filePaths[0]
+    recordDir('image-watermark', 'lastRootDir', dir)
+    return dir
   })
 
   // 选择输出目录
@@ -78,7 +81,9 @@ export function registerImageWatermarkHandlers(): void {
         properties: ['openDirectory', 'createDirectory']
       })
       if (result.canceled || result.filePaths.length === 0) return null
-      return result.filePaths[0]
+      const dir = result.filePaths[0]
+      recordDir('image-watermark', 'lastOutput.outputDir', dir)
+      return dir
     }
   )
 

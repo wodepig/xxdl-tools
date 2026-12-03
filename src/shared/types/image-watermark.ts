@@ -61,7 +61,7 @@ export type WatermarkScanResult =
 export interface WatermarkPreviewParams {
   /** 原图绝对路径 */
   sourcePath: string
-  /** 预设 id；主进程从 watermark.json 读取，保证与保存的一致 */
+  /** 预设 id；主进程从 tool_watermark_presets 表读取，保证与保存的一致 */
   presetId: string
   /** 文字水印的预渲染贴图路径（渲染层 Canvas 生成后落盘）；等价于 items[0] */
   textAsImagePath?: string
@@ -86,7 +86,7 @@ export interface WatermarkApplyParams {
 
 export type WatermarkApplyResult = ApplyResult
 
-/** 工具私有配置（持久化到 tools/image-watermark.json） */
+/** 工具私有配置（存于 workbench.db 的 tool_image_watermark_config 表） */
 export interface ImageWatermarkConfig {
   lastRootDir?: string
   lastExtensions?: string[]

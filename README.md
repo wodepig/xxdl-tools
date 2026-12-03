@@ -35,51 +35,45 @@ $ pnpm build:linux
 
 ## 数据存储规则
 
-数据存放在**用户自选的数据存储目录**中（首次使用时应用内弹窗引导选择），应用升级、重装不会丢失数据。所选目录的路径以指针文件形式保存在 Electron 用户配置目录 `userData` 下（仅几字节，不随应用删除/升级而清空），后续启动自动读取，无需重复选择。可在「设置 → 数据存储目录」查看当前目录或重新选择。
+结构化数据全部存到 SQLite 数据库 `workbench.db`，位于**用户自选的数据存储目录**（首次使用时应用内弹窗引导选择）。目录路径以指针文件形式保存在 Electron `userData` 下，升级/重装不会丢失。使用 Electron 内置的 `node:sqlite`（`DatabaseSync`，同步 API），无原生模块依赖。
 
 ### 存储路径
 
-- 首次启动：先展示软件，应用内弹出引导弹窗，由用户指定数据根目录（「暂不设置」时以 `{userData}/data/` 为临时目录）
 - 目录指针：`{userData}/xxdl-tools-data-dir.json`
-- 已配置后数据根目录：用户所选目录（启动时自动读取指针）
+- 数据库：`{用户所选数据根目录}/workbench.db`（WAL 模式，运行时另有 `-wal` / `-shm`）
+- 日志：`{数据根目录}/logs/xxdl-tools-YYYYMMDD.log`
+- 首次启动：应用内弹出引导弹窗，由用户指定数据根目录（「暂不设置」时以 `{userData}/data/` 为临时目录）
 
-### 根目录结构
+### 表结构
 
-```
-{用户所选数据根目录}/
-├── settings.json               # 应用全局配置
-│   ├── theme                   # 主题（dark / light / system）
-│   ├── pinnedTools             # 置顶工具 ID 列表
-│   └── recentTools             # 最近使用记录（最多 20 条）
-│
-├── tools/                      # 各工具的独立配置
-│   ├── seentao-record.json     # 新道云刷课记录的存储路径配置
-│   └── ...                     # 其他工具配置（按需生成）及新增的 har-viewer 等
-│
-└── records/                    # 新道云刷课记录数据（由用户在界面中指定的路径）
-    └── {YYYYMM}/
-        ├── {DD}.json            # 每天的刷课记录
-        └── images/
-            ├── {timestamp}_{random}.png   # 粘贴的截图
-            └── ...
-```
+| 分组 | 表 | 内容 |
+|------|----|------|
+| 工作台全局 | `workbench_config` | 纵向 KV：`max_history_records`（工具最大历史记录数）、`app_settings`、`data_dir_setup_dismissed` 等 |
+| 工作台全局 | `tool_registry` | 工具清单（由 `TOOL_IDS` 驱动 seed） |
+| 工作台全局 | `tool_state` | 上次打开时间、打开次数、排序 `sort_order`、分类 `category_override` |
+| 工作台全局 | `window_state` | 窗口上次位置 / 尺寸 / 最大化状态 |
+| 工作台全局 | `schema_meta` | schema 版本与预留命名空间登记 |
+| 每工具独立 | `<prefix>_config` | 该工具整份配置 JSON（前缀 `tool_` + id 连字符转下划线） |
+| 每工具独立 | `<prefix>_dir_history` | 目录选择历史，按 `max_history_records` 去重裁剪 |
+| 专属表 | `tool_watermark_presets` | 水印预设（三个加水印工具共用） |
+| 专属表 | `tool_har_viewer_sessions` / `tool_json_formatter_sessions` | 会话元数据 / 全文 |
+| 专属表 | `tool_quick_phrase_groups` / `_items` / `_item_stats` | 快捷短语分组、条目、使用统计 |
 
-### 文件说明
+> **无配置项的工具也照样建表**（如 `timestamp`、`base64`、`watermark-manager`），至少有一张空的 `_config` 和一张 `_dir_history`。建表由 `src/shared/tools.ts` 的 `TOOL_IDS` 循环自动完成，不需要手写 DDL。
 
-| 文件 | 内容 | 生成方式 |
-|------|------|---------|
-| `settings.json` | 主题、置顶工具、最近使用记录 | 自动，应用启动时读写 |
-| `tools/{toolId}.json` | 各工具的私有配置 | 自动，由 `data:get/set` IPC 读写 |
-| `records/{YYYYMM}/{DD}.json` | 新道云刷课记录数据 | 用户新增记录时生成 |
-| `records/{YYYYMM}/images/{timestamp}_{random}.png` | 刷课截图 | 用户粘贴截图并保存时生成 |
+### 仍留在文件系统的数据
 
+HAR / JSON 导入导出文件、OSS 下载图、水印预览临时图、ffmpeg 二进制、分析云工作目录里的 `.env` / `req.json` / `result/*.json`、日志。这些是用户业务文件，不入库。
 
 ### 新增工具
+
 提示词: 我要新建一个json格式化工具, 学习项目风格, 先做原型图放到 docs目录中,写任务计划到.trae\specs
-src\main\tools\index.ts 中注册新的工具 handler
-src\renderer\src\pages\settings.vue 设置版本号
-src\renderer\src\data\tools.ts 中注册新的工具条目
-package.json设置版本号
+
+1. `src/shared/tools.ts` 的 `TOOL_IDS` 加一行 —— **自动建表 + seed，不需要写 DDL**
+2. `src/main/tools/{id}.ts` 写 handler，并在 `src/main/tools/index.ts` 注册
+3. `src/renderer/src/data/tools.ts` 加展示定义（有一致性自检告警）
+4. `src/renderer/src/pages/tools/{id}.vue` 建页面
+5. `src/renderer/src/pages/settings.vue` 设置版本号、`package.json` 设置版本号
 
 ### 发布版本
 发版功能需要在以下地方更新版本号, 默认为增加0.0.1：

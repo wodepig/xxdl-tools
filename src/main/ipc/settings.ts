@@ -1,47 +1,19 @@
 import { ipcMain } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'fs'
 import type { AppSettings } from '../../shared/types/settings'
-import { getAppDataDir } from '../utils/paths'
+import { getAppSettings, setAppSettings } from '../db/repositories/workbenchConfig'
 
-const defaultSettings: AppSettings = {
-  theme: 'dark',
-  pinnedTools: [],
-  recentTools: [],
-  toolSettings: [],
-  sidebarCollapsed: false,
-  sidebarPinned: false
-}
-
-function getSettingsPath(): string {
-  const dir = getAppDataDir()
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true })
-  }
-  return join(dir, 'settings.json')
-}
-
-function readSettings(): AppSettings {
-  const path = getSettingsPath()
-  if (!existsSync(path)) {
-    writeFileSync(path, JSON.stringify(defaultSettings, null, 2))
-    return defaultSettings
-  }
-  return JSON.parse(readFileSync(path, 'utf-8'))
-}
-
-function writeSettings(settings: AppSettings): void {
-  writeFileSync(getSettingsPath(), JSON.stringify(settings, null, 2))
-}
-
+/**
+ * 应用设置。
+ * 底层从 settings.json 换成 workbench_config 的 app_settings 键，
+ * settings:get / settings:set 的 channel 与「浅合并」语义保持不变。
+ * 首次默认值由 ensureSchema() seed，不再有「读文件时自动写默认文件」的副作用。
+ */
 export function registerSettingsHandlers(): void {
-  ipcMain.handle('settings:get', () => {
-    return readSettings()
+  ipcMain.handle('settings:get', (): AppSettings => {
+    return getAppSettings()
   })
 
-  ipcMain.handle('settings:set', (_event, partial: Partial<AppSettings>) => {
-    const current = readSettings()
-    const updated = { ...current, ...partial }
-    writeSettings(updated)
+  ipcMain.handle('settings:set', (_event, partial: Partial<AppSettings>): void => {
+    setAppSettings(partial)
   })
 }

@@ -1,8 +1,11 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerAllIpcHandlers } from './ipc'
 import { initDataRoot } from './utils/paths'
+import { initDatabase, closeDatabase } from './db/bootstrap'
+import { getWindowState, saveWindowState } from './db/repositories/windowState'
+import type { WindowState } from '../shared/types/workbench'
 import { startHotkeys, stopHotkeys } from './utils/quick-phrase-hotkeys'
 import { mlog, merror } from './utils/logger'
 import icon from '../../resources/icon.png?asset'
@@ -22,11 +25,34 @@ process.on('unhandledRejection', (reason) => {
 app.commandLine.appendSwitch('disk-cache-size', '0')
 app.commandLine.appendSwitch('disable-gpu-cache')
 
+/** 上次的窗口位置是否仍在某个显示器的工作区内（拔掉外接屏后不要恢复出界窗口） */
+function isValidBounds(state: WindowState): boolean {
+  if (!state.width || !state.height) return false
+  const rect = {
+    x: state.x ?? 0,
+    y: state.y ?? 0,
+    width: state.width,
+    height: state.height
+  }
+  try {
+    const area = screen.getDisplayMatching(rect).workArea
+    const cx = rect.x + rect.width / 2
+    const cy = rect.y + rect.height / 2
+    return cx >= area.x && cx <= area.x + area.width && cy >= area.y && cy <= area.y + area.height
+  } catch {
+    return false
+  }
+}
+
 function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+  const saved = getWindowState()
+  const restoreBounds = saved && isValidBounds(saved)
+
+  const options = {
+    width: restoreBounds ? saved!.width : 1200,
+    height: restoreBounds ? saved!.height : 800,
+    x: restoreBounds ? (saved!.x ?? undefined) : undefined,
+    y: restoreBounds ? (saved!.y ?? undefined) : undefined,
     show: false,
     autoHideMenuBar: true,
     icon,
@@ -34,11 +60,47 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
     }
-  })
+  }
+  const mainWindow = new BrowserWindow(options)
+
+  // 窗口 bounds 落盘：move/resize 高频，防抖 300ms；close 时强制 flush
+  let saveTimer: ReturnType<typeof setTimeout> | null = null
+  const flushWindowState = (): void => {
+    if (saveTimer) {
+      clearTimeout(saveTimer)
+      saveTimer = null
+    }
+    if (mainWindow.isDestroyed()) return
+    const bounds = mainWindow.getBounds()
+    let displayId: number | null = null
+    try {
+      displayId = screen.getDisplayMatching(bounds).id
+    } catch {
+      /* 显示器信息取不到不影响保存 */
+    }
+    saveWindowState({
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      maximized: mainWindow.isMaximized(),
+      display_id: displayId
+    })
+  }
+  const scheduleSave = (): void => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(flushWindowState, 300)
+  }
 
   mainWindow.on('ready-to-show', () => {
+    if (restoreBounds && saved!.maximized) mainWindow.maximize()
     mainWindow.show()
   })
+  mainWindow.on('move', scheduleSave)
+  mainWindow.on('resize', scheduleSave)
+  mainWindow.on('maximize', scheduleSave)
+  mainWindow.on('unmaximize', scheduleSave)
+  mainWindow.on('close', flushWindowState)
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -63,6 +125,9 @@ app.whenReady().then(() => {
 
   // 初始化数据根目录（已配置则读取；未配置则用临时默认目录，由界面引导用户选择）
   initDataRoot()
+
+  // 打开 workbench.db（必须在注册 IPC handler 之前完成）
+  initDatabase()
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -100,6 +165,7 @@ app.on('window-all-closed', () => {
 // 退出前解绑全局快捷键（Electron 自己也会清，显式做一遍便于日志排查）
 app.on('will-quit', () => {
   stopHotkeys()
+  closeDatabase()
 })
 
 // In this file you can include the rest of your app's specific main process
