@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../../assets/quick-phrase.css'
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import type {
   QuickPhraseGroupSummary,
@@ -19,13 +20,23 @@ import type {
 import { QUICK_PHRASE_IPC } from '../../../../shared/types/quick-phrase'
 import { ipcClient } from '../../ipc/client'
 import HotkeyManager from '../../components/tools/quick-phrase/HotkeyManager.vue'
+import { buildTemplateContext, renderTemplate } from '../../composables/quick-phrase/useQuickPhraseTemplates'
 import {
-  buildTemplateContext,
-  renderTemplate,
-  TEMPLATE_VARS,
-  hasClipboardPlaceholder
-} from '../../utils/quick-phrase-template'
-import type { TemplateContext } from '../../utils/quick-phrase-template'
+  formatTime,
+  shortDir,
+  excerpt,
+  parseTags,
+  isLongContent
+} from '../../composables/quick-phrase/useQuickPhraseStats'
+import PhraseList from '../../components/tools/quick-phrase/PhraseList.vue'
+import GroupDialog from '../../components/tools/quick-phrase/dialogs/GroupDialog.vue'
+import ItemDialog from '../../components/tools/quick-phrase/dialogs/ItemDialog.vue'
+import CopyDialog from '../../components/tools/quick-phrase/dialogs/CopyDialog.vue'
+import DeleteGroupDialog from '../../components/tools/quick-phrase/dialogs/DeleteGroupDialog.vue'
+import DeleteItemsDialog from '../../components/tools/quick-phrase/dialogs/DeleteItemsDialog.vue'
+import MoveDialog from '../../components/tools/quick-phrase/dialogs/MoveDialog.vue'
+import ImportDialog from '../../components/tools/quick-phrase/dialogs/ImportDialog.vue'
+import ExportDialog from '../../components/tools/quick-phrase/dialogs/ExportDialog.vue'
 
 const ACCENT = '#6366f1'
 
@@ -81,8 +92,6 @@ const showCopyDialog = ref(false)
 const copySource = ref<QuickPhraseItem | null>(null)
 const copyContent = ref('')
 const copySaveBack = ref(false)
-const copyPreview = ref('')
-const copyCtx = ref<TemplateContext | null>(null)
 
 const showDeleteGroup = ref(false)
 const pendingDeleteGroup = ref<QuickPhraseGroupSummary | null>(null)
@@ -121,19 +130,6 @@ function notify(message: string, type: 'success' | 'error' = 'success'): void {
   toast.value = { message, type }
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => (toast.value = null), 2500)
-}
-
-function formatTime(iso: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (isNaN(d.getTime())) return '—'
-  const p = (n: number): string => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-function shortDir(dir: string): string {
-  if (!dir) return '未选择'
-  return dir.length > 42 ? `…${dir.slice(-40)}` : dir
 }
 
 // ——— 初始化 ———
@@ -347,30 +343,7 @@ function openCopyDialog(item: QuickPhraseItem): void {
   copyContent.value = item.content
   copySaveBack.value = false
   showCopyDialog.value = true
-  void refreshCopyContext()
 }
-
-async function refreshCopyContext(): Promise<void> {
-  const ctx = await buildTemplateContext(copyContent.value)
-  copyCtx.value = ctx
-  copyPreview.value = renderTemplate(copyContent.value, ctx)
-}
-
-let previewTimer: ReturnType<typeof setTimeout> | null = null
-watch(copyContent, () => {
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => {
-    if (!copyCtx.value || hasClipboardPlaceholder(copyContent.value)) {
-      void refreshCopyContext()
-    } else {
-      // 没有 {clipboard} 时复用已有上下文，避免反复申请读剪贴板
-      copyPreview.value = renderTemplate(copyContent.value, {
-        ...copyCtx.value,
-        now: new Date()
-      })
-    }
-  }, 250)
-})
 
 async function confirmCopy(): Promise<void> {
   const item = copySource.value
@@ -415,10 +388,6 @@ async function confirmCopy(): Promise<void> {
   else notify('已复制到剪贴板')
 }
 
-function insertVar(token: string): void {
-  copyContent.value += token
-}
-
 // ——— 条目 CRUD ———
 function openCreateItem(): void {
   if (!activeGroupId.value) {
@@ -444,14 +413,6 @@ function openEditItem(item: QuickPhraseItem): void {
   formFavorite.value = item.favorite
   editingItemId.value = item.id
   showItemDialog.value = true
-}
-
-function parseTags(raw: string): string[] {
-  return raw
-    .split(/[,，]/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0)
-    .slice(0, 10)
 }
 
 async function submitItemDialog(): Promise<void> {
@@ -742,19 +703,9 @@ function segments(text: string): { text: string; hit: boolean }[] {
   return out
 }
 
-function excerpt(text: string, max = 120): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat
-}
-
 /** 某条短语是否刚复制过（用于按钮变成「已复制」） */
 function isCopied(item: QuickPhraseItem): boolean {
   return copiedKey.value === `${activeGroupId.value}:${item.id}`
-}
-
-/** 内容够长或带换行时才给「展开 / 收起」 */
-function isLongContent(item: QuickPhraseItem): boolean {
-  return item.content.length > 90 || item.content.includes('\n')
 }
 
 function toggleExpand(id: string): void {
@@ -821,9 +772,8 @@ function openExportDialog(): void {
   showExportDialog.value = true
 }
 
-watch(exportScope, (v) => {
-  if (v === 'library') exportFormat.value = 'json'
-})
+// 导出范围/格式的表单态与「整库仅 json」的联动已随弹窗搬入 ExportDialog.vue，
+// 主页的 exportScope/exportFormat 现在只作为预填源与 submit 回写目标，无需再监听。
 
 async function openDataFolder(): Promise<void> {
   const res = await ipcClient.quickPhrase.openFolder()
@@ -993,203 +943,58 @@ onBeforeUnmount(() => {
   if (toastTimer) clearTimeout(toastTimer)
   if (statsTimer) clearTimeout(statsTimer)
   if (globalTimer) clearTimeout(globalTimer)
-  if (previewTimer) clearTimeout(previewTimer)
   if (persistTimer) clearTimeout(persistTimer)
   if (unsubHotkeyFired) unsubHotkeyFired()
   window.removeEventListener('keydown', onWindowKeydown)
   void flushStats()
 })
+
+// ——— 弹窗组件提交：把表单值回写到原有 ref，再原样调用已有 IPC 函数 ———
+function onGroupSubmit(p: { name: string }): void {
+  groupNameInput.value = p.name
+  void submitGroupDialog()
+}
+
+function onItemSubmit(p: {
+  title: string
+  content: string
+  tags: string
+  pinned: boolean
+  favorite: boolean
+}): void {
+  formTitle.value = p.title
+  formContent.value = p.content
+  formTags.value = p.tags
+  formPinned.value = p.pinned
+  formFavorite.value = p.favorite
+  void submitItemDialog()
+}
+
+function onCopySubmit(p: { content: string; saveBack: boolean }): void {
+  copyContent.value = p.content
+  copySaveBack.value = p.saveBack
+  void confirmCopy()
+}
+
+function onMoveSubmit(p: { targetId: string }): void {
+  moveTargetId.value = p.targetId
+  void confirmMove()
+}
+
+function onImportSubmit(p: { strategy: QuickPhraseConflictStrategy }): void {
+  importStrategy.value = p.strategy
+  void confirmImport()
+}
+
+function onExportSubmit(p: {
+  scope: QuickPhraseExportScope
+  format: QuickPhraseExportFormat
+}): void {
+  exportScope.value = p.scope
+  exportFormat.value = p.format
+  void confirmExport()
+}
 </script>
-
-<style scoped>
-.qp-input {
-  width: 100%;
-  border-radius: 0.5rem;
-  border: 1px solid var(--border);
-  background-color: var(--bg-base);
-  color: var(--text-primary);
-  padding: 0.5rem 0.75rem;
-  font-size: 13px;
-  outline: none;
-}
-.qp-input:focus {
-  border-color: #6366f1;
-}
-.qp-label {
-  display: block;
-  margin-bottom: 0.25rem;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.qp-kbd {
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background-color: var(--bg-base);
-  padding: 0 5px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-/* ——— 短语行 ——— */
-.qp-row:hover {
-  background-color: var(--bg-card-hover);
-}
-.qp-row-active {
-  background-color: #6366f114;
-  box-shadow: inset 3px 0 0 #6366f1;
-}
-.qp-row-pinned {
-  background-color: #6366f108;
-}
-.qp-row-pinned:hover {
-  background-color: #6366f114;
-}
-.qp-row-dragging {
-  opacity: 0.45;
-}
-.qp-row-drop {
-  box-shadow: inset 0 2px 0 #6366f1;
-}
-
-.qp-drag {
-  margin-top: 2px;
-  cursor: grab;
-  opacity: 0.3;
-  transition: opacity 0.15s;
-}
-.qp-row:hover .qp-drag {
-  opacity: 0.7;
-}
-
-.qp-check {
-  width: 17px;
-  height: 17px;
-  margin-top: 3px;
-  accent-color: #6366f1;
-  cursor: pointer;
-}
-
-.qp-clamp-2,
-.qp-clamp-3 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.qp-clamp-2 {
-  -webkit-line-clamp: 2;
-}
-.qp-clamp-3 {
-  -webkit-line-clamp: 3;
-}
-
-.qp-more {
-  margin-top: 2px;
-  cursor: pointer;
-  font-size: 11px;
-  color: #6366f1;
-  opacity: 0.85;
-}
-.qp-more:hover {
-  text-decoration: underline;
-}
-
-.qp-tag {
-  border-radius: 9999px;
-  background-color: #10b98118;
-  padding: 0 6px;
-  font-size: 10px;
-  line-height: 17px;
-  color: #10b981;
-}
-
-/* 置顶 / 收藏：常显的状态按钮 */
-.qp-flag {
-  display: inline-flex;
-  height: 24px;
-  width: 24px;
-  flex-shrink: 0;
-  cursor: pointer;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  color: var(--text-muted);
-  opacity: 0.5;
-  transition: all 0.15s;
-}
-.qp-flag:hover {
-  background-color: #6366f11a;
-  opacity: 1;
-}
-.qp-flag.is-on {
-  color: #6366f1;
-  opacity: 1;
-  background-color: #6366f11a;
-}
-.qp-flag.is-on-fav {
-  color: #f59e0b;
-  opacity: 1;
-  background-color: #f59e0b1a;
-}
-
-/* 主操作：复制 */
-.qp-copy {
-  display: inline-flex;
-  height: 36px;
-  align-items: center;
-  gap: 6px;
-  border-radius: 10px;
-  border: 1px solid #6366f1;
-  background-color: #6366f1;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #fff;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s;
-}
-.qp-copy:hover {
-  background-color: #4f52e0;
-  border-color: #4f52e0;
-}
-.qp-copy.is-copied {
-  background-color: #10b981;
-  border-color: #10b981;
-}
-
-/* 次要操作：36px 方形图标按钮 */
-.qp-act {
-  display: inline-flex;
-  height: 36px;
-  width: 36px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background-color: var(--bg-base);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.qp-act:hover {
-  border-color: #6366f1;
-  background-color: #6366f112;
-  color: #6366f1;
-}
-.qp-act.is-on {
-  border-color: #6366f166;
-  color: #6366f1;
-  background-color: #6366f112;
-}
-.qp-act-danger:hover {
-  border-color: #ef4444;
-  background-color: #ef44441a;
-  color: #ef4444;
-}
-</style>
 
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden">
@@ -1426,611 +1231,125 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 内容区 -->
-        <div
-          class="min-h-0 flex-1 overflow-y-auto rounded-xl border"
-          :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
-        >
-          <!-- loading -->
-          <div v-if="loading" class="flex items-center justify-center py-16">
-            <div class="flex items-center gap-2 text-sm" :style="{ color: 'var(--text-secondary)' }">
-              <UIcon name="i-heroicons-arrow-path" size="16" class="animate-spin" /> 加载中…
-            </div>
-          </div>
-
-          <!-- 全局搜索结果 -->
-          <div v-else-if="searchScope === 'global'">
-            <div
-              v-if="globalLoading"
-              class="flex items-center justify-center py-16"
-              :style="{ color: 'var(--text-secondary)' }"
-            >
-              <UIcon name="i-heroicons-arrow-path" size="16" class="animate-spin" />
-              <span class="ml-2 text-sm">搜索中…</span>
-            </div>
-            <div
-              v-else-if="globalResults.length === 0"
-              class="flex flex-col items-center justify-center gap-2 py-16"
-              :style="{ color: 'var(--text-muted)' }"
-            >
-              <UIcon name="i-heroicons-magnifying-glass" size="36" class="opacity-30" />
-              <p class="text-sm">{{ searchQuery ? '未找到匹配的短语' : '输入关键词开始全局搜索' }}</p>
-            </div>
-            <div v-else class="divide-y" :style="{ borderColor: 'var(--border)' }">
-              <div class="px-3 py-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                共 {{ globalTotal }} 条{{ globalTruncated ? '（仅显示前 300 条）' : '' }}
-              </div>
-              <div
-                v-for="r in globalResults"
-                :key="r.key"
-                class="cursor-pointer px-3 py-2.5 transition-colors hover:bg-[#6366f10d]"
-                @click="jumpToResult(r)"
-              >
-                <div class="mb-1 flex items-center gap-2">
-                  <span
-                    class="rounded-full px-2 py-0.5 text-[11px] font-medium"
-                    :style="{ backgroundColor: '#6366f118', color: ACCENT }"
-                  >
-                    {{ r.groupName }}
-                  </span>
-                  <span class="text-[13px] font-medium" :style="{ color: 'var(--text-primary)' }">
-                    {{ r.item.title || '（无标题）' }}
-                  </span>
-                  <UIcon v-if="r.item.pinned" name="i-heroicons-bookmark" size="12" :style="{ color: ACCENT }" />
-                  <UIcon v-if="r.item.favorite" name="i-heroicons-star-solid" size="12" style="color: #f59e0b" />
-                  <span class="ml-auto flex items-center gap-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                    <UIcon name="i-heroicons-fire" size="11" /> {{ r.stats.copyCount }}
-                  </span>
-                </div>
-                <div class="text-[12px] leading-relaxed" :style="{ color: 'var(--text-secondary)' }">
-                  <template v-for="(seg, i) in segments(excerpt(r.item.content, 160))" :key="i">
-                    <span :style="seg.hit ? { backgroundColor: '#f59e0b33', color: 'var(--text-primary)' } : {}">{{
-                      seg.text
-                    }}</span>
-                  </template>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 组内列表 -->
-          <div v-else-if="!loaded" class="flex flex-col items-center justify-center gap-2 py-16" :style="{ color: 'var(--text-muted)' }">
-            <UIcon name="i-heroicons-chat-bubble-left-right" size="40" class="opacity-30" />
-            <p class="text-sm">{{ groups.length ? '请选择左侧分组' : '先新建一个分组' }}</p>
-          </div>
-          <div v-else-if="visibleItems.length === 0" class="flex flex-col items-center justify-center gap-2 py-16" :style="{ color: 'var(--text-muted)' }">
-            <UIcon name="i-heroicons-document-text" size="40" class="opacity-30" />
-            <p class="text-sm">
-              {{ searchQuery || favoriteOnly ? '没有匹配的短语' : '暂无短语，点击「新建短语」添加' }}
-            </p>
-          </div>
-          <div v-else class="divide-y" :style="{ borderColor: 'var(--border)' }">
-            <div
-              v-for="(item, itemIndex) in visibleItems"
-              :key="item.id"
-              :data-item-id="item.id"
-              class="qp-row group px-4 py-3 transition-colors"
-              :class="{
-                'qp-row-active': highlightedId === item.id,
-                'qp-row-pinned': item.pinned,
-                'qp-row-dragging': draggingId === item.id,
-                'qp-row-drop': dragOverId === item.id && draggingId !== item.id
-              }"
-              :draggable="dragEnabled"
-              @dragstart="onDragStart($event, item.id)"
-              @dragover="onDragOver($event, item.id)"
-              @dragend="onDragEnd"
-              @drop.prevent="onDrop(item.id)"
-            >
-              <div class="flex items-start gap-2.5">
-                <input
-                  v-if="batchMode"
-                  type="checkbox"
-                  class="qp-check"
-                  :checked="selectedIds.has(item.id)"
-                  @change="toggleSelect(item.id)"
-                />
-                <UIcon
-                  v-else-if="dragEnabled"
-                  name="i-heroicons-bars-3"
-                  size="16"
-                  class="qp-drag"
-                  :style="{ color: 'var(--text-muted)' }"
-                />
-                <span
-                  v-else
-                  class="mt-0.5 shrink-0 text-[11px] tabular-nums"
-                  :style="{ color: 'var(--text-muted)' }"
-                >
-                  {{ itemIndex + 1 }}
-                </span>
-
-                <!-- 主内容：双击可复制 -->
-                <div class="min-w-0 flex-1" @dblclick="onRowDblClick(item)">
-                  <!-- 标题行 -->
-                  <div class="mb-1 flex items-center gap-1.5">
-                    <span
-                      v-if="item.title"
-                      class="min-w-0 flex-1 truncate text-[14px] font-medium"
-                      :style="{ color: 'var(--text-primary)' }"
-                    >
-                      {{ item.title }}
-                    </span>
-                    <span v-else class="min-w-0 flex-1"></span>
-
-                    <button
-                      class="qp-flag"
-                      :class="{ 'is-on': item.pinned }"
-                      :title="item.pinned ? '取消置顶' : '置顶'"
-                      @click.stop="toggleFlag(item, 'pinned')"
-                      @dblclick.stop
-                    >
-                      <UIcon name="i-heroicons-bookmark" size="14" />
-                    </button>
-                    <button
-                      class="qp-flag"
-                      :class="{ 'is-on-fav': item.favorite }"
-                      :title="item.favorite ? '取消收藏' : '收藏'"
-                      @click.stop="toggleFlag(item, 'favorite')"
-                      @dblclick.stop
-                    >
-                      <UIcon :name="item.favorite ? 'i-heroicons-star-solid' : 'i-heroicons-star'" size="14" />
-                    </button>
-                    <span
-                      v-if="hotkeyLabelByItemId.get(item.id)"
-                      class="qp-kbd shrink-0"
-                      :title="`全局快捷键 ${hotkeyLabelByItemId.get(item.id)}`"
-                    >
-                      {{ hotkeyLabelByItemId.get(item.id) }}
-                    </span>
-                    <span v-for="t in item.tags" :key="t" class="qp-tag shrink-0">{{ t }}</span>
-                  </div>
-
-                  <!-- 内容 -->
-                  <div
-                    class="select-text whitespace-pre-wrap break-all text-[13px] leading-relaxed"
-                    :class="expandedIds.has(item.id) ? '' : item.title ? 'qp-clamp-2' : 'qp-clamp-3'"
-                    :style="{ color: 'var(--text-secondary)' }"
-                  >
-                    <template v-for="(seg, i) in segments(item.content)" :key="i">
-                      <span :style="seg.hit ? { backgroundColor: '#f59e0b33', borderRadius: '2px', color: 'var(--text-primary)' } : {}">{{ seg.text }}</span>
-                    </template>
-                  </div>
-                  <button
-                    v-if="isLongContent(item)"
-                    class="qp-more"
-                    @click.stop="toggleExpand(item.id)"
-                    @dblclick.stop
-                  >
-                    {{ expandedIds.has(item.id) ? '收起' : '展开全文' }}
-                  </button>
-
-                  <!-- 元信息 -->
-                  <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                    <span class="flex items-center gap-1">
-                      <UIcon name="i-heroicons-fire" size="12" /> 复制 {{ statsOf(item.id).copyCount }}
-                    </span>
-                    <span class="flex items-center gap-1">
-                      <UIcon name="i-heroicons-pencil" size="12" /> 编辑 {{ statsOf(item.id).editCount }}
-                    </span>
-                    <span>改于 {{ formatTime(item.updatedAt) }}</span>
-                    <span v-if="!batchMode" class="ml-auto hidden group-hover:inline">双击内容即复制</span>
-                  </div>
-                </div>
-
-                <!-- 操作区（放大后的按钮组） -->
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <button
-                    class="qp-copy"
-                    :class="{ 'is-copied': isCopied(item) }"
-                    title="复制到剪贴板"
-                    @click.stop="copyItem(item)"
-                    @dblclick.stop
-                  >
-                    <UIcon :name="isCopied(item) ? 'i-heroicons-check' : 'i-heroicons-clipboard-document'" size="17" />
-                    <span>{{ isCopied(item) ? '已复制' : '复制' }}</span>
-                  </button>
-                  <div class="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                    <button
-                      class="qp-act"
-                      title="编辑后复制"
-                      @click.stop="openCopyDialog(item)"
-                      @dblclick.stop
-                    >
-                      <UIcon name="i-heroicons-clipboard-document-check" size="17" />
-                    </button>
-                    <button
-                      class="qp-act"
-                      :class="{ 'is-on': !!hotkeyLabelByItemId.get(item.id) }"
-                      :title="hotkeyLabelByItemId.get(item.id) ? `已绑定 ${hotkeyLabelByItemId.get(item.id)}` : '绑定快捷键'"
-                      @click.stop="openHotkeyFor(item)"
-                      @dblclick.stop
-                    >
-                      <UIcon name="i-heroicons-command-line" size="17" />
-                    </button>
-                    <button class="qp-act" title="编辑" @click.stop="openEditItem(item)" @dblclick.stop>
-                      <UIcon name="i-heroicons-pencil-square" size="17" />
-                    </button>
-                    <button class="qp-act qp-act-danger" title="删除" @click.stop="askDeleteItems([item.id])" @dblclick.stop>
-                      <UIcon name="i-heroicons-trash" size="17" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <PhraseList
+          :loading="loading"
+          :search-scope="searchScope"
+          :search-query="searchQuery"
+          :global-loading="globalLoading"
+          :global-results="globalResults"
+          :global-total="globalTotal"
+          :global-truncated="globalTruncated"
+          :loaded="loaded"
+          :groups="groups"
+          :favorite-only="favoriteOnly"
+          :visible-items="visibleItems"
+          :highlighted-id="highlightedId"
+          :dragging-id="draggingId"
+          :drag-over-id="dragOverId"
+          :drag-enabled="dragEnabled"
+          :batch-mode="batchMode"
+          :selected-ids="selectedIds"
+          :expanded-ids="expandedIds"
+          :hotkey-label-by-item-id="hotkeyLabelByItemId"
+          :segments="segments"
+          :excerpt="excerpt"
+          :stats-of="statsOf"
+          :format-time="formatTime"
+          :is-copied="isCopied"
+          :is-long-content="isLongContent"
+          @jump="jumpToResult"
+          @drag-start="onDragStart"
+          @drag-over="onDragOver"
+          @drag-end="onDragEnd"
+          @drop="onDrop"
+          @toggle-select="toggleSelect"
+          @row-dblclick="onRowDblClick"
+          @toggle-flag="toggleFlag"
+          @toggle-expand="toggleExpand"
+          @copy="copyItem"
+          @copy-dialog="openCopyDialog"
+          @hotkey-for="openHotkeyFor"
+          @edit="openEditItem"
+          @delete="askDeleteItems"
+        />
       </div>
     </div>
 
     <!-- 新建 / 重命名分组 -->
-    <div
-      v-if="showGroupDialog"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showGroupDialog = false"
-    >
-      <div
-        class="w-[400px] max-w-[90vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-4 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
-          {{ groupDialogMode === 'create' ? '新建分组' : '重命名分组' }}
-        </h3>
-        <label class="qp-label">分组名称</label>
-        <input
-          v-model="groupNameInput"
-          class="qp-input"
-          placeholder="如：客服话术"
-          @keydown.enter="submitGroupDialog"
-        />
-        <p class="mt-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          名称会作为文件名（自动去除 \ / : * ? " &lt; &gt; | 等非法字符）
-        </p>
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showGroupDialog = false">取消</UButton>
-          <UButton @click="submitGroupDialog">确定</UButton>
-        </div>
-      </div>
-    </div>
+    <GroupDialog
+      :open="showGroupDialog"
+      :group-dialog-mode="groupDialogMode"
+      :initial-name="groupNameInput"
+      @close="showGroupDialog = false"
+      @submit="onGroupSubmit"
+    />
 
     <!-- 新建 / 编辑短语 -->
-    <div
-      v-if="showItemDialog"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showItemDialog = false"
-    >
-      <div
-        class="w-[560px] max-w-[92vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-4 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
-          {{ itemDialogMode === 'create' ? '新建短语' : '编辑短语' }}
-        </h3>
-        <div class="space-y-3">
-          <div>
-            <label class="qp-label">标题（可选）</label>
-            <input v-model="formTitle" class="qp-input" placeholder="便于识别的简短名称" />
-          </div>
-          <div>
-            <label class="qp-label">内容</label>
-            <textarea
-              v-model="formContent"
-              rows="6"
-              class="qp-input resize-none"
-              placeholder="支持变量：{date} {time} {datetime} {year} {month} {day} {weekday} {clipboard} {nl}"
-            ></textarea>
-          </div>
-          <div>
-            <label class="qp-label">标签（逗号分隔，最多 10 个）</label>
-            <input v-model="formTags" class="qp-input" placeholder="客服, 问候" />
-          </div>
-          <div class="flex items-center gap-4">
-            <label class="flex cursor-pointer items-center gap-1.5 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-              <input v-model="formPinned" type="checkbox" class="cursor-pointer" /> 置顶
-            </label>
-            <label class="flex cursor-pointer items-center gap-1.5 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-              <input v-model="formFavorite" type="checkbox" class="cursor-pointer" /> 收藏
-            </label>
-          </div>
-        </div>
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showItemDialog = false">取消</UButton>
-          <UButton @click="submitItemDialog">保存</UButton>
-        </div>
-      </div>
-    </div>
+    <ItemDialog
+      :open="showItemDialog"
+      :item-dialog-mode="itemDialogMode"
+      :initial-title="formTitle"
+      :initial-content="formContent"
+      :initial-tags="formTags"
+      :initial-pinned="formPinned"
+      :initial-favorite="formFavorite"
+      @close="showItemDialog = false"
+      @submit="onItemSubmit"
+    />
 
     <!-- 编辑后复制 -->
-    <div
-      v-if="showCopyDialog"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showCopyDialog = false"
-    >
-      <div
-        class="w-[600px] max-w-[92vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-3 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
-          编辑后复制
-        </h3>
-
-        <label class="qp-label">内容（可直接改）</label>
-        <textarea v-model="copyContent" rows="6" class="qp-input resize-none"></textarea>
-
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          <button
-            v-for="v in TEMPLATE_VARS"
-            :key="v.token"
-            class="cursor-pointer rounded-md border px-2 py-0.5 text-[11px] transition-all hover:border-[#6366f1]"
-            :style="{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
-            :title="v.label"
-            @click="insertVar(v.token)"
-          >
-            {{ v.token }}
-          </button>
-        </div>
-
-        <div class="mt-3">
-          <div class="mb-1 flex items-center justify-between">
-            <span class="qp-label">解析后预览</span>
-            <button
-              class="cursor-pointer text-[11px] hover:underline"
-              :style="{ color: ACCENT }"
-              @click="refreshCopyContext"
-            >
-              刷新
-            </button>
-          </div>
-          <div
-            class="select-text max-h-32 overflow-y-auto whitespace-pre-wrap break-all rounded-lg border px-3 py-2 text-[12px] leading-relaxed"
-            :style="{
-              borderColor: 'var(--border)',
-              backgroundColor: 'var(--bg-base)',
-              color: 'var(--text-secondary)'
-            }"
-          >
-            {{ copyPreview }}
-          </div>
-          <p v-if="copyCtx?.clipboardError" class="mt-1 text-[11px]" style="color: #f59e0b">
-            {{ copyCtx.clipboardError }}
-          </p>
-        </div>
-
-        <label class="mt-3 flex cursor-pointer items-center gap-1.5 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-          <input v-model="copySaveBack" type="checkbox" class="cursor-pointer" />
-          同时保存回原短语
-        </label>
-
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showCopyDialog = false">取消</UButton>
-          <UButton icon="i-heroicons-clipboard-document" @click="confirmCopy">复制</UButton>
-        </div>
-      </div>
-    </div>
+    <CopyDialog
+      :open="showCopyDialog"
+      :initial-content="copyContent"
+      :initial-save-back="copySaveBack"
+      @close="showCopyDialog = false"
+      @submit="onCopySubmit"
+    />
 
     <!-- 删除分组确认 -->
-    <div
-      v-if="showDeleteGroup"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showDeleteGroup = false"
-    >
-      <div
-        class="w-[420px] max-w-[90vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <div class="mb-3 flex items-center gap-3">
-          <div
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-            style="background-color: #ef44441f; color: #ef4444"
-          >
-            <UIcon name="i-heroicons-exclamation-triangle" size="22" />
-          </div>
-          <div>
-            <h3 class="text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">删除分组</h3>
-            <p class="mt-0.5 text-xs" :style="{ color: 'var(--text-secondary)' }">此操作无法撤销</p>
-          </div>
-        </div>
-        <p class="text-[13px]" :style="{ color: 'var(--text-secondary)' }">
-          确定删除「{{ pendingDeleteGroup?.name }}」及其 {{ pendingDeleteGroup?.itemCount ?? 0 }} 条短语吗？
-          分组、短语与对应的使用统计都会从工作台数据库中一并删除。
-        </p>
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showDeleteGroup = false">取消</UButton>
-          <UButton color="error" icon="i-heroicons-trash" @click="confirmDeleteGroup">删除</UButton>
-        </div>
-      </div>
-    </div>
+    <DeleteGroupDialog
+      :open="showDeleteGroup"
+      :pending-delete-group="pendingDeleteGroup"
+      @close="showDeleteGroup = false"
+      @submit="confirmDeleteGroup"
+    />
 
     <!-- 删除短语确认 -->
-    <div
-      v-if="showDeleteItems"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showDeleteItems = false"
-    >
-      <div
-        class="w-[400px] max-w-[90vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-3 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">删除短语</h3>
-        <p class="text-[13px]" :style="{ color: 'var(--text-secondary)' }">
-          确定删除选中的 {{ pendingDeleteIds.length }} 条短语吗？此操作无法撤销。
-        </p>
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showDeleteItems = false">取消</UButton>
-          <UButton color="error" icon="i-heroicons-trash" @click="confirmDeleteItems">删除</UButton>
-        </div>
-      </div>
-    </div>
+    <DeleteItemsDialog
+      :open="showDeleteItems"
+      :pending-delete-ids="pendingDeleteIds"
+      @close="showDeleteItems = false"
+      @submit="confirmDeleteItems"
+    />
 
     <!-- 移动到分组 -->
-    <div
-      v-if="showMoveDialog"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showMoveDialog = false"
-    >
-      <div
-        class="w-[400px] max-w-[90vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-3 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
-          移动 {{ selectedIds.size }} 条短语
-        </h3>
-        <label class="qp-label">目标分组</label>
-        <select v-model="moveTargetId" class="qp-input cursor-pointer">
-          <option v-for="g in groups.filter((x) => x.id !== activeGroupId)" :key="g.id" :value="g.id">
-            {{ g.name }}（{{ g.itemCount }} 条）
-          </option>
-        </select>
-        <p class="mt-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">复制/编辑次数会一起迁移</p>
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showMoveDialog = false">取消</UButton>
-          <UButton @click="confirmMove">移动</UButton>
-        </div>
-      </div>
-    </div>
+    <MoveDialog
+      :open="showMoveDialog"
+      :initial-target-id="moveTargetId"
+      :groups="groups"
+      :active-group-id="activeGroupId"
+      :selected-ids="selectedIds"
+      @close="showMoveDialog = false"
+      @submit="onMoveSubmit"
+    />
 
     <!-- 导入预览 -->
-    <div
-      v-if="showImportDialog && importPreview"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showImportDialog = false"
-    >
-      <div
-        class="w-[520px] max-w-[92vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-1 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">导入备份</h3>
-        <p class="mb-3 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          来源：{{ importPreview.sourceName }} · {{ importPreview.groups.length }} 个分组
-        </p>
-
-        <div
-          class="mb-3 max-h-48 overflow-y-auto rounded-lg border"
-          :style="{ borderColor: 'var(--border)' }"
-        >
-          <div
-            v-for="g in importPreview.groups"
-            :key="g.sourceGroupId"
-            class="flex items-center gap-2 border-b px-3 py-2 text-[12px] last:border-b-0"
-            :style="{ borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-          >
-            <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
-            <span :style="{ color: 'var(--text-muted)' }">{{ g.itemCount }} 条</span>
-            <span
-              v-if="g.conflict"
-              class="rounded-full px-1.5 py-0.5 text-[10px]"
-              style="background-color: #f59e0b22; color: #f59e0b"
-            >
-              冲突
-            </span>
-          </div>
-        </div>
-
-        <label class="qp-label">重名时的处理方式</label>
-        <div class="space-y-1.5">
-          <label class="flex cursor-pointer items-center gap-2 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-            <input v-model="importStrategy" type="radio" value="rename" class="cursor-pointer" />
-            改名导入（保留两边，新分组自动加序号）
-          </label>
-          <label class="flex cursor-pointer items-center gap-2 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-            <input v-model="importStrategy" type="radio" value="overwrite" class="cursor-pointer" />
-            覆盖（用备份内容替换同名分组）
-          </label>
-          <label class="flex cursor-pointer items-center gap-2 text-[13px]" :style="{ color: 'var(--text-primary)' }">
-            <input v-model="importStrategy" type="radio" value="skip" class="cursor-pointer" />
-            跳过（保留现有分组）
-          </label>
-        </div>
-
-        <p v-for="(w, i) in importPreview.warnings" :key="i" class="mt-2 text-[11px]" style="color: #f59e0b">
-          {{ w }}
-        </p>
-
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showImportDialog = false">取消</UButton>
-          <UButton icon="i-heroicons-arrow-down-tray" @click="confirmImport">开始导入</UButton>
-        </div>
-      </div>
-    </div>
+    <ImportDialog
+      :open="showImportDialog"
+      :import-preview="importPreview"
+      :initial-strategy="importStrategy"
+      @close="showImportDialog = false"
+      @submit="onImportSubmit"
+    />
 
     <!-- 导出 -->
-    <div
-      v-if="showExportDialog"
-      class="fixed inset-0 z-[60] flex items-center justify-center"
-      style="background-color: rgba(0, 0, 0, 0.5)"
-      @click.self="showExportDialog = false"
-    >
-      <div
-        class="w-[420px] max-w-[90vw] rounded-2xl border p-5 shadow-2xl"
-        :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-      >
-        <h3 class="mb-3 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">导出</h3>
-
-        <label class="qp-label">范围</label>
-        <div class="mb-3 flex gap-2">
-          <button
-            class="flex-1 cursor-pointer rounded-lg border px-3 py-2 text-[13px] transition-all"
-            :style="{
-              borderColor: exportScope === 'group' ? ACCENT : 'var(--border)',
-              backgroundColor: exportScope === 'group' ? '#6366f118' : 'var(--bg-base)',
-              color: exportScope === 'group' ? ACCENT : 'var(--text-primary)'
-            }"
-            @click="exportScope = 'group'"
-          >
-            当前分组
-          </button>
-          <button
-            class="flex-1 cursor-pointer rounded-lg border px-3 py-2 text-[13px] transition-all"
-            :style="{
-              borderColor: exportScope === 'library' ? ACCENT : 'var(--border)',
-              backgroundColor: exportScope === 'library' ? '#6366f118' : 'var(--bg-base)',
-              color: exportScope === 'library' ? ACCENT : 'var(--text-primary)'
-            }"
-            @click="exportScope = 'library'"
-          >
-            整个短语库
-          </button>
-        </div>
-
-        <label class="qp-label">格式</label>
-        <div class="flex gap-2">
-          <button
-            class="flex-1 cursor-pointer rounded-lg border px-3 py-2 text-[13px] transition-all"
-            :style="{
-              borderColor: exportFormat === 'json' ? ACCENT : 'var(--border)',
-              backgroundColor: exportFormat === 'json' ? '#6366f118' : 'var(--bg-base)',
-              color: exportFormat === 'json' ? ACCENT : 'var(--text-primary)'
-            }"
-            @click="exportFormat = 'json'"
-          >
-            JSON 备份
-          </button>
-          <button
-            class="flex-1 cursor-pointer rounded-lg border px-3 py-2 text-[13px] transition-all disabled:opacity-40"
-            :style="{
-              borderColor: exportFormat === 'csv' ? ACCENT : 'var(--border)',
-              backgroundColor: exportFormat === 'csv' ? '#6366f118' : 'var(--bg-base)',
-              color: exportFormat === 'csv' ? ACCENT : 'var(--text-primary)'
-            }"
-            :disabled="exportScope === 'library'"
-            @click="exportFormat = 'csv'"
-          >
-            CSV（仅单分组）
-          </button>
-        </div>
-
-        <div class="mt-5 flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="showExportDialog = false">取消</UButton>
-          <UButton icon="i-heroicons-arrow-up-tray" @click="confirmExport">导出</UButton>
-        </div>
-      </div>
-    </div>
+    <ExportDialog
+      :open="showExportDialog"
+      :initial-scope="exportScope"
+      :initial-format="exportFormat"
+      @close="showExportDialog = false"
+      @submit="onExportSubmit"
+    />
 
     <!-- 快捷键管理 -->
     <HotkeyManager
