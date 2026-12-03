@@ -1,6 +1,7 @@
 export * from './types/tool'
 export * from './types/settings'
 export * from './types/workbench'
+export * from './types/workbench-menu'
 export * from './types/json-formatter'
 export * from './types/har-viewer'
 export * from './types/yingdao-study'

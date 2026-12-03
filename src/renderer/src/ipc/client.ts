@@ -1,10 +1,5 @@
 import type { AppSettings } from '../../../shared/types/settings'
 import { WORKBENCH_IPC } from '../../../shared/types/workbench'
-import type {
-  WorkbenchConfig,
-  ToolState,
-  DirHistoryEntry
-} from '../../../shared/types/workbench'
 import type { HttpRequestParams, HttpResponse } from '../../../shared/types/yingdao-study'
 import { WATERMARK_IPC } from '../../../shared/types/watermark'
 import type {
@@ -53,7 +48,8 @@ import type {
   VideoWatermarkConfig
 } from '../../../shared/types/video-watermark'
 import type { ApplyProgress } from '../../../shared/types/output'
-import { toPlain } from '../utils/plain'
+import { invokeIpc, sendIpc } from './transport'
+import { createWorkbenchApi } from './workbench'
 import { QUICK_PHRASE_IPC } from '../../../shared/types/quick-phrase'
 import { FENXI_IPC } from '../../../shared/types/fenxi-tools'
 import type {
@@ -101,19 +97,9 @@ import type {
   QuickPhraseOperationResult
 } from '../../../shared/types/quick-phrase'
 
+// invokeIpc / sendIpc 已抽到 ./transport.ts；这里保留 ipc 引用给
+// onProgress 与自动更新等 ipc.on(...) 监听器使用。
 const ipc = window.electron.ipcRenderer
-
-/**
- * IPC 统一出口：所有入参先过 toPlain 解包 Vue 响应式 Proxy。
- * 不解包会抛 "An object could not be cloned"（结构化克隆不支持 Proxy）。
- */
-function invokeIpc<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
-  return ipc.invoke(channel, ...args.map((a) => toPlain(a))) as Promise<T>
-}
-
-function sendIpc(channel: string, ...args: unknown[]): void {
-  ipc.send(channel, ...args.map((a) => toPlain(a)))
-}
 
 export const ipcClient = {
   // 系统级
@@ -151,32 +137,8 @@ export const ipcClient = {
   clearAllToolData: (_toolIds?: string[]): Promise<{ ok: boolean }> =>
     invokeIpc(WORKBENCH_IPC.CLEAR_ALL_TOOL_DATA),
 
-  // 工作台：配置 / 工具状态 / 目录历史
-  workbench: {
-    getConfig: (): Promise<WorkbenchConfig> => invokeIpc(WORKBENCH_IPC.GET_CONFIG),
-    setConfig: (patch: Partial<WorkbenchConfig>): Promise<WorkbenchConfig> =>
-      invokeIpc(WORKBENCH_IPC.SET_CONFIG, patch),
-    toolOpened: (toolId: string): Promise<void> =>
-      invokeIpc(WORKBENCH_IPC.TOOL_OPENED, toolId),
-    getToolState: (): Promise<ToolState[]> => invokeIpc(WORKBENCH_IPC.GET_TOOL_STATE),
-    setToolLayout: (params: {
-      toolId: string
-      sortOrder?: number
-      categoryOverride?: string | null
-      layoutJson?: string | null
-      maxHistoryOverride?: number | null
-    }): Promise<{ ok: boolean }> =>
-      invokeIpc(WORKBENCH_IPC.SET_TOOL_LAYOUT, params),
-    recordDir: (
-      toolId: string,
-      slot: string,
-      path: string,
-      meta?: unknown
-    ): Promise<DirHistoryEntry[]> =>
-      invokeIpc(WORKBENCH_IPC.RECORD_DIR, { toolId, slot, path, meta }),
-    getDirHistory: (toolId: string, slot?: string): Promise<DirHistoryEntry[]> =>
-      invokeIpc(WORKBENCH_IPC.GET_DIR_HISTORY, { toolId, slot })
-  },
+  // 工作台：配置 / 工具状态 / 目录历史 / Dashboard / 工具管理（11 个方法，无菜单方法）
+  workbench: createWorkbenchApi(invokeIpc),
 
   // 影刀学习时长
   sendHttpRequest: (params: HttpRequestParams): Promise<HttpResponse> =>

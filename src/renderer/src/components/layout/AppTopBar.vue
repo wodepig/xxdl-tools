@@ -21,6 +21,10 @@ const emit = defineEmits<{
     <div class="flex items-center gap-3">
       <img src="/icon.png" alt="筱筱的工具箱" class="h-8 w-8 rounded-lg object-cover" />
       <span class="text-base font-semibold" style="color: var(--text-primary)">筱筱的工具箱</span>
+      <span
+        class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+        :style="{ backgroundColor: 'rgba(99,102,241,0.14)', color: '#818cf8' }"
+      >个人工作台</span>
     </div>
 
     <!-- 右侧操作按钮 -->

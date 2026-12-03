@@ -69,21 +69,14 @@ import {
   refreshHotkeys
 } from '../utils/quick-phrase-hotkeys'
 import { mlog, merror } from '../utils/logger'
+import { isObj, str } from '../utils/ipc-guard'
 
 const TOOL_ID = 'quick-phrase'
 const TAG = 'quick-phrase'
 
 // ————————————————————————————————————————
-// 参数校验
+// 参数校验（统一收敛工具见 src/main/utils/ipc-guard.ts）
 // ————————————————————————————————————————
-
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-function isObj(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
-}
 
 /** 把 unknown 收敛成合法的 mutation，非法则抛错 */
 function parseMutation(raw: unknown): QuickPhraseMutation {

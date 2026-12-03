@@ -9,7 +9,11 @@ export const WORKBENCH_IPC = {
   SET_TOOL_LAYOUT: 'workbench:set-tool-layout',
   CLEAR_ALL_TOOL_DATA: 'workbench:clear-all-tool-data',
   RECORD_DIR: 'workbench:record-dir',
-  GET_DIR_HISTORY: 'workbench:get-dir-history'
+  GET_DIR_HISTORY: 'workbench:get-dir-history',
+  GET_TOOLS: 'workbench:get-tools',
+  SET_TOOL_ENABLED: 'workbench:set-tool-enabled',
+  SET_TOOL_META: 'workbench:set-tool-meta',
+  GET_DASHBOARD: 'workbench:get-dashboard'
 } as const
 
 /** 工作台配置（纵向 KV 的视图，非表结构本身） */
@@ -51,6 +55,64 @@ export interface DirHistoryEntry {
   path: string
   used_at: number
   meta_json: string | null
+}
+
+/**
+ * 工作台工具视图：tool_registry LEFT JOIN tool_state 的一行。
+ * category 是数据库默认分类，categoryOverride 是用户改的归属，
+ * effectiveCategory = COALESCE(categoryOverride, category)。
+ */
+export interface WorkbenchTool {
+  toolId: string
+  name: string
+  description: string
+  icon: string
+  accentColor: string
+  rating?: number
+  tags?: string[]
+  category: string
+  categoryOverride: string | null
+  effectiveCategory: string
+  enabled: boolean
+  customized: boolean
+  configurable: boolean
+  route: string | null
+  sortOrder: number
+  lastOpenedAt: number | null
+  openCount: number
+}
+
+/** 展示元数据可编辑字段（不含 toolId / enabled / customized / category） */
+export interface ToolMetaPatch {
+  name?: string
+  description?: string
+  icon?: string
+  accentColor?: string
+  rating?: number
+  tags?: string[]
+}
+
+/** Dashboard 最近打开的工具 */
+export interface RecentTool {
+  toolId: string
+  name: string
+  icon: string
+  accentColor: string
+  lastOpenedAt: number
+  openCount: number
+}
+
+/** Dashboard 数据区的一次性聚合结果 */
+export interface DashboardStats {
+  toolTotal: number
+  enabledCount: number
+  disabledCount: number
+  categoryCount: number
+  totalOpenCount: number
+  dirHistoryCount: number
+  maxHistoryRecords: number
+  lastOpened: RecentTool | null
+  recentTools: RecentTool[]
 }
 
 /** 应用设置默认值（seed 用；读取时始终与默认值浅合并） */

@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import AppLayout from '../components/layout/AppLayout.vue'
+import { useWorkbenchStore } from '../stores/workbenchStore'
 
 console.log('[router] Creating router instance')
 
@@ -12,10 +13,24 @@ const router = createRouter({
       children: [
         {
           path: '',
-          name: 'home',
+          name: 'dashboard',
           component: () => {
-            console.log('[router] Loading index.vue (home)')
-            return import('../pages/index.vue')
+            console.log('[router] Loading workbench/dashboard.vue')
+            return import('../pages/workbench/dashboard.vue')
+          }
+        },
+        {
+          // 必须声明在 tools/:id 之前，否则 'tools' 会被当成工具 id
+          path: 'tools',
+          name: 'tool-manage',
+          component: () => import('../pages/workbench/tools.vue')
+        },
+        {
+          path: 'tools/:id',
+          name: 'tool',
+          component: () => {
+            console.log('[router] Loading tool-page.vue')
+            return import('../pages/tool-page.vue')
           }
         },
         {
@@ -26,21 +41,25 @@ const router = createRouter({
             return import('../pages/settings.vue')
           }
         },
-        {
-          path: 'tools/:id',
-          name: 'tool',
-          component: () => {
-            console.log('[router] Loading tool-page.vue')
-            return import('../pages/tool-page.vue')
-          }
-        }
+        { path: ':pathMatch(.*)*', redirect: '/' }
       ]
     }
   ]
 })
 
-router.beforeEach((to, _from) => {
+/**
+ * 全局生效的启用开关：被关闭的工具在组件解析 / 懒加载 chunk 之前就拦截。
+ * ensureLoaded() 带 loadPromise 去重，避免守卫里并发发多次 IPC。
+ */
+router.beforeEach(async (to) => {
   console.log('[router] Navigating to:', to.path, 'name:', to.name)
+  if (to.name === 'tool') {
+    const store = useWorkbenchStore()
+    await store.ensureLoaded()
+    const id = String(to.params.id ?? '')
+    if (!store.isEnabled(id)) return { name: 'dashboard' }
+  }
+  return true
 })
 
 router.afterEach((to) => {

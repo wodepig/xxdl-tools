@@ -1,0 +1,69 @@
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ipcClient } from '../../ipc/client'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { useWorkbenchStore } from '../../stores/workbenchStore'
+
+/** 工具页判断、上次打开上报、导航与固定操作，从 AppLayout.vue 抽出 */
+export function useToolNavigation(markKeepOpen: () => void) {
+  const router = useRouter()
+  const route = useRoute()
+  const settingsStore = useSettingsStore()
+  const workbench = useWorkbenchStore()
+
+  const isToolPage = computed(() => route.name === 'tool')
+  const activeToolId = computed(() =>
+    route.name === 'tool' ? String(route.params.id ?? '') : ''
+  )
+
+  // 只有已启用的工具才计入「上次打开 / 打开次数」
+  watch(
+    activeToolId,
+    (id) => {
+      if (id && workbench.isEnabled(id)) void ipcClient.workbench.toolOpened(id)
+    },
+    { immediate: true }
+  )
+
+  function back(): void {
+    router.push('/')
+  }
+  function openSettings(): void {
+    router.push('/settings')
+  }
+  function openTool(toolId: string): void {
+    if (!toolId || !workbench.isEnabled(toolId)) return
+    if (route.name === 'tool' && route.params.id === toolId) return
+    markKeepOpen()
+    router.push(`/tools/${toolId}`)
+  }
+  /** 侧栏分类按钮 → 工具管理页并带上分类筛选 */
+  function selectCategory(category: string): void {
+    router.push({
+      name: 'tool-manage',
+      query: category && category !== 'all' ? { category } : {}
+    })
+  }
+  /** 工作台一级菜单点击 */
+  function navigate(routeName: string): void {
+    router.push({ name: routeName })
+  }
+  function unpinTool(toolId: string): void {
+    void settingsStore.toggleToolPinned(toolId)
+  }
+  function toggleCurrentPin(): void {
+    if (activeToolId.value) void settingsStore.toggleToolPinned(activeToolId.value)
+  }
+
+  return {
+    isToolPage,
+    activeToolId,
+    back,
+    openSettings,
+    openTool,
+    selectCategory,
+    navigate,
+    unpinTool,
+    toggleCurrentPin
+  }
+}

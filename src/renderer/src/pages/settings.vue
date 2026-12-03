@@ -2,25 +2,18 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useSettingsStore } from '../stores/settingsStore'
 import { ipcClient } from '../ipc/client'
+import { useToast } from '../composables/useToast'
 
 const settingsStore = useSettingsStore()
+const { notify } = useToast()
 const clearingData = ref(false)
 const clearDone = ref(false)
 const dataDir = ref('')
 const changingDataDir = ref(false)
-const maxHistory = ref(20)
 
 const ipc = window.electron.ipcRenderer
 const checkingUpdate = ref(false)
 const updateMessage = ref('')
-const toast = ref<{ message: string; type: 'success' | 'error' } | null>(null)
-let toastTimer: ReturnType<typeof setTimeout> | null = null
-
-function showToast(message: string, type: 'success' | 'error' = 'success'): void {
-  toast.value = { message, type }
-  if (toastTimer) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = null), 2500)
-}
 
 const themeItems = [
   { label: '暗色', value: 'dark' },
@@ -47,11 +40,17 @@ async function handleClearAllToolData(): Promise<void> {
   try {
     // SQL 化后由主进程在单个事务里清空所有工具表，不再有顺序依赖
     const res = await ipcClient.clearAllToolData()
-    if (!res.ok) console.warn('Failed to clear tool data')
-    clearDone.value = true
-    setTimeout(() => { clearDone.value = false }, 3000)
+    if (!res.ok) {
+      console.warn('Failed to clear tool data')
+      notify('清空失败', 'error')
+    } else {
+      clearDone.value = true
+      notify('已清空所有工具数据')
+      setTimeout(() => { clearDone.value = false }, 3000)
+    }
   } catch (e) {
     console.error('Failed to clear tool data:', e)
+    notify('清空失败', 'error')
   } finally {
     clearingData.value = false
   }
@@ -72,30 +71,6 @@ async function loadDataDir(): Promise<void> {
   }
 }
 
-async function loadWorkbenchConfig(): Promise<void> {
-  try {
-    const cfg = await ipcClient.workbench.getConfig()
-    maxHistory.value = cfg.max_history_records
-  } catch (e) {
-    console.error('Failed to load workbench config:', e)
-  }
-}
-
-async function saveMaxHistory(): Promise<void> {
-  const n = Number(maxHistory.value)
-  if (!Number.isFinite(n) || n < 1) {
-    maxHistory.value = 20
-    return
-  }
-  try {
-    const cfg = await ipcClient.workbench.setConfig({ max_history_records: Math.floor(n) })
-    maxHistory.value = cfg.max_history_records
-    showToast('已更新工具最大历史记录', 'success')
-  } catch (e) {
-    console.error('Failed to save workbench config:', e)
-  }
-}
-
 async function handleChangeDataDir(): Promise<void> {
   if (changingDataDir.value) return
   changingDataDir.value = true
@@ -103,11 +78,11 @@ async function handleChangeDataDir(): Promise<void> {
     const next = await ipcClient.chooseDataDir()
     if (next) {
       dataDir.value = next
-      showToast(`数据目录已切换为：${next}`, 'success')
+      notify(`数据目录已切换为：${next}`)
     }
   } catch (e) {
     console.error('Failed to choose data dir:', e)
-    showToast('切换数据目录失败', 'error')
+    notify('切换数据目录失败', 'error')
   } finally {
     changingDataDir.value = false
   }
@@ -131,14 +106,12 @@ function applyUpdateResult(
 
 onMounted(() => {
   loadDataDir()
-  loadWorkbenchConfig()
   ipcClient.onUpdateNotAvailable(() => applyUpdateResult('latest'))
   ipcClient.onUpdateAvailable((info) => applyUpdateResult('available', info.version))
   ipcClient.onUpdateError(() => applyUpdateResult('error'))
 })
 
 onUnmounted(() => {
-  if (toastTimer) clearTimeout(toastTimer)
   ipc.removeAllListeners('update:not-available')
   ipc.removeAllListeners('update:available')
   ipc.removeAllListeners('update:error')
@@ -190,6 +163,9 @@ onUnmounted(() => {
           结构化数据保存在该目录下的 <code class="font-mono">workbench.db</code>（SQLite），
           日志与导出文件也在同一目录；升级或重装不会丢失
         </p>
+        <p class="text-xs mb-3" :style="{ color: 'var(--text-muted)' }">
+          切换目录会使用新目录里的数据库重新初始化，工具启用状态、分类与展示信息将恢复默认值。
+        </p>
         <div
           class="flex items-center gap-2 mt-2 mb-4 rounded-lg border px-3 py-2 font-mono text-[13px] break-all"
           :style="{
@@ -214,7 +190,7 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 数据管理 -->
+    <!-- 数据管理（只保留应用级操作；工作台配置已迁到工具管理页） -->
     <section class="mb-8">
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-trash" class="w-5 h-5" />
@@ -226,7 +202,8 @@ onUnmounted(() => {
       }">
         <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">清空工具数据</p>
         <p class="text-xs mb-4" :style="{ color: 'var(--text-secondary)' }">
-          删除所有工具存储的历史记录和缓存数据（不包括设置）
+          删除所有工具存储的历史记录和缓存数据。不影响工具启用状态、分类配置、展示信息与工作台配置；
+          「工具最大历史记录」等工作台设置请到「工具管理」页调整。
         </p>
         <div class="flex items-center gap-3">
           <UButton
@@ -238,34 +215,7 @@ onUnmounted(() => {
           >
             清空所有工具数据
           </UButton>
-          <span
-            v-if="clearDone"
-            class="text-sm text-green-500"
-          >✓ 已清空</span>
-        </div>
-
-        <!-- 工作台配置：工具最大历史记录 -->
-        <div class="mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">
-          <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">工具最大历史记录</p>
-          <p class="text-xs mb-3" :style="{ color: 'var(--text-secondary)' }">
-            每个工具保存的目录选择历史条数上限（1–1000），超限时自动裁剪最旧的记录
-          </p>
-          <div class="flex items-center gap-2">
-            <input
-              v-model.number="maxHistory"
-              type="number"
-              min="1"
-              max="1000"
-              class="w-24 rounded-lg border px-3 py-1.5 text-[13px] outline-none"
-              :style="{
-                backgroundColor: 'var(--bg-base)',
-                borderColor: 'var(--border)',
-                color: 'var(--text-primary)'
-              }"
-              @change="saveMaxHistory"
-            />
-            <span class="text-xs" :style="{ color: 'var(--text-muted)' }">条</span>
-          </div>
+          <span v-if="clearDone" class="text-sm text-green-500">✓ 已清空</span>
         </div>
       </div>
     </section>
@@ -307,19 +257,5 @@ onUnmounted(() => {
     <UButton color="error" variant="outline" @click="resetSettings">
       重置所有设置
     </UButton>
-
-    <!-- Toast -->
-    <div
-      v-if="toast"
-      class="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] shadow-xl"
-      :style="{
-        borderColor: toast.type === 'error' ? '#ef4444' : '#10b981',
-        backgroundColor: 'var(--bg-card)',
-        color: toast.type === 'error' ? '#ef4444' : '#10b981'
-      }"
-    >
-      <UIcon :name="toast.type === 'error' ? 'i-heroicons-x-circle' : 'i-heroicons-check-circle'" size="16" />
-      {{ toast.message }}
-    </div>
   </div>
 </template>

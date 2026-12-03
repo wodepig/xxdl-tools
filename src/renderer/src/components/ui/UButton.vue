@@ -72,7 +72,7 @@ const btnStyle = computed(() => {
     case 'solid':
       if (isN) {
         return {
-          backgroundColor: 'var(--bg-hover)',
+          backgroundColor: 'var(--bg-card-hover)',
           color: 'var(--text-primary)',
           border: 'none'
         }
@@ -96,7 +96,7 @@ const btnStyle = computed(() => {
       }
     case 'soft':
       return {
-        backgroundColor: isN ? 'var(--bg-elevated)' : hex + '16',
+        backgroundColor: isN ? 'var(--bg-card)' : hex + '16',
         color: isN ? 'var(--text-primary)' : hex,
         border: 'none'
       }
@@ -107,7 +107,7 @@ const btnStyle = computed(() => {
 
 const hoverBg = computed(() => {
   if (props.variant === 'solid' && !isNeutral.value) return colorHex.value + 'dd'
-  if (props.variant === 'ghost') return 'var(--bg-hover)'
+  if (props.variant === 'ghost') return 'var(--bg-card-hover)'
   return ''
 })
 </script>

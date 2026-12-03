@@ -9,7 +9,7 @@ import { getAppDataDir } from './paths'
  * - dev 模式：console 输出到终端，够用
  * - 打包后：console 看不到，所以同步落盘一份，便于排查「点了没反应」这类问题
  *
- * 日志文件：<数据根目录>/logs/xxdl-tools-YYYY-MM-DD.log
+ * 日志文件：<数据根目录>/logs/xxdl-tools-YYYYMMDD.log（无连字符）
  */
 
 let logDirReady = false

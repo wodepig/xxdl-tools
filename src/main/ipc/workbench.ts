@@ -3,7 +3,10 @@ import { WORKBENCH_IPC } from '../../shared/types/workbench'
 import type {
   WorkbenchConfig,
   ToolState,
-  DirHistoryEntry
+  DirHistoryEntry,
+  WorkbenchTool,
+  DashboardStats,
+  ToolMetaPatch
 } from '../../shared/types/workbench'
 import { TOOL_IDS } from '../../shared/tools'
 import {
@@ -22,24 +25,64 @@ import {
   listDirHistory,
   clearDirHistory
 } from '../db/repositories/dirHistory'
+import {
+  listWorkbenchTools,
+  setToolEnabled,
+  setToolMeta,
+  getDashboardStats
+} from '../db/repositories/toolRegistry'
 import { resetAllToolConfigs } from '../db/repositories/toolConfig'
 import { clearPresets } from '../db/repositories/watermarkPresets'
 import { clearLibrarySync, clearHotkeys } from '../utils/quick-phrase-store'
 import { refreshHotkeys } from '../utils/quick-phrase-hotkeys'
 import { withTransaction } from '../db/transaction'
 import { mlog, merror } from '../utils/logger'
+import { isObj, str, isToolId } from '../utils/ipc-guard'
 
-/** 工作台级 IPC：配置、工具状态、目录历史、单事务清空 */
-function isObj(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+type ToolsResult = { ok: boolean; tools: WorkbenchTool[] }
+
+function toolsResult(ok: boolean): ToolsResult {
+  return { ok, tools: listWorkbenchTools() }
 }
 
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-function isToolId(value: string): boolean {
-  return (TOOL_IDS as readonly string[]).includes(value)
+/** 展示元数据编辑的逐字段白名单校验；任一字段非法就整体拒绝，不写库 */
+function parseToolMetaPatch(raw: unknown): ToolMetaPatch | null {
+  if (!isObj(raw)) return null
+  const patch: ToolMetaPatch = {}
+  if (raw.name !== undefined) {
+    const v = str(raw.name).trim()
+    if (!v || v.length > 40) return null
+    patch.name = v
+  }
+  if (raw.description !== undefined) {
+    const v = str(raw.description).trim()
+    if (v.length > 200) return null
+    patch.description = v
+  }
+  if (raw.icon !== undefined) {
+    const v = str(raw.icon).trim()
+    if (!/^i-heroicons-[a-z0-9-]+$/.test(v)) return null
+    patch.icon = v
+  }
+  if (raw.accentColor !== undefined) {
+    const v = str(raw.accentColor).trim()
+    if (!/^#[0-9a-fA-F]{6}$/.test(v)) return null
+    patch.accentColor = v
+  }
+  if (raw.rating !== undefined) {
+    if (typeof raw.rating !== 'number' || !Number.isFinite(raw.rating)) return null
+    patch.rating = Math.min(5, Math.max(0, raw.rating))
+  }
+  if (raw.tags !== undefined) {
+    if (!Array.isArray(raw.tags) || raw.tags.length > 8) return null
+    const tags: string[] = []
+    for (const item of raw.tags) {
+      if (typeof item !== 'string' || !item.trim() || item.trim().length > 20) return null
+      tags.push(item.trim())
+    }
+    patch.tags = tags
+  }
+  return patch
 }
 
 export function registerWorkbenchHandlers(): void {
@@ -97,10 +140,42 @@ export function registerWorkbenchHandlers(): void {
     return listDirHistory(toolId, str(params.slot) || undefined)
   })
 
+  // ——— 工作台 Dashboard / 工具管理页的 4 个新 channel ———
+
+  ipcMain.handle(WORKBENCH_IPC.GET_TOOLS, (): WorkbenchTool[] => {
+    return listWorkbenchTools()
+  })
+
+  ipcMain.handle(WORKBENCH_IPC.GET_DASHBOARD, (): DashboardStats => {
+    return getDashboardStats()
+  })
+
+  ipcMain.handle(WORKBENCH_IPC.SET_TOOL_ENABLED, (_event, params: unknown): ToolsResult => {
+    if (!isObj(params)) return toolsResult(false)
+    const toolId = str(params.toolId)
+    if (!isToolId(toolId) || typeof params.enabled !== 'boolean') return toolsResult(false)
+    return toolsResult(setToolEnabled(toolId, params.enabled))
+  })
+
+  ipcMain.handle(WORKBENCH_IPC.SET_TOOL_META, (_event, params: unknown): ToolsResult => {
+    if (!isObj(params)) return toolsResult(false)
+    const toolId = str(params.toolId)
+    if (!isToolId(toolId)) return toolsResult(false)
+
+    // 恢复默认：从 TOOL_META 全量回填并清掉 customized 标记
+    if (params.restore === true) {
+      return toolsResult(setToolMeta(toolId, {}, false))
+    }
+    const patch = parseToolMetaPatch(params.patch)
+    if (!patch) return toolsResult(false)
+    return toolsResult(setToolMeta(toolId, patch, true))
+  })
+
   /**
    * 清空所有工具数据 —— 单个 BEGIN IMMEDIATE 事务内完成，
    * 替代旧版「先 clearLibrary 再 13 次 data:delete」的顺序依赖与竞态。
-   * 不清 workbench_config（主题/历史上限属设置）与 tool_registry。
+   * 不清 workbench_config / tool_registry / window_state / schema_meta，
+   * 所以工具启用状态、展示元数据与分类配置都会保留。
    */
   ipcMain.handle(WORKBENCH_IPC.CLEAR_ALL_TOOL_DATA, (): { ok: boolean } => {
     try {
@@ -113,7 +188,7 @@ export function registerWorkbenchHandlers(): void {
       })
       clearHotkeys()
       refreshHotkeys()
-      mlog('workbench', '已清空所有工具数据（单事务）')
+      mlog('workbench', '已清空所有工具数据（单事务；工具启用状态、展示元数据与分类配置保留）')
       return { ok: true }
     } catch (e) {
       merror('workbench', '清空工具数据失败:', e)

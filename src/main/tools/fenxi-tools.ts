@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join, resolve, basename } from 'node:path'
 import { FENXI_IPC } from '../../shared/types/fenxi-tools'
 import { recordDir } from '../db/repositories/dirHistory'
+import { isObj, str, bool } from '../utils/ipc-guard'
 import type {
   FenxiCleanResult,
   FenxiCleanTarget,
@@ -79,18 +80,7 @@ const WORK_DIR_NAME = 'fenxi_tools'
 const DRIVER_SUB_PATH = ['_driver', 'node_modules']
 
 // ─────────────────────────── 参数收窄 ───────────────────────────
-
-function isObj(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function str(value: unknown): string {
-  return typeof value === 'string' ? value : ''
-}
-
-function bool(value: unknown): boolean {
-  return value === true
-}
+// 统一收敛工具见 src/main/utils/ipc-guard.ts（isObj / str / bool）
 
 // ─────────────────────────── 配置 ───────────────────────────
 

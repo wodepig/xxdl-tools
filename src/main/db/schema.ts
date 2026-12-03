@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { getDb } from './connection'
 import { withTransaction } from './transaction'
-import { TOOL_IDS, prefixOf, CATEGORY_MAP, validateToolIds } from '../../shared/tools'
+import { TOOL_IDS, TOOL_META, prefixOf, validateToolIds } from '../../shared/tools'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_HISTORY_RECORDS
@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS tool_registry (
   configurable INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1,
   route TEXT,
+  meta_json TEXT NOT NULL DEFAULT '{}',
+  customized INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tool_state (
@@ -142,10 +144,12 @@ function seedGlobal(): void {
     )
     putMetaOnce.run('created_at', String(t), t)
     putMetaOnce.run('app_version', app.getVersion(), t)
+    putMetaOnce.run('registry_meta_version', '1', t)
+    // 纯字符串登记：dashboard / todo / project / menu 的后续表命名空间，本期一张都不建
     db.prepare(
       `INSERT INTO schema_meta (key, value, updated_at) VALUES ('reserved_namespaces', ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-    ).run('dashboard_*,todo_*,project_*', t)
+    ).run('dashboard_*,todo_*,project_*,menu_*', t)
 
     const putConfig = db.prepare(
       'INSERT OR IGNORE INTO workbench_config (key, value_json, updated_at) VALUES (?, ?, ?)'
@@ -159,12 +163,21 @@ function seedGlobal(): void {
     db.prepare(`DELETE FROM tool_registry WHERE tool_id NOT IN (${placeholders})`).run(...TOOL_IDS)
     db.prepare(`DELETE FROM tool_state WHERE tool_id NOT IN (${placeholders})`).run(...TOOL_IDS)
 
+    /**
+     * 关键：ON CONFLICT 分支**全程不出现 enabled**，用户关掉的工具重启后仍是关闭。
+     * 展示元数据只对 customized = 0 的行回填 TOOL_META 默认值，用户编辑过的不覆盖。
+     */
     const upsertRegistry = db.prepare(
       `INSERT INTO tool_registry
-       (tool_id, name, category, icon, accent_color, configurable, enabled, route, created_at)
-       VALUES (?, ?, ?, NULL, NULL, 0, 1, NULL, ?)
+       (tool_id, name, category, icon, accent_color, configurable, enabled, route, meta_json, customized, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?, 0, ?)
        ON CONFLICT(tool_id) DO UPDATE SET
-         name = excluded.name, category = excluded.category, enabled = 1`
+         category = excluded.category,
+         name = CASE WHEN tool_registry.customized = 0 THEN excluded.name ELSE tool_registry.name END,
+         icon = CASE WHEN tool_registry.customized = 0 THEN excluded.icon ELSE tool_registry.icon END,
+         accent_color = CASE WHEN tool_registry.customized = 0 THEN excluded.accent_color ELSE tool_registry.accent_color END,
+         route = CASE WHEN tool_registry.customized = 0 THEN excluded.route ELSE tool_registry.route END,
+         meta_json = CASE WHEN tool_registry.customized = 0 THEN excluded.meta_json ELSE tool_registry.meta_json END`
     )
     const seedState = db.prepare(
       `INSERT OR IGNORE INTO tool_state
@@ -173,8 +186,21 @@ function seedGlobal(): void {
        VALUES (?, ?, NULL, NULL, 0, NULL, NULL, ?)`
     )
     TOOL_IDS.forEach((id, index) => {
-      // name 用 id：展示名以渲染层 data/tools.ts 为唯一真源，registry 只存主键与分类
-      upsertRegistry.run(id, id, CATEGORY_MAP[id], t)
+      const meta = TOOL_META[id]
+      upsertRegistry.run(
+        id,
+        meta.name,
+        meta.category,
+        meta.icon,
+        meta.accentColor,
+        `/tools/${id}`,
+        JSON.stringify({
+          description: meta.description,
+          tags: meta.tags ?? [],
+          rating: meta.rating ?? null
+        }),
+        t
+      )
       seedState.run(id, index, t)
     })
   })
@@ -215,7 +241,9 @@ export function ensureSchema(): void {
 
   db.exec(GLOBAL_DDL)
   db.exec(EXCLUSIVE_DDL)
-  // 兼容 P3 已建好的库：补齐 P5 引入的完整对象 JSON 列
+  // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
+  ensureColumn('tool_registry', 'meta_json', "TEXT NOT NULL DEFAULT '{}'")
+  ensureColumn('tool_registry', 'customized', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn('tool_quick_phrase_groups', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_items', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_item_stats', 'data_json', "TEXT NOT NULL DEFAULT '{}'")

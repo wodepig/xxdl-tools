@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { categories as toolCategories, tools } from '../../data/tools'
-import type { ToolDefinition } from '../../../../shared/types/tool'
+import { useRoute } from 'vue-router'
+import { useWorkbenchStore } from '../../stores/workbenchStore'
+import type { WorkbenchTool } from '../../../../shared/types/workbench'
+import type { WorkbenchMenuItem } from '../../../../shared/types/workbench-menu'
 
 interface Props {
   activeCategory?: string
@@ -26,6 +28,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   select: [category: string]
+  navigate: [routeName: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
   toggleCurrentPin: []
@@ -37,19 +40,74 @@ const emit = defineEmits<{
   close: []
 }>()
 
-// 分类固定取自工具数据源，避免两处维护漂移
-const categories = toolCategories.map((c) => ({ id: c.id, label: c.title, icon: c.icon }))
+const route = useRoute()
+const workbench = useWorkbenchStore()
 
-/** id 列表 → 工具定义（过滤掉已下线的 id） */
-const pinnedTools = computed<ToolDefinition[]>(() =>
+const CATEGORY_META: Record<string, { label: string; icon: string }> = {
+  all: { label: '全部工具', icon: 'i-heroicons-squares-2x2' },
+  development: { label: '开发工具', icon: 'i-heroicons-code-bracket' },
+  security: { label: '安全加密', icon: 'i-heroicons-shield-check' },
+  data: { label: '数据转换', icon: 'i-heroicons-arrows-right-left' },
+  image: { label: '图片处理', icon: 'i-heroicons-photo' },
+  text: { label: '文本处理', icon: 'i-heroicons-document-text' },
+  design: { label: '设计创作', icon: 'i-heroicons-sparkles' }
+}
+
+/** 分类与固定工具都从「已启用工具」派生，保证开关全局生效 */
+const categories = computed(() => {
+  const ids = new Set(workbench.enabledTools.value.map((t) => t.effectiveCategory))
+  const list = [{ id: 'all', label: '全部工具', icon: 'i-heroicons-squares-2x2' }]
+  for (const id of Array.from(ids).sort()) {
+    const meta = CATEGORY_META[id]
+    list.push({
+      id,
+      label: meta?.label ?? id,
+      icon: meta?.icon ?? 'i-heroicons-squares-2x2'
+    })
+  }
+  return list
+})
+
+const pinnedTools = computed<WorkbenchTool[]>(() =>
   props.pinnedToolIds
-    .map((id) => tools.find((t) => t.id === id))
-    .filter((t): t is ToolDefinition => Boolean(t))
+    .map((id) => workbench.enabledTools.value.find((t) => t.toolId === id))
+    .filter((t): t is WorkbenchTool => Boolean(t))
 )
 
 const isCurrentPinned = computed(
   () => Boolean(props.activeToolId) && props.pinnedToolIds.includes(props.activeToolId)
 )
+
+// 工作台一级导航菜单：配置驱动，本期由 workbenchStore 喂内置默认值
+const GROUP_LABELS: Record<string, string> = {
+  main: '工作台',
+  future: '后续功能',
+  system: '系统'
+}
+const menuGroups = computed(() => {
+  const groups: { group: string; label: string; items: WorkbenchMenuItem[] }[] = []
+  for (const m of workbench.visibleMenuItems.value) {
+    const last = groups[groups.length - 1]
+    if (last && last.group === m.group) last.items.push(m)
+    else {
+      groups.push({
+        group: m.group,
+        label: GROUP_LABELS[m.group] ?? m.group,
+        items: [m]
+      })
+    }
+  }
+  return groups
+})
+
+function isMenuActive(m: WorkbenchMenuItem): boolean {
+  return !!m.routeName && m.routeName === route.name
+}
+
+function onMenuClick(m: WorkbenchMenuItem): void {
+  if (m.disabled || !m.routeName) return
+  emit('navigate', m.routeName)
+}
 
 function handleSelect(category: string): void {
   emit('select', category)
@@ -107,19 +165,57 @@ function handleSelect(category: string): void {
       </div>
     </div>
 
-    <!-- 分类区域（固定几类，不随固定列表变化） -->
-    <div class="flex shrink-0 flex-col gap-1 px-3 pt-4" :class="isToolPage ? 'pt-2' : ''">
+    <!-- 工作台一级菜单：配置驱动渲染，后续接 DB 无需重写本组件 -->
+    <div class="flex shrink-0 flex-col gap-2 px-3 pt-4" :class="isToolPage ? 'pt-2' : ''">
+      <div v-for="g in menuGroups" :key="g.group" class="flex flex-col gap-0.5">
+        <span
+          v-if="!collapsed"
+          class="mb-1 px-2 text-[10px] font-medium uppercase tracking-wider"
+          :style="{ color: 'var(--text-muted)' }"
+        >
+          {{ g.label }}
+        </span>
+        <button
+          v-for="m in g.items"
+          :key="m.id"
+          class="flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2 text-[13px] transition-colors duration-150"
+          :class="
+            m.disabled
+              ? 'cursor-not-allowed opacity-50'
+              : isMenuActive(m)
+                ? 'bg-[rgba(99,102,241,0.15)] text-[#6366f1]'
+                : 'hover:bg-[var(--bg-card-hover)]'
+          "
+          :style="!m.disabled && !isMenuActive(m) ? { color: 'var(--text-secondary)' } : {}"
+          :title="collapsed ? m.label : undefined"
+          @click="onMenuClick(m)"
+        >
+          <UIcon :name="m.icon" class="shrink-0" size="17" />
+          <span v-if="!collapsed" class="truncate whitespace-nowrap">{{ m.label }}</span>
+          <span
+            v-if="m.badge && !collapsed"
+            class="ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[9px] leading-none"
+            :style="{ backgroundColor: 'var(--bg-card-hover)', color: 'var(--text-muted)' }"
+          >
+            {{ m.badge }}
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 工具分类：跳转到工具管理页并带分类筛选 -->
+    <div class="mt-3 flex shrink-0 flex-col gap-1 border-t px-3 pt-3" :style="{ borderColor: 'var(--border)' }">
       <span
         v-if="!collapsed"
-        class="mb-1 px-2 text-xs font-medium uppercase tracking-wider"
+        class="mb-1 px-2 text-[10px] font-medium uppercase tracking-wider"
         :style="{ color: 'var(--text-muted)' }"
       >
-        分类
+        工具分类
       </span>
       <button
         v-for="item in categories"
         :key="item.id"
-        class="flex h-10 cursor-pointer items-center gap-3 rounded-lg px-2 text-sm transition-colors duration-150"
+        class="flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2 text-[13px] transition-colors duration-150"
         :class="
           activeCategory === item.id
             ? 'bg-[rgba(99,102,241,0.15)] text-[#6366f1]'
@@ -129,7 +225,7 @@ function handleSelect(category: string): void {
         :title="collapsed ? item.label : undefined"
         @click="handleSelect(item.id)"
       >
-        <UIcon :name="item.icon" class="shrink-0" size="18" />
+        <UIcon :name="item.icon" class="shrink-0" size="17" />
         <span v-if="!collapsed" class="truncate whitespace-nowrap">
           {{ item.label }}
         </span>
@@ -160,16 +256,16 @@ function handleSelect(category: string): void {
       >
         <button
           v-for="tool in pinnedTools"
-          :key="tool.id"
+          :key="tool.toolId"
           class="group flex h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-[13px] transition-colors duration-150"
           :class="
-            activeToolId === tool.id
+            activeToolId === tool.toolId
               ? 'bg-[rgba(99,102,241,0.12)]'
               : 'hover:bg-[var(--bg-card-hover)]'
           "
-          :style="{ color: activeToolId === tool.id ? '#6366f1' : 'var(--text-secondary)' }"
+          :style="{ color: activeToolId === tool.toolId ? '#6366f1' : 'var(--text-secondary)' }"
           :title="tool.name"
-          @click="emit('openTool', tool.id)"
+          @click="emit('openTool', tool.toolId)"
         >
           <span
             class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
@@ -178,19 +274,18 @@ function handleSelect(category: string): void {
               color: tool.accentColor
             }"
           >
-            <UIcon :name="tool.icon" size="13" />
+            <UIcon :name="tool.icon || 'i-heroicons-squares-2x2'" size="13" />
           </span>
           <span class="truncate whitespace-nowrap">{{ tool.name }}</span>
           <span
             class="ml-auto flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity duration-150 hover:bg-[var(--border)] hover:text-red-400 group-hover:opacity-100"
             :style="{ color: 'var(--text-muted)' }"
             title="取消固定"
-            @click.stop="emit('unpinTool', tool.id)"
+            @click.stop="emit('unpinTool', tool.toolId)"
           >
             <UIcon name="i-heroicons-x-mark" size="12" />
           </span>
         </button>
-        <!-- 空态 -->
         <div
           v-if="!pinnedTools.length"
           class="px-2 py-3 text-[11px] leading-relaxed"
@@ -209,24 +304,23 @@ function handleSelect(category: string): void {
       <div class="my-1 h-px w-7 shrink-0" :style="{ backgroundColor: 'var(--border)' }" />
       <button
         v-for="tool in pinnedTools"
-        :key="tool.id"
+        :key="tool.toolId"
         class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors"
         :class="
-          activeToolId === tool.id ? 'bg-[rgba(99,102,241,0.15)]' : 'hover:bg-[var(--border)]'
+          activeToolId === tool.toolId ? 'bg-[rgba(99,102,241,0.15)]' : 'hover:bg-[var(--border)]'
         "
         :style="{
-          color: activeToolId === tool.id ? '#6366f1' : 'var(--text-secondary)'
+          color: activeToolId === tool.toolId ? '#6366f1' : 'var(--text-secondary)'
         }"
         :title="tool.name"
-        @click="emit('openTool', tool.id)"
+        @click="emit('openTool', tool.toolId)"
       >
-        <UIcon :name="tool.icon" size="18" />
+        <UIcon :name="tool.icon || 'i-heroicons-squares-2x2'" size="18" />
       </button>
     </div>
 
     <!-- 底部：窗口控制（工具页）/ 收起/固定按钮 -->
     <div class="mt-auto border-t px-3 py-3" :style="{ borderColor: 'var(--border)' }">
-      <!-- 工具页：窗口最小化/最大化/关闭（替代隐藏的应用工具栏） -->
       <div v-if="isToolPage" class="mb-2 flex items-center gap-1">
         <button
           class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--border)]"
@@ -254,7 +348,6 @@ function handleSelect(category: string): void {
         </button>
       </div>
       <div class="flex items-center gap-1">
-        <!-- 固定/取消固定按钮（仅收起时显示） -->
         <button
           v-if="collapsed"
           class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg transition-colors"
@@ -265,7 +358,6 @@ function handleSelect(category: string): void {
         >
           <UIcon :name="pinned ? 'i-heroicons-lock-closed' : 'i-heroicons-lock-open'" size="16" />
         </button>
-        <!-- 收起/展开按钮 -->
         <button
           class="flex h-9 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--border)]"
           :class="collapsed ? 'w-9' : 'w-full'"

@@ -1,16 +1,18 @@
 import { ToolCategory } from './types/tool'
+import type { ToolMeta } from './types/tool'
 
 /**
- * 工具注册表 —— 整个应用的单一真源。
+ * 工作台注册表 —— 整个应用的单一真源。
  *
- * 放在 src/shared/ 是因为主进程不能 import 渲染层的 data/tools.ts
- * （tsconfig.node.json 不含 renderer）。它同时驱动：
+ * 放在 src/shared/ 是因为主、渲染两个 tsconfig 都 include 它，一份常量两处共用。
+ * 它同时驱动：
  *  - 主进程：自动建表、tool_registry seed、目录历史裁剪、清空全部工具数据
- *  - 渲染层：data/tools.ts 的 id 一致性断言
+ *  - 渲染层：工作台工具清单运行时以 workbench.db 为唯一真源，本文件只提供首次 seed 默认值
  *
- * 新增工具流程：先在这里加一行 → main/tools/{id}.ts 写 handler →
- * main/tools/index.ts 注册 → data/tools.ts 加展示定义 → pages/tools/{id}.vue 建页面。
- * 建表与 seed 由 TOOL_IDS 自动完成，无需手写 DDL。
+ * 新增工具流程：先在 TOOL_IDS 加一行 + TOOL_META 补一条展示信息 →
+ * main/tools/{id}.ts 写 handler → main/tools/index.ts 注册 → pages/tools/{id}.vue 建页面。
+ * 建表与 seed 由 TOOL_IDS 自动完成，无需手写 DDL；
+ * TOOL_META 用 Record<ToolId, ToolMeta> 强制编译期全覆盖，漏一条直接报错。
  */
 export const TOOL_IDS = [
   'timestamp',
@@ -35,22 +37,136 @@ export function prefixOf(toolId: string): string {
   return `tool_${toolId.replace(/-/g, '_')}`
 }
 
-/** 工具默认分类（tool_registry seed 用；展示以 data/tools.ts 为准） */
-export const CATEGORY_MAP: Record<ToolId, ToolCategory> = {
-  timestamp: ToolCategory.Development,
-  'json-formatter': ToolCategory.Development,
-  'har-viewer': ToolCategory.Development,
-  base64: ToolCategory.Security,
-  'yingdao-study': ToolCategory.Development,
-  'watermark-manager': ToolCategory.Image,
-  watermark: ToolCategory.Image,
-  'file-rename': ToolCategory.Image,
-  'image-watermark': ToolCategory.Image,
-  'video-watermark': ToolCategory.Image,
-  'image-hosting': ToolCategory.Image,
-  'fenxi-tools': ToolCategory.Data,
-  'quick-phrase': ToolCategory.Text
+/**
+ * 工具展示元数据：仅用于 workbench.db 的 tool_registry 首次 seed。
+ * 运行时清单以数据库为唯一真源；用户在工具管理页编辑后 customized=1，seed 不再覆盖。
+ */
+export const TOOL_META: Record<ToolId, ToolMeta> = {
+  timestamp: {
+    name: '时间戳转换',
+    description: 'Unix 时间戳与日期互转，支持多种格式输出',
+    icon: 'i-heroicons-clock',
+    category: ToolCategory.Development,
+    accentColor: '#10b981',
+    rating: 4.8,
+    tags: ['开发']
+  },
+  'json-formatter': {
+    name: 'JSON 格式化',
+    description: 'JSON 格式化、压缩、校验与语法高亮，支持多会话管理',
+    icon: 'i-heroicons-braces',
+    category: ToolCategory.Development,
+    accentColor: '#6366f1',
+    rating: 4.9,
+    tags: ['开发']
+  },
+  'har-viewer': {
+    name: 'HAR 查看',
+    description: '打开并解析 HAR 文件，多文件同时查看请求/响应详情与耗时瀑布',
+    icon: 'i-heroicons-wifi',
+    category: ToolCategory.Development,
+    accentColor: '#06b6d4',
+    rating: 4.8,
+    tags: ['开发']
+  },
+  base64: {
+    name: 'Base64 编解码',
+    description: 'Base64 编码/解码，支持图片转 Base64',
+    icon: 'i-heroicons-hashtag',
+    category: ToolCategory.Security,
+    accentColor: '#ec4899',
+    rating: 4.7,
+    tags: ['安全']
+  },
+  'yingdao-study': {
+    name: '影刀学习时长',
+    description: '影刀学习时长回溯计算，自动生成请求并发送',
+    icon: 'i-heroicons-play-circle',
+    category: ToolCategory.Development,
+    accentColor: '#f59e0b',
+    rating: 4.5,
+    tags: ['开发', '业务']
+  },
+  'watermark-manager': {
+    name: '水印管理',
+    description: '集中维护水印预设：内容组、透明度、平铺间距、旋转与缩放，两处加水印工具共用',
+    icon: 'i-heroicons-swatch',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.5,
+    tags: ['水印', '预设']
+  },
+  watermark: {
+    name: 'DOCX/PPT 水印添加',
+    description: '给 Word/PPT 文档中的图片批量添加文字或图片水印',
+    icon: 'i-heroicons-photo',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.0,
+    tags: ['图片', '文档']
+  },
+  'file-rename': {
+    name: '文件批量重命名',
+    description: '递归遍历目录批量改名，支持前后缀追加、变量模板重排、查找替换，带改前改后预览',
+    icon: 'i-heroicons-pencil-square',
+    category: ToolCategory.Image,
+    accentColor: '#8b5cf6',
+    rating: 4.5,
+    tags: ['图片', '文件']
+  },
+  'image-watermark': {
+    name: '批量图片加水印',
+    description: '递归遍历目录批量给图片加水印，复用 DOCX/PPT 水印预设，支持覆盖/复制/输出到新目录',
+    icon: 'i-heroicons-paint-brush',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.5,
+    tags: ['图片', '水印']
+  },
+  'video-watermark': {
+    name: '批量视频加水印',
+    description: '批量给视频加水印，复用同一份水印预设，支持平铺与全屏移动水印，输出统一 MP4',
+    icon: 'i-heroicons-video-camera',
+    category: ToolCategory.Image,
+    accentColor: '#f43f5e',
+    rating: 4.5,
+    tags: ['视频', '水印']
+  },
+  'image-hosting': {
+    name: '图床工具',
+    description: '配置阿里云 OSS，粘贴图片自动上传，查看最近上传列表',
+    icon: 'i-heroicons-cloud-arrow-up',
+    category: ToolCategory.Image,
+    accentColor: '#06b6d4',
+    rating: 4.0,
+    tags: ['图片', '图床']
+  },
+  'fenxi-tools': {
+    name: '分析云素材工具',
+    description:
+      '五步走：选工作目录 → 配 .env 连库 → 导入清单建素材目录 → 编辑 req.json → 查库汇总输出占位符模板',
+    icon: 'i-heroicons-circle-stack',
+    category: ToolCategory.Data,
+    accentColor: '#8b5cf6',
+    rating: 4.5,
+    tags: ['数据', '业务']
+  },
+  'quick-phrase': {
+    name: '快捷短语批量管理',
+    description:
+      '分组管理常用短语，支持变量占位符、热度排序、批量操作与导入导出，一个分组对应一个 JSON 文件',
+    icon: 'i-heroicons-chat-bubble-left-right',
+    category: ToolCategory.Text,
+    accentColor: '#6366f1',
+    rating: 4.8,
+    tags: ['文本', '效率']
+  }
 }
+
+/** 工具默认分类：由 TOOL_META 派生，消灭第二套分类真源 */
+export const CATEGORY_MAP: Record<ToolId, ToolCategory> = Object.fromEntries(
+  TOOL_IDS.map((id) => [id, TOOL_META[id].category])
+) as Record<ToolId, ToolCategory>
 
 /**
  * 目录历史「被动采集」点：配置对象里哪些路径是目录。
