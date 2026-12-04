@@ -50,6 +50,7 @@ import type {
 import type { ApplyProgress } from '../../../shared/types/output'
 import { invokeIpc, sendIpc } from './transport'
 import { createWorkbenchApi } from './workbench'
+import { createWorkbenchMenuApi } from './workbench-menu'
 import { QUICK_PHRASE_IPC } from '../../../shared/types/quick-phrase'
 import { FENXI_IPC } from '../../../shared/types/fenxi-tools'
 import type {
@@ -139,6 +140,9 @@ export const ipcClient = {
 
   // 工作台：配置 / 工具状态 / 目录历史 / Dashboard / 工具管理（11 个方法，无菜单方法）
   workbench: createWorkbenchApi(invokeIpc),
+
+  // 工作台菜单项 / 工具分类（7 个方法；显示位置与密度走 setSettings）
+  workbenchMenu: createWorkbenchMenuApi(invokeIpc),
 
   // 影刀学习时长
   sendHttpRequest: (params: HttpRequestParams): Promise<HttpResponse> =>

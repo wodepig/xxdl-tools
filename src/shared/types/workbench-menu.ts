@@ -1,51 +1,142 @@
 /**
- * 工作台「菜单 / 菜单管理」接口预留。
+ * 工作台「菜单 / 菜单管理」正式契约（本期转正）。
  *
- * 本期（工作台 Dashboard 改版）**只留契约，不实现功能**：
- *  - 不建表、不升 user_version、不改表数（仍 37）
- *  - 主进程不注册任何 workbench-menu:* handler
- *  - ipcClient 不暴露菜单方法、路由表不加菜单管理页
- *  - 侧栏只消费 DEFAULT_WORKBENCH_MENU_ITEMS 这份内置默认菜单
+ * 数据落 workbench.db 的 `menu_items` / `menu_categories` 两张表，布局配置落
+ * `workbench_config.app_settings`。主进程注册 7 个 workbench-menu:* handler，
+ * 渲染层通过 ipcClient.workbenchMenu 读写，工作台设置页做维护 UI。
  *
- * 后续实现路径（无需重构本期代码）：建 workbench_menu_items 表 →
- * 注册下面 4 个 channel → workbenchStore.loadMenus()/patchMenuItems() 换成真实 IPC →
- * 新增工作台下的菜单管理页（原生表单编辑各字段）。
+ * 单一真源说明：
+ *  - 菜单项、分类的展示元数据以本文件的 DEFAULT_* 作为「首次 seed 默认值」，
+ *    运行时以数据库为唯一真源；用户编辑后 customized=1，seed 不再覆盖。
+ *  - 菜单栏显示位置/密度以 `app_settings.menuPosition/menuDensity` 为唯一真源，
+ *    `GET_MENUS` 只做只读聚合，写入走 settings:set。
+ *  - 工具的分类归属仍在 `tool_state.category_override`，分类表只存展示元数据，
+ *    不存归属，避免第二真源。
  */
 
-/** 菜单 channel 常量组：本期仅定义，主进程不注册、渲染层不调用、ipcClient 不暴露 */
+/** 菜单 channel 常量组（沿用预留期的 workbench-menu:* 前缀，追加 3 个分类 channel） */
 export const WORKBENCH_MENU_IPC = {
   GET_MENUS: 'workbench-menu:get-menus',
   SET_MENUS: 'workbench-menu:set-menus',
   SET_MENU_VISIBLE: 'workbench-menu:set-menu-visible',
-  RESET_MENUS: 'workbench-menu:reset-menus'
+  RESET_MENUS: 'workbench-menu:reset-menus',
+  SET_CATEGORIES: 'workbench-menu:set-categories',
+  DELETE_CATEGORY: 'workbench-menu:delete-category',
+  RESET_CATEGORIES: 'workbench-menu:reset-categories'
 } as const
+
+export type WorkbenchMenuGroup = 'main' | 'future' | 'system'
+
+/**
+ * 已实现页面的 route name；预留功能页（todo/task/project）routeName 恒为 null。
+ * 后三个成员仅作历史占位标识，不在主进程路由白名单内，不可作为 routeName 提交。
+ */
+export type WorkbenchMenuRouteName =
+  | 'dashboard'
+  | 'tool-manage'
+  | 'settings'
+  | 'workbench-settings'
+  | 'todo'
+  | 'task'
+  | 'project'
+
+/** 菜单栏显示位置：左侧侧栏 / 顶部横向 / 顶部毛玻璃悬浮 */
+export type WorkbenchMenuPosition = 'left' | 'top' | 'floating'
+
+/** 菜单栏显示密度：图标+文字 / 仅图标（即收起）/ 仅文字 */
+export type WorkbenchMenuDensity = 'detailed' | 'icons' | 'text'
 
 /** 一条工作台导航菜单项 */
 export interface WorkbenchMenuItem {
-  /** 稳定标识：dashboard / tools / settings / todo / task / project */
+  /** 稳定标识；内置 7 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
   id: string
   label: string
   /** UIcon 名（i-heroicons-*，取自 @iconify-json/heroicons） */
   icon: string
-  /** 已实现页面的 route name；预留功能页留空 */
-  routeName?: string
-  group: 'main' | 'future' | 'system'
+  /** 已实现页面的 route name；future / 自定义占位为 null */
+  routeName: WorkbenchMenuRouteName | null
+  group: WorkbenchMenuGroup
   sortOrder: number
   visible: boolean
   /** 预留入口置灰不可点 */
-  disabled?: boolean
+  disabled: boolean
   /** 角标文案，如「后续上线」 */
-  badge?: string
-  accentColor?: string
+  badge: string | null
+  /** 菜单项强调色（#RRGGBB） */
+  accentColor: string | null
+  /** 内置项不可删、可改名/图标/排序/显隐 */
+  builtin: boolean
+  /** 用户改过展示字段后置 1；恢复默认时清 0 */
+  customized: boolean
 }
 
-/** 后续 GET_MENUS / SET_MENUS 的信封结构 */
+/** 一条工具分类（只存展示元数据，不存工具归属） */
+export interface WorkbenchCategory {
+  /** 稳定 code；`all` 是前端虚拟「全部」筛选值，禁止写入本表 */
+  code: string
+  label: string
+  icon: string
+  sortOrder: number
+  /** 是否展示到菜单栏（对 left/top/floating 三种位置一致生效） */
+  showInMenu: boolean
+  builtin: boolean
+  customized: boolean
+  /** repository 计算、不入库：当前归属该分类的工具数 */
+  toolCount?: number
+}
+
+/** 菜单栏显示配置（真源在 app_settings，此处为只读聚合视图） */
+export interface WorkbenchMenuLayout {
+  position: WorkbenchMenuPosition
+  density: WorkbenchMenuDensity
+}
+
+/** GET_MENUS 的信封结构 */
 export interface WorkbenchMenuConfig {
   items: WorkbenchMenuItem[]
+  categories: WorkbenchCategory[]
+  layout: WorkbenchMenuLayout
   version: number
 }
 
-/** 侧栏本期内置默认值；后续由 GET_MENUS 返回值替换 */
+/** 契约版本（与 DB 的 schema 版本无关） */
+export const WORKBENCH_MENU_CONFIG_VERSION = 1
+
+/** 写操作统一返回：ok + 回传全量；分类删除额外回传工具清单供 store 覆盖 */
+export interface WorkbenchMenuResult {
+  ok: boolean
+  items: WorkbenchMenuItem[]
+  categories: WorkbenchCategory[]
+  layout: WorkbenchMenuLayout
+  /** 删除 / 重置分类后回传，供渲染层直接覆盖工具清单 */
+  tools?: import('./workbench').WorkbenchTool[]
+  /** 删除分类时回归默认分类的工具数 */
+  affectedToolCount?: number
+  error?: string
+}
+
+/** 菜单分组顺序与标题（渲染层共用，消灭散落的硬编码） */
+export const WORKBENCH_MENU_GROUP_ORDER: Record<WorkbenchMenuGroup, number> = {
+  main: 0,
+  future: 1,
+  system: 2
+}
+
+export const WORKBENCH_MENU_GROUP_LABELS: Record<WorkbenchMenuGroup, string> = {
+  main: '工作台',
+  future: '后续功能',
+  system: '系统'
+}
+
+/** 主进程路由白名单：自定义菜单项只能指向这 4 个已实现页面（或 null） */
+export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
+  'dashboard',
+  'tool-manage',
+  'settings',
+  'workbench-settings'
+]
+
+/** 首次 seed 的 7 项内置菜单（保留原 6 项，新增「工作台设置」） */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -55,7 +146,11 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     group: 'main',
     sortOrder: 0,
     visible: true,
-    accentColor: '#6366f1'
+    disabled: false,
+    badge: null,
+    accentColor: '#6366f1',
+    builtin: true,
+    customized: false
   },
   {
     id: 'tools',
@@ -64,37 +159,54 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     routeName: 'tool-manage',
     group: 'main',
     sortOrder: 1,
-    visible: true
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
   },
   {
     id: 'todo',
     label: '待办',
     icon: 'i-heroicons-check-circle',
+    routeName: null,
     group: 'future',
     sortOrder: 10,
     visible: true,
     disabled: true,
-    badge: '后续上线'
+    badge: '后续上线',
+    accentColor: null,
+    builtin: true,
+    customized: false
   },
   {
     id: 'task',
     label: '任务',
     icon: 'i-heroicons-clipboard-document-list',
+    routeName: null,
     group: 'future',
     sortOrder: 11,
     visible: true,
     disabled: true,
-    badge: '后续上线'
+    badge: '后续上线',
+    accentColor: null,
+    builtin: true,
+    customized: false
   },
   {
     id: 'project',
     label: '项目',
     icon: 'i-heroicons-folder',
+    routeName: null,
     group: 'future',
     sortOrder: 12,
     visible: true,
     disabled: true,
-    badge: '后续上线'
+    badge: '后续上线',
+    accentColor: null,
+    builtin: true,
+    customized: false
   },
   {
     id: 'settings',
@@ -103,6 +215,91 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     routeName: 'settings',
     group: 'system',
     sortOrder: 20,
-    visible: true
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'workbench-settings',
+    label: '工作台设置',
+    icon: 'i-heroicons-adjustments-horizontal',
+    routeName: 'workbench-settings',
+    group: 'system',
+    sortOrder: 21,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
   }
 ]
+
+/**
+ * 首次 seed 的 6 项内置分类。
+ * code 沿用 ToolCategory enum；label / icon 沿用原渲染层 CATEGORY_META 的值。
+ */
+export const DEFAULT_WORKBENCH_CATEGORIES: WorkbenchCategory[] = [
+  {
+    code: 'development',
+    label: '开发工具',
+    icon: 'i-heroicons-code-bracket',
+    sortOrder: 100,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  },
+  {
+    code: 'image',
+    label: '图片处理',
+    icon: 'i-heroicons-photo',
+    sortOrder: 200,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  },
+  {
+    code: 'text',
+    label: '文本处理',
+    icon: 'i-heroicons-document-text',
+    sortOrder: 300,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  },
+  {
+    code: 'security',
+    label: '安全加密',
+    icon: 'i-heroicons-shield-check',
+    sortOrder: 400,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  },
+  {
+    code: 'data',
+    label: '数据转换',
+    icon: 'i-heroicons-arrows-right-left',
+    sortOrder: 500,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  },
+  {
+    code: 'design',
+    label: '设计创作',
+    icon: 'i-heroicons-sparkles',
+    sortOrder: 600,
+    showInMenu: true,
+    builtin: true,
+    customized: false
+  }
+]
+
+export const DEFAULT_WORKBENCH_MENU_LAYOUT: WorkbenchMenuLayout = {
+  position: 'left',
+  density: 'detailed'
+}

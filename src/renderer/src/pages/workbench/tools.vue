@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useToolFilter } from '../../composables/useToolFilter'
@@ -11,16 +11,6 @@ import ToolGroupSection from '../../components/workbench/ToolGroupSection.vue'
 import ToolMetaEditor from '../../components/workbench/ToolMetaEditor.vue'
 import LoadingState from '../../components/common/LoadingState.vue'
 import type { WorkbenchTool, ToolMetaPatch } from '../../../../shared/types/workbench'
-
-const CATEGORY_OPTIONS = [
-  { id: '', label: '默认分类' },
-  { id: 'development', label: '开发工具' },
-  { id: 'image', label: '图片处理' },
-  { id: 'text', label: '文本处理' },
-  { id: 'security', label: '安全加密' },
-  { id: 'data', label: '数据转换' },
-  { id: 'design', label: '设计创作' }
-]
 
 const route = useRoute()
 const router = useRouter()
@@ -37,6 +27,28 @@ watch(
   },
   { immediate: true }
 )
+
+// 分类被删除 / 失效时 useToolFilter 会回退到 all，这里同步清掉 URL 里的失效 query
+watch(activeCategory, (v) => {
+  const current = typeof route.query.category === 'string' ? route.query.category : ''
+  const next = v === 'all' ? '' : v
+  if (current !== next) {
+    void router.replace({ name: 'tool-manage', query: next ? { category: next } : {} })
+  }
+})
+
+/** 分类下拉：以 menu_categories 为唯一真源，保留「默认分类」空值 */
+const categoryOptions = computed(() => [
+  { id: '', label: '默认分类' },
+  ...workbench.categories.value
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))
+    .map((c) => ({ id: c.code, label: c.label }))
+])
+
+function categoryLabel(code: string): string {
+  return workbench.categories.value.find((c) => c.code === code)?.label ?? code
+}
 
 const editing = ref<WorkbenchTool | null>(null)
 const editorOpen = ref(false)
@@ -148,7 +160,7 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
               @click.stop
               @change="changeCategory(tool, ($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="c in CATEGORY_OPTIONS" :key="c.id" :value="c.id">{{ c.label }}</option>
+              <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
             </select>
             <button
               class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card-hover)]"
@@ -193,7 +205,7 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
       >
         <template #footer="{ tool }">
           <div class="mt-3 border-t pt-3 text-[11px]" :style="{ borderColor: 'var(--border)', color: 'var(--text-muted)' }">
-            默认分类：{{ tool.category }} · 悬停卡片右上角可重新开启
+            默认分类：{{ categoryLabel(tool.effectiveCategory) }} · 悬停卡片右上角可重新开启
           </div>
         </template>
       </ToolGroupSection>

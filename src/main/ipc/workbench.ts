@@ -119,8 +119,8 @@ export function registerWorkbenchHandlers(): void {
     if (typeof params.maxHistoryOverride === 'number' || params.maxHistoryOverride === null) {
       patch.max_history_override = params.maxHistoryOverride as number | null
     }
-    setToolLayout(toolId, patch)
-    return { ok: true }
+    // category_override 必须指向 menu_categories 里存在的分类（repository 内校验）
+    return { ok: setToolLayout(toolId, patch) }
   })
 
   ipcMain.handle(WORKBENCH_IPC.RECORD_DIR, (_event, params: unknown): DirHistoryEntry[] => {
@@ -175,7 +175,8 @@ export function registerWorkbenchHandlers(): void {
    * 清空所有工具数据 —— 单个 BEGIN IMMEDIATE 事务内完成，
    * 替代旧版「先 clearLibrary 再 13 次 data:delete」的顺序依赖与竞态。
    * 不清 workbench_config / tool_registry / window_state / schema_meta，
-   * 所以工具启用状态、展示元数据与分类配置都会保留。
+   * 也不清 menu_items / menu_categories（菜单项、分类、布局都属工作台配置），
+   * 所以工具启用状态、展示元数据、分类归属与菜单配置都会保留。
    */
   ipcMain.handle(WORKBENCH_IPC.CLEAR_ALL_TOOL_DATA, (): { ok: boolean } => {
     try {
@@ -188,7 +189,10 @@ export function registerWorkbenchHandlers(): void {
       })
       clearHotkeys()
       refreshHotkeys()
-      mlog('workbench', '已清空所有工具数据（单事务；工具启用状态、展示元数据与分类配置保留）')
+      mlog(
+        'workbench',
+        '已清空所有工具数据（单事务；工具启用状态、展示元数据、分类归属与菜单配置保留）'
+      )
       return { ok: true }
     } catch (e) {
       merror('workbench', '清空工具数据失败:', e)

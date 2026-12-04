@@ -25,8 +25,8 @@ export interface SetToolMetaParams {
 }
 
 /**
- * 工作台级 IPC 分组。菜单 / 菜单管理后续实现，本期**不在此暴露**任何菜单方法。
- * 共 11 个方法（原 7 个 + Dashboard/工具管理新增 4 个）。
+ * 工作台级 IPC 分组，共 11 个方法（原 7 个 + Dashboard/工具管理新增 4 个）。
+ * 菜单 / 分类的 7 个方法独立分组在 ipc/workbench-menu.ts（ipcClient.workbenchMenu）。
  */
 export function createWorkbenchApi(invokeIpc: InvokeIpc) {
   return {

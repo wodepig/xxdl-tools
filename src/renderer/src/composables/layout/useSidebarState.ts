@@ -1,26 +1,30 @@
-import { onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ipcClient } from '../../ipc/client'
 import { useSettingsStore } from '../../stores/settingsStore'
 
-/** 侧栏折叠 / 固定 / 响应式宽度 / 进入工具页自动收起，从 AppLayout.vue 抽出 */
+/**
+ * 侧栏折叠 / 固定 / 响应式宽度 / 进入工具页自动收起。
+ *
+ * 与旧版的差别：菜单栏密度的唯一真源是 app_settings.menuDensity，
+ * 这里不再独立持久化 sidebarCollapsed（那会与密度互相覆盖）。
+ * 窄屏与工具页的「收起」是临时态 narrow，不写库、不污染用户配置。
+ */
 export function useSidebarState() {
   const settingsStore = useSettingsStore()
   const router = useRouter()
 
-  // 直接用 store 里的 ref，避免「本地 ref ↔ store」双向同步漂移
-  const collapsed = settingsStore.sidebarCollapsed
+  const narrow = ref(false)
   const pinned = settingsStore.sidebarPinned
 
-  watch(collapsed, (v) => {
-    void ipcClient.setSettings({ sidebarCollapsed: v })
-  })
-  watch(pinned, (v) => {
-    void ipcClient.setSettings({ sidebarPinned: v })
-  })
+  const collapsed = computed(
+    () => settingsStore.menuDensity.value === 'icons' || narrow.value
+  )
+  const density = computed(() =>
+    collapsed.value ? ('icons' as const) : settingsStore.menuDensity.value
+  )
 
   function checkWidth(): void {
-    if (window.innerWidth < 1100) collapsed.value = true
+    narrow.value = window.innerWidth < 1100
   }
   onMounted(() => {
     checkWidth()
@@ -41,18 +45,19 @@ export function useSidebarState() {
       keepSidebarOnNextNavigation = false
       return
     }
-    if (to.name === 'tool' && !pinned.value) collapsed.value = true
+    // 工具页临时收窄；不写库，回到工作台后按用户配置恢复
+    if (to.name === 'tool' && !pinned.value) narrow.value = true
+    else narrow.value = window.innerWidth < 1100
   })
-  // 顺手修复原来的 afterEach 未退订泄漏
   onUnmounted(() => offAfterEach())
 
+  /** 收起/展开 = 密度 detailed↔icons 的快捷切换（写库） */
   function toggleCollapse(): void {
-    collapsed.value = !collapsed.value
-    if (!collapsed.value) pinned.value = false
+    void settingsStore.toggleMenuCollapsed()
   }
   function togglePin(): void {
-    pinned.value = !pinned.value
+    settingsStore.toggleSidebarPin()
   }
 
-  return { collapsed, pinned, toggleCollapse, togglePin, markKeepOpen }
+  return { collapsed, density, pinned, toggleCollapse, togglePin, markKeepOpen }
 }

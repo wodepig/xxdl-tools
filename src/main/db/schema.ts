@@ -6,6 +6,10 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_HISTORY_RECORDS
 } from '../../shared/types/workbench'
+import {
+  DEFAULT_WORKBENCH_MENU_ITEMS,
+  DEFAULT_WORKBENCH_CATEGORIES
+} from '../../shared/types/workbench-menu'
 import { mlog, mwarn } from '../utils/logger'
 
 /** 工作台全局表（不带 tool_ 前缀，与工具自动建表命名空间隔离） */
@@ -53,6 +57,38 @@ CREATE TABLE IF NOT EXISTS window_state (
   display_id INTEGER,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS menu_items (
+  id            TEXT PRIMARY KEY,
+  label         TEXT NOT NULL,
+  icon          TEXT NOT NULL,
+  route_name    TEXT,
+  group_name    TEXT NOT NULL DEFAULT 'main'
+                CHECK (group_name IN ('main','future','system')),
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  visible       INTEGER NOT NULL DEFAULT 1 CHECK (visible IN (0,1)),
+  disabled      INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)),
+  badge         TEXT,
+  accent_color  TEXT,
+  builtin       INTEGER NOT NULL DEFAULT 0 CHECK (builtin IN (0,1)),
+  customized    INTEGER NOT NULL DEFAULT 0 CHECK (customized IN (0,1)),
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_menu_items_group_order
+  ON menu_items(group_name, sort_order, id);
+CREATE TABLE IF NOT EXISTS menu_categories (
+  code          TEXT PRIMARY KEY,
+  label         TEXT NOT NULL,
+  icon          TEXT NOT NULL,
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  show_in_menu  INTEGER NOT NULL DEFAULT 1 CHECK (show_in_menu IN (0,1)),
+  builtin       INTEGER NOT NULL DEFAULT 0 CHECK (builtin IN (0,1)),
+  customized    INTEGER NOT NULL DEFAULT 0 CHECK (customized IN (0,1)),
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_menu_categories_order
+  ON menu_categories(sort_order, code);
 `
 
 /** 带业务数据的工具的专属表 */
@@ -133,6 +169,46 @@ CREATE INDEX IF NOT EXISTS "idx_${prefix}_dir_history"
 `
 }
 
+/**
+ * 工作台菜单项 / 工具分类首次 seed。
+ * 全部 INSERT OR IGNORE：内置项存在即跳过，用户编辑（customized=1）、
+ * 显隐、排序、新增的自定义项都不会在每次启动时被覆盖。
+ * 调用方必须已处于 withTransaction() 内，与其余 seed 共用同一事务。
+ */
+function seedWorkbenchMenus(t: number): void {
+  const db = getDb()
+  const putMenu = db.prepare(
+    `INSERT OR IGNORE INTO menu_items
+     (id, label, icon, route_name, group_name, sort_order, visible, disabled,
+      badge, accent_color, builtin, customized, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
+  )
+  for (const m of DEFAULT_WORKBENCH_MENU_ITEMS) {
+    putMenu.run(
+      m.id,
+      m.label,
+      m.icon,
+      m.routeName,
+      m.group,
+      m.sortOrder,
+      m.visible ? 1 : 0,
+      m.disabled ? 1 : 0,
+      m.badge,
+      m.accentColor,
+      t,
+      t
+    )
+  }
+  const putCategory = db.prepare(
+    `INSERT OR IGNORE INTO menu_categories
+     (code, label, icon, sort_order, show_in_menu, builtin, customized, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`
+  )
+  for (const c of DEFAULT_WORKBENCH_CATEGORIES) {
+    putCategory.run(c.code, c.label, c.icon, c.sortOrder, c.showInMenu ? 1 : 0, t, t)
+  }
+}
+
 /** 首次启动的 seed（全部用 INSERT OR IGNORE / upsert，可重复执行） */
 function seedGlobal(): void {
   withTransaction(() => {
@@ -145,7 +221,8 @@ function seedGlobal(): void {
     putMetaOnce.run('created_at', String(t), t)
     putMetaOnce.run('app_version', app.getVersion(), t)
     putMetaOnce.run('registry_meta_version', '1', t)
-    // 纯字符串登记：dashboard / todo / project / menu 的后续表命名空间，本期一张都不建
+    // 纯字符串登记：dashboard / todo / project 仍为后续预留命名空间；
+    // menu_* 已落地（menu_items / menu_categories 两张表）
     db.prepare(
       `INSERT INTO schema_meta (key, value, updated_at) VALUES ('reserved_namespaces', ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -158,6 +235,8 @@ function seedGlobal(): void {
     putConfig.run('app_settings', JSON.stringify(DEFAULT_APP_SETTINGS), t)
     putConfig.run('data_dir_setup_dismissed', 'false', t)
     putConfig.run('workbench_layout', '{}', t)
+
+    seedWorkbenchMenus(t)
 
     const placeholders = TOOL_IDS.map(() => '?').join(',')
     db.prepare(`DELETE FROM tool_registry WHERE tool_id NOT IN (${placeholders})`).run(...TOOL_IDS)

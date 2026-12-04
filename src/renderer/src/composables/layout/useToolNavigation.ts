@@ -1,5 +1,6 @@
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import { ipcClient } from '../../ipc/client'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
@@ -44,9 +45,16 @@ export function useToolNavigation(markKeepOpen: () => void) {
       query: category && category !== 'all' ? { category } : {}
     })
   }
-  /** 工作台一级菜单点击 */
-  function navigate(routeName: string): void {
-    router.push({ name: routeName })
+  /** 工作台一级菜单点击；只放行已注册的路由名，避免自定义菜单项写到无效地址 */
+  const ROUTE_WHITELIST = new Set([
+    'dashboard',
+    'tool-manage',
+    'settings',
+    'workbench-settings'
+  ])
+  function navigate(routeName: string, query?: LocationQueryRaw): void {
+    if (!ROUTE_WHITELIST.has(routeName)) return
+    router.push(query ? { name: routeName, query } : { name: routeName })
   }
   function unpinTool(toolId: string): void {
     void settingsStore.toggleToolPinned(toolId)

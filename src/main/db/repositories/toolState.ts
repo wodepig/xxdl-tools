@@ -1,5 +1,6 @@
 import { getDb } from '../connection'
 import type { ToolState } from '../../../shared/types/workbench'
+import { categoryExists } from './workbenchMenus'
 
 type ToolStateRow = {
   tool_id: string
@@ -49,8 +50,12 @@ export interface ToolLayoutPatch {
   max_history_override?: number | null
 }
 
-/** Dashboard 自定义布局预留（本次无 UI 调用） */
-export function setToolLayout(toolId: string, patch: ToolLayoutPatch): void {
+/**
+ * 布局写入。返回是否成功：
+ * category_override 非空时必须指向 menu_categories 里存在的分类（`all` 是虚拟筛选值，拒绝），
+ * 否则整次写入拒绝，避免工具被归到一个已被删除 / 不存在的分类。
+ */
+export function setToolLayout(toolId: string, patch: ToolLayoutPatch): boolean {
   const fields: string[] = []
   const values: (string | number | null)[] = []
   if (patch.sort_order !== undefined) {
@@ -58,8 +63,10 @@ export function setToolLayout(toolId: string, patch: ToolLayoutPatch): void {
     values.push(patch.sort_order)
   }
   if (patch.category_override !== undefined) {
+    const v = patch.category_override
+    if (v !== null && v !== '' && !categoryExists(v)) return false
     fields.push('category_override = ?')
-    values.push(patch.category_override)
+    values.push(v === '' ? null : v)
   }
   if (patch.layout_json !== undefined) {
     fields.push('layout_json = ?')
@@ -69,12 +76,13 @@ export function setToolLayout(toolId: string, patch: ToolLayoutPatch): void {
     fields.push('max_history_override = ?')
     values.push(patch.max_history_override)
   }
-  if (fields.length === 0) return
+  if (fields.length === 0) return false
   fields.push('updated_at = ?')
   values.push(Date.now(), toolId)
-  getDb()
+  const result = getDb()
     .prepare(`UPDATE tool_state SET ${fields.join(', ')} WHERE tool_id = ?`)
     .run(...values)
+  return result.changes > 0
 }
 
 /** 清空工具运行态，但保留排序 / 分类 / 历史上限覆盖（属于布局配置，不该被清空） */

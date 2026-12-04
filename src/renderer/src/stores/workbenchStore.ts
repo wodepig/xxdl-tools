@@ -1,31 +1,43 @@
 import { computed, ref } from 'vue'
 import { ipcClient } from '../ipc/client'
-import { DEFAULT_WORKBENCH_MENU_ITEMS } from '../../../shared/types/workbench-menu'
-import type { WorkbenchMenuItem } from '../../../shared/types/workbench-menu'
+import { useSettingsStore } from './settingsStore'
+import {
+  WORKBENCH_MENU_GROUP_ORDER,
+  DEFAULT_WORKBENCH_MENU_LAYOUT
+} from '../../../shared/types/workbench-menu'
+import type {
+  WorkbenchMenuItem,
+  WorkbenchCategory,
+  WorkbenchMenuLayout,
+  WorkbenchMenuResult,
+  WorkbenchMenuPosition,
+  WorkbenchMenuDensity
+} from '../../../shared/types/workbench-menu'
 import type { WorkbenchTool, ToolMetaPatch } from '../../../shared/types/workbench'
 
 /**
- * 工作台单例 store（手写单例，项目无 Pinia；写法照 stores/settingsStore.ts）。
+ * 工作台单例 store（手写单例，项目无 Pinia）。
  *
- * 工具注册表的渲染层唯一真源：`tools` 来自 workbench: get-tools，
- * router guard / AppLayout / AppSidebar / 两个工作台页都从这里派生。
- * 菜单部分本期只是接口预留，喂内置默认值、不产生任何 IPC。
+ * 工具注册表：`tools` 来自 workbench:get-tools，是工具清单唯一真源。
+ * 菜单 / 分类：来自 workbench-menu:get-menus（menu_items / menu_categories 两张表），
+ * 由 ensureMenusLoaded() 带去重与错误态地一次性加载。
+ * 菜单栏显示配置 menuLayout 只读聚合自 app_settings，写入走 ipcClient.setSettings。
  */
-
-const GROUP_ORDER: Record<WorkbenchMenuItem['group'], number> = {
-  main: 0,
-  future: 1,
-  system: 2
-}
 
 function useWorkbenchStoreInternal() {
   const tools = ref<WorkbenchTool[]>([])
-  const menuItems = ref<WorkbenchMenuItem[]>([...DEFAULT_WORKBENCH_MENU_ITEMS])
+  const menuItems = ref<WorkbenchMenuItem[]>([])
+  const categories = ref<WorkbenchCategory[]>([])
+  const menuLayout = ref<WorkbenchMenuLayout>({ ...DEFAULT_WORKBENCH_MENU_LAYOUT })
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const menuLoading = ref(false)
+  const menuError = ref<string | null>(null)
 
   let loaded = false
   let loadPromise: Promise<void> | null = null
+  let menusLoaded = false
+  let menusLoadPromise: Promise<void> | null = null
 
   async function refresh(): Promise<void> {
     loading.value = true
@@ -52,15 +64,180 @@ function useWorkbenchStoreInternal() {
 
   const enabledTools = computed(() => tools.value.filter((t) => t.enabled))
 
+  /** 分类：仅「可在菜单栏展示」的，按 sortOrder 排序 */
+  const visibleCategories = computed<WorkbenchCategory[]>(() =>
+    categories.value
+      .filter((c) => c.showInMenu)
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))
+  )
+
   const visibleMenuItems = computed<WorkbenchMenuItem[]>(() =>
     menuItems.value
       .filter((m) => m.visible)
       .slice()
       .sort(
         (a, b) =>
-          GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || a.sortOrder - b.sortOrder
+          WORKBENCH_MENU_GROUP_ORDER[a.group] - WORKBENCH_MENU_GROUP_ORDER[b.group] ||
+          a.sortOrder - b.sortOrder
       )
   )
+
+  function applyMenuResult(res: WorkbenchMenuResult): void {
+    menuItems.value = res.items
+    categories.value = res.categories
+    menuLayout.value = res.layout
+    if (Array.isArray(res.tools)) tools.value = res.tools
+  }
+
+  /** 真实加载菜单 / 分类 / 布局；force=true 用于切换数据目录后强制重载 */
+  async function loadMenus(force = false): Promise<void> {
+    if (menusLoaded && !force) return
+    if (menusLoadPromise) return menusLoadPromise
+    menuLoading.value = true
+    menuError.value = null
+    menusLoadPromise = (async () => {
+      try {
+        const config = await ipcClient.workbenchMenu.getMenus()
+        menuItems.value = config.items
+        categories.value = config.categories
+        menuLayout.value = config.layout
+        menusLoaded = true
+      } catch (e) {
+        menuError.value = e instanceof Error ? e.message : String(e)
+      } finally {
+        menuLoading.value = false
+        menusLoadPromise = null
+      }
+    })()
+    return menusLoadPromise
+  }
+
+  /** 带去重的入口；替换单例初始化里的 fire-and-forget */
+  async function ensureMenusLoaded(force = false): Promise<void> {
+    if (menusLoaded && !force) return
+    if (menusLoadPromise) return menusLoadPromise
+    return loadMenus(force)
+  }
+
+  /** 乐观更新 + 失败回滚 + 成功后用回传全量覆盖 */
+  async function runMenuWrite(
+    optimistic: () => void,
+    rollback: () => void,
+    call: () => Promise<WorkbenchMenuResult>
+  ): Promise<boolean> {
+    optimistic()
+    try {
+      const res = await call()
+      if (res.ok) applyMenuResult(res)
+      else rollback()
+      return res.ok
+    } catch {
+      rollback()
+      return false
+    }
+  }
+
+  function setMenuItems(items: WorkbenchMenuItem[]): Promise<boolean> {
+    const prev = [...menuItems.value]
+    return runMenuWrite(
+      () => {
+        menuItems.value = [...items]
+      },
+      () => {
+        menuItems.value = prev
+      },
+      () => ipcClient.workbenchMenu.setMenus(items)
+    )
+  }
+
+  function setMenuVisible(id: string, visible: boolean): Promise<boolean> {
+    const prev = [...menuItems.value]
+    return runMenuWrite(
+      () => {
+        menuItems.value = menuItems.value.map((m) => (m.id === id ? { ...m, visible } : m))
+      },
+      () => {
+        menuItems.value = prev
+      },
+      () => ipcClient.workbenchMenu.setMenuVisible(id, visible)
+    )
+  }
+
+  function resetMenus(): Promise<boolean> {
+    const prev = [...menuItems.value]
+    return runMenuWrite(
+      () => {},
+      () => {
+        menuItems.value = prev
+      },
+      () => ipcClient.workbenchMenu.resetMenus()
+    )
+  }
+
+  function setCategories(next: WorkbenchCategory[]): Promise<boolean> {
+    const prev = [...categories.value]
+    return runMenuWrite(
+      () => {
+        categories.value = [...next]
+      },
+      () => {
+        categories.value = prev
+      },
+      () => ipcClient.workbenchMenu.setCategories(next)
+    )
+  }
+
+  function deleteCategory(code: string): Promise<boolean> {
+    const prev = [...categories.value]
+    const prevTools = [...tools.value]
+    return runMenuWrite(
+      () => {
+        categories.value = categories.value.filter((c) => c.code !== code)
+      },
+      () => {
+        categories.value = prev
+        tools.value = prevTools
+      },
+      () => ipcClient.workbenchMenu.deleteCategory(code)
+    )
+  }
+
+  function resetCategories(): Promise<boolean> {
+    const prev = [...categories.value]
+    const prevTools = [...tools.value]
+    return runMenuWrite(
+      () => {},
+      () => {
+        categories.value = prev
+        tools.value = prevTools
+      },
+      () => ipcClient.workbenchMenu.resetCategories()
+    )
+  }
+
+  /** 布局真源在 app_settings：写 settings:set，成功后同步本地与 settingsStore */
+  async function setMenuLayout(patch: {
+    menuPosition?: WorkbenchMenuPosition
+    menuDensity?: WorkbenchMenuDensity
+  }): Promise<boolean> {
+    const prev = { ...menuLayout.value }
+    menuLayout.value = { ...menuLayout.value, ...patch }
+    try {
+      await ipcClient.setSettings(patch)
+      // settingsStore 是布局的渲染真源，写成功后同步它，避免两套状态打架
+      const settings = useSettingsStore()
+      if (patch.menuPosition !== undefined) settings.menuPosition.value = patch.menuPosition
+      if (patch.menuDensity !== undefined) {
+        settings.menuDensity.value = patch.menuDensity
+        settings.sidebarCollapsed.value = patch.menuDensity === 'icons'
+      }
+      return true
+    } catch {
+      menuLayout.value = prev
+      return false
+    }
+  }
 
   function isEnabled(toolId: string): boolean {
     return tools.value.find((t) => t.toolId === toolId)?.enabled === true
@@ -84,10 +261,7 @@ function useWorkbenchStoreInternal() {
   }
 
   /** 编辑 / 恢复展示元数据，成功后用回传清单覆盖 */
-  async function setMeta(
-    toolId: string,
-    patch: ToolMetaPatch
-  ): Promise<boolean> {
+  async function setMeta(toolId: string, patch: ToolMetaPatch): Promise<boolean> {
     const res = await ipcClient.workbench.setToolMeta({ toolId, patch })
     if (res.ok && Array.isArray(res.tools)) tools.value = res.tools
     return res.ok
@@ -109,17 +283,7 @@ function useWorkbenchStoreInternal() {
     return res.ok
   }
 
-  // ——— 菜单 / 菜单管理接口预留（本期不实现，见 shared/types/workbench-menu.ts）———
-
-  /**
-   * 后续接 DB 时改成：`menuItems.value = (await ipcClient.workbenchMenu.getMenus()).items`。
-   * 本期只把内置默认菜单灌进内存，不发任何 IPC。
-   */
-  async function loadMenus(): Promise<void> {
-    menuItems.value = [...DEFAULT_WORKBENCH_MENU_ITEMS]
-  }
-
-  /** 后续接 DB 时改成调用 SET_MENUS 持久化；本期只改内存态 */
+  /** 兼容旧接口名（P3 之前预留的占位） */
   function patchMenuItems(items: WorkbenchMenuItem[]): void {
     menuItems.value = [...items]
   }
@@ -129,16 +293,29 @@ function useWorkbenchStoreInternal() {
     enabledTools,
     menuItems,
     visibleMenuItems,
+    categories,
+    visibleCategories,
+    menuLayout,
     loading,
     error,
+    menuLoading,
+    menuError,
     refresh,
     ensureLoaded,
+    loadMenus,
+    ensureMenusLoaded,
     isEnabled,
     setEnabled,
     setMeta,
     restoreMeta,
     setLayout,
-    loadMenus,
+    setMenuItems,
+    setMenuVisible,
+    resetMenus,
+    setCategories,
+    deleteCategory,
+    resetCategories,
+    setMenuLayout,
     patchMenuItems
   }
 }
@@ -148,7 +325,7 @@ export function useWorkbenchStore(): ReturnType<typeof useWorkbenchStoreInternal
   if (!instance) {
     instance = useWorkbenchStoreInternal()
     void instance.ensureLoaded()
-    void instance.loadMenus()
+    void instance.ensureMenusLoaded()
   }
   return instance
 }

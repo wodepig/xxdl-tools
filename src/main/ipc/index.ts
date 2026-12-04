@@ -3,6 +3,7 @@ import { registerSettingsHandlers } from './settings'
 import { registerDataHandlers } from './data'
 import { registerToolHandlers } from '../tools'
 import { registerWorkbenchHandlers } from './workbench'
+import { registerWorkbenchMenuHandlers } from './workbench-menu'
 import { registerUpdaterHandlers } from './updater'
 
 export function registerAllIpcHandlers(): void {
@@ -11,5 +12,6 @@ export function registerAllIpcHandlers(): void {
   registerDataHandlers()
   registerToolHandlers()
   registerWorkbenchHandlers()
+  registerWorkbenchMenuHandlers()
   registerUpdaterHandlers()
 }

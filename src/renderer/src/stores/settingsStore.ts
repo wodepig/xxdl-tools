@@ -1,10 +1,22 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { ipcClient } from '../ipc/client'
+import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../shared/types/workbench-menu'
 
+/**
+ * 应用设置单例 store（项目无 Pinia）。
+ *
+ * 菜单栏显示配置的唯一真源是 menuPosition / menuDensity，
+ * 落在 workbench_config.app_settings；旧字段 sidebarCollapsed 只作双向兼容派生：
+ *  - 读取时：无 menuDensity 时用 sidebarCollapsed 推导；有则派生回 sidebarCollapsed。
+ *  - 写入时：改密度统一走 setMenuDensity()，自动同步 sidebarCollapsed。
+ * 所有 setter 共用同一个 saveSettings()，避免多处 watch 并发覆盖。
+ */
 function useSettingsStoreInternal() {
   const theme = ref<'dark' | 'light' | 'system'>('dark')
   const sidebarCollapsed = ref(false)
   const sidebarPinned = ref(false)
+  const menuPosition = ref<WorkbenchMenuPosition>('left')
+  const menuDensity = ref<WorkbenchMenuDensity>('detailed')
   /** 已固定的工具 id 列表（按固定顺序排列，新固定的追加到末尾） */
   const pinnedTools = ref<string[]>([])
   const loaded = ref(false)
@@ -20,7 +32,10 @@ function useSettingsStoreInternal() {
         const settings = await ipcClient.getSettings()
         console.log('[settingsStore] Settings loaded from IPC:', settings)
         theme.value = settings.theme
-        sidebarCollapsed.value = settings.sidebarCollapsed
+        // 新字段优先；老数据缺 menuDensity 时按旧 sidebarCollapsed 映射
+        menuPosition.value = settings.menuPosition ?? 'left'
+        menuDensity.value = settings.menuDensity ?? (settings.sidebarCollapsed ? 'icons' : 'detailed')
+        sidebarCollapsed.value = menuDensity.value === 'icons'
         sidebarPinned.value = settings.sidebarPinned ?? false
         pinnedTools.value = Array.isArray(settings.pinnedTools) ? [...settings.pinnedTools] : []
         loaded.value = true
@@ -32,6 +47,14 @@ function useSettingsStoreInternal() {
     return loadPromise
   }
 
+  /** 切换数据目录后强制重读（新库的 app_settings 与旧库不同） */
+  async function reloadSettings(): Promise<void> {
+    if (loadPromise) return loadPromise
+    loaded.value = false
+    return loadSettings()
+  }
+
+  /** 统一持久化：一次写入全部字段，避免多处 partial 写互相覆盖 */
   async function saveSettings(): Promise<void> {
     if (!loaded.value) {
       await loadSettings()
@@ -41,6 +64,8 @@ function useSettingsStoreInternal() {
         theme: theme.value,
         sidebarCollapsed: sidebarCollapsed.value,
         sidebarPinned: sidebarPinned.value,
+        menuPosition: menuPosition.value,
+        menuDensity: menuDensity.value,
         pinnedTools: [...pinnedTools.value]
       })
     } catch (err) {
@@ -61,28 +86,56 @@ function useSettingsStoreInternal() {
     await saveSettings()
   }
 
+  async function setTheme(next: 'dark' | 'light' | 'system'): Promise<void> {
+    theme.value = next
+    await saveSettings()
+  }
+
   async function toggleTheme() {
     const next: Record<string, 'dark' | 'light' | 'system'> = {
       dark: 'light',
       light: 'system',
       system: 'dark'
     }
-    theme.value = next[theme.value]
+    await setTheme(next[theme.value])
+  }
+
+  // ——— 菜单栏布局统一 setter（唯一写入口）———
+
+  async function setMenuDensity(density: WorkbenchMenuDensity): Promise<void> {
+    menuDensity.value = density
+    sidebarCollapsed.value = density === 'icons'
     await saveSettings()
   }
 
-  function toggleSidebar() {
-    sidebarCollapsed.value = !sidebarCollapsed.value
+  async function setMenuPosition(position: WorkbenchMenuPosition): Promise<void> {
+    menuPosition.value = position
+    await saveSettings()
   }
+
+  /** 收起/展开快捷切换：detailed ↔ icons；text 态收起进 icons、再展开回 detailed */
+  async function toggleMenuCollapsed(): Promise<void> {
+    const next: WorkbenchMenuDensity = menuDensity.value === 'icons' ? 'detailed' : 'icons'
+    await setMenuDensity(next)
+  }
+
+  // 兼容旧调用点：直接改 sidebarCollapsed 也要同步到 menuDensity
+  watch(sidebarCollapsed, (v) => {
+    if (v && menuDensity.value !== 'icons') menuDensity.value = 'icons'
+    else if (!v && menuDensity.value === 'icons') menuDensity.value = 'detailed'
+  })
 
   function toggleSidebarPin() {
     sidebarPinned.value = !sidebarPinned.value
+    void saveSettings()
   }
 
   async function reset() {
     theme.value = 'dark'
-    sidebarCollapsed.value = false
     sidebarPinned.value = false
+    menuPosition.value = 'left'
+    menuDensity.value = 'detailed'
+    sidebarCollapsed.value = false
     pinnedTools.value = []
     await saveSettings()
   }
@@ -91,12 +144,18 @@ function useSettingsStoreInternal() {
     theme,
     sidebarCollapsed,
     sidebarPinned,
+    menuPosition,
+    menuDensity,
     pinnedTools,
     loaded,
     loadSettings,
+    reloadSettings,
+    setTheme,
     toggleTheme,
-    toggleSidebar,
     toggleSidebarPin,
+    setMenuDensity,
+    setMenuPosition,
+    toggleMenuCollapsed,
     isToolPinned,
     toggleToolPinned,
     reset

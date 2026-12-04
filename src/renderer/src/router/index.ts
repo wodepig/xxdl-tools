@@ -26,6 +26,12 @@ const router = createRouter({
           component: () => import('../pages/workbench/tools.vue')
         },
         {
+          // 工作台设置页：入口由 menu_items 表的 workbench-settings 项驱动，不硬编码到侧栏
+          path: 'workbench-settings',
+          name: 'workbench-settings',
+          component: () => import('../pages/workbench/settings.vue')
+        },
+        {
           path: 'tools/:id',
           name: 'tool',
           component: () => {

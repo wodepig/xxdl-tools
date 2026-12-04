@@ -1,5 +1,6 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Ref } from 'vue'
+import { useWorkbenchStore } from '../stores/workbenchStore'
 import type { WorkbenchTool } from '../../../shared/types/workbench'
 
 export interface ToolCategoryOption {
@@ -8,37 +9,41 @@ export interface ToolCategoryOption {
   count: number
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  development: '开发工具',
-  image: '图片处理',
-  text: '文本处理',
-  security: '安全加密',
-  data: '数据转换',
-  design: '设计创作'
-}
-
-/** 工具管理页 / Dashboard 工具区共用的分类、搜索与「已开启·未开启」分段 */
+/**
+ * 工具管理页 / Dashboard 工具区共用的分类、搜索与「已开启·未开启」分段。
+ * 分类标签、排序以 workbench.db 的 menu_categories 为唯一真源（workbenchStore.categories），
+ * count 仍按工具 effectiveCategory 实时统计；虚拟「全部」永远排第一。
+ */
 export function useToolFilter(tools: Ref<WorkbenchTool[]>) {
+  const workbench = useWorkbenchStore()
   const keyword = ref('')
   const activeCategory = ref<string>('all')
 
   const categories = computed<ToolCategoryOption[]>(() => {
-    const map = new Map<string, number>()
+    const counts = new Map<string, number>()
     for (const t of tools.value) {
       const id = t.effectiveCategory
-      map.set(id, (map.get(id) ?? 0) + 1)
+      counts.set(id, (counts.get(id) ?? 0) + 1)
     }
     const list: ToolCategoryOption[] = [
-      { id: 'all', label: '全部', count: tools.value.length },
-      ...Array.from(map.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([id, count]) => ({
-          id,
-          label: CATEGORY_LABELS[id] ?? id,
-          count
-        }))
+      { id: 'all', label: '全部', count: tools.value.length }
     ]
+    // 严格以分类表为唯一真源：按 sortOrder 排序、label 来自表；
+    // showInMenu=false 的分类仍可在 tabs 里筛选，只是不进菜单栏。
+    for (const c of workbench.categories.value
+      .slice()
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))) {
+      list.push({ id: c.code, label: c.label, count: counts.get(c.code) ?? 0 })
+    }
     return list
+  })
+
+  // 选中分类被删除 / 改名后自动回退到「全部」（只看分类表，不含虚拟「全部」以外的兜底项）
+  watch(workbench.categories, () => {
+    const valid = workbench.categories.value.some((c) => c.code === activeCategory.value)
+    if (activeCategory.value !== 'all' && !valid) {
+      activeCategory.value = 'all'
+    }
   })
 
   const filtered = computed<WorkbenchTool[]>(() => {
