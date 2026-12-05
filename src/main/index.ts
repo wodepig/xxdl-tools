@@ -54,7 +54,10 @@ function createWindow(): void {
     x: restoreBounds ? (saved!.x ?? undefined) : undefined,
     y: restoreBounds ? (saved!.y ?? undefined) : undefined,
     show: false,
+    // 工作台样式：隐藏系统原生标题栏，窗口拖拽 / 控制全部交给渲染层细顶栏与悬浮条
+    frame: false,
     autoHideMenuBar: true,
+    backgroundColor: '#f4f6f8',
     icon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

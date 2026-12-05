@@ -1,0 +1,387 @@
+<script setup lang="ts">
+/**
+ * 工作台侧栏 / 顶部横栏共用的导航内容。
+ *
+ * 数据真源仍是 workbenchStore.visibleMenuItems（menu_items 表）与
+ * visibleCategories（menu_categories 表），布局由 app_settings 驱动；
+ * 本组件只负责按 DevDesk 风格渲染，不新增任何数据或状态字段。
+ */
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useWorkbenchStore } from '../../stores/workbenchStore'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { WORKBENCH_MENU_GROUP_LABELS } from '../../../../shared/types/workbench-menu'
+import type { WorkbenchMenuItem, WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
+import type { WorkbenchTool } from '../../../../shared/types/workbench'
+
+interface Props {
+  orientation?: 'vertical' | 'horizontal'
+  density?: WorkbenchMenuDensity
+  isToolPage?: boolean
+  activeCategory?: string
+  pinnedToolIds?: string[]
+  activeToolId?: string
+  showPinned?: boolean
+  pinned?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  orientation: 'vertical',
+  density: 'detailed',
+  isToolPage: false,
+  activeCategory: 'all',
+  pinnedToolIds: () => [],
+  activeToolId: '',
+  showPinned: true,
+  pinned: false
+})
+
+const emit = defineEmits<{
+  navigate: [routeName: string]
+  selectCategory: [category: string]
+  openTool: [toolId: string]
+  unpinTool: [toolId: string]
+  toggleCurrentPin: []
+  back: []
+  toggleCollapse: []
+  togglePin: []
+  toggleTheme: []
+}>()
+
+const route = useRoute()
+const workbench = useWorkbenchStore()
+const settingsStore = useSettingsStore()
+
+const vertical = computed(() => props.orientation === 'vertical')
+const iconsOnly = computed(() => props.density === 'icons')
+const showLabel = computed(() => props.density !== 'icons')
+const showCategoryBlock = computed(() => settingsStore.showToolCategories.value)
+
+const menuItems = computed(() => workbench.visibleMenuItems.value)
+const mainItems = computed(() =>
+  menuItems.value
+    .filter((m) => !m.parentId && m.group !== 'system')
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+)
+const systemItems = computed(() =>
+  menuItems.value
+    .filter((m) => !m.parentId && m.group === 'system')
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+)
+const childrenOf = (id: string): WorkbenchMenuItem[] =>
+  menuItems.value.filter((m) => m.parentId === id).sort((a, b) => a.sortOrder - b.sortOrder)
+const hasChildren = (m: WorkbenchMenuItem): boolean => childrenOf(m.id).length > 0
+
+const categories = computed(() => [
+  { id: 'all', label: '全部工具', icon: 'i-heroicons-squares-2x2' },
+  ...workbench.visibleCategories.value.map((c) => ({
+    id: c.code,
+    label: c.label,
+    icon: c.icon || 'i-heroicons-squares-2x2'
+  }))
+])
+
+const pinnedTools = computed<WorkbenchTool[]>(() =>
+  props.pinnedToolIds
+    .map((id) => workbench.enabledTools.value.find((t) => t.toolId === id))
+    .filter((t): t is WorkbenchTool => Boolean(t))
+)
+const isCurrentPinned = computed(
+  () => Boolean(props.activeToolId) && props.pinnedToolIds.includes(props.activeToolId)
+)
+
+function isActive(m: WorkbenchMenuItem): boolean {
+  return !!m.routeName && m.routeName === route.name
+}
+function isGroupActive(m: WorkbenchMenuItem): boolean {
+  return isActive(m) || childrenOf(m.id).some((c) => isActive(c))
+}
+
+/** 竖栏手风琴 / 横栏下拉；当前命中子菜单时自动展开 */
+const expanded = ref<Set<string>>(new Set())
+const openDropdown = ref<string | null>(null)
+const activeParentIds = computed<Set<string>>(() => {
+  const ids = new Set<string>()
+  for (const m of menuItems.value) {
+    if (m.parentId && isActive(m)) ids.add(m.parentId)
+  }
+  return ids
+})
+watch(
+  activeParentIds,
+  (ids) => {
+    if (!ids.size) return
+    const next = new Set(expanded.value)
+    let changed = false
+    for (const id of ids) {
+      if (!next.has(id)) {
+        next.add(id)
+        changed = true
+      }
+    }
+    if (changed) expanded.value = next
+  },
+  { immediate: true }
+)
+watch(
+  () => route.fullPath,
+  () => {
+    openDropdown.value = null
+  }
+)
+
+function onMenuClick(m: WorkbenchMenuItem): void {
+  if (m.disabled) return
+  if (hasChildren(m)) {
+    if (vertical.value) {
+      const next = new Set(expanded.value)
+      if (next.has(m.id)) next.delete(m.id)
+      else next.add(m.id)
+      expanded.value = next
+    } else {
+      openDropdown.value = openDropdown.value === m.id ? null : m.id
+    }
+    return
+  }
+  openDropdown.value = null
+  if (m.routeName) emit('navigate', m.routeName)
+}
+function onChildClick(child: WorkbenchMenuItem): void {
+  if (child.disabled || !child.routeName) return
+  openDropdown.value = null
+  emit('navigate', child.routeName)
+}
+function itemClass(m: WorkbenchMenuItem): string {
+  return isGroupActive(m) ? 'ds-nav-item active' : 'ds-nav-item'
+}
+</script>
+
+<template>
+  <div :class="vertical ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'flex min-w-0 items-center gap-1'">
+    <!-- 工具页：返回 + 固定当前工具 -->
+    <template v-if="isToolPage">
+      <button class="ds-nav-item" :class="iconsOnly ? '!w-9 !justify-center !px-0' : ''" @click="emit('back')">
+        <UIcon name="i-heroicons-arrow-left" class="ds-nav-ico" :size="17" />
+        <span v-if="showLabel" class="ds-nav-text">返回</span>
+      </button>
+      <button
+        v-if="activeToolId"
+        class="ds-nav-item"
+        :class="iconsOnly ? '!w-9 !justify-center !px-0' : ''"
+        :title="isCurrentPinned ? '取消固定当前工具' : '固定到侧栏'"
+        @click="emit('toggleCurrentPin')"
+      >
+        <UIcon
+          :name="isCurrentPinned ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+          class="ds-nav-ico"
+          :size="17"
+        />
+        <span v-if="showLabel" class="ds-nav-text">{{ isCurrentPinned ? '已固定' : '固定工具' }}</span>
+      </button>
+      <div v-if="vertical" class="ds-nav-divider" />
+    </template>
+
+    <!-- 主菜单 -->
+    <template v-if="vertical">
+      <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.main }}</div>
+      <template v-for="m in mainItems" :key="m.id">
+        <button
+          :class="[itemClass(m), iconsOnly ? '!w-full !justify-center !px-0' : '']"
+          :title="m.label"
+          :aria-label="m.label"
+          :disabled="m.disabled"
+          @click="onMenuClick(m)"
+        >
+          <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
+          <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
+          <span v-if="m.badge && showLabel" class="ds-nav-badge">{{ m.badge }}</span>
+          <UIcon
+            v-if="showLabel && hasChildren(m)"
+            :name="expanded.has(m.id) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
+            :size="13"
+          />
+        </button>
+        <div v-if="showLabel && hasChildren(m) && expanded.has(m.id)" class="ds-nav-children">
+          <button
+            v-for="c in childrenOf(m.id)"
+            :key="c.id"
+            class="ds-nav-child"
+            :class="{ active: isActive(c) }"
+            @click="onChildClick(c)"
+          >
+            <UIcon :name="c.icon" :size="14" />
+            <span class="truncate">{{ c.label }}</span>
+          </button>
+        </div>
+      </template>
+
+      <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.system }}</div>
+      <template v-for="m in systemItems" :key="m.id">
+        <button
+          :class="[itemClass(m), iconsOnly ? '!w-full !justify-center !px-0' : '']"
+          :title="m.label"
+          :aria-label="m.label"
+          @click="onMenuClick(m)"
+        >
+          <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
+          <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
+          <UIcon
+            v-if="showLabel && hasChildren(m)"
+            :name="expanded.has(m.id) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
+            :size="13"
+          />
+        </button>
+        <div v-if="showLabel && hasChildren(m) && expanded.has(m.id)" class="ds-nav-children">
+          <button
+            v-for="c in childrenOf(m.id)"
+            :key="c.id"
+            class="ds-nav-child"
+            :class="{ active: isActive(c) }"
+            @click="onChildClick(c)"
+          >
+            <UIcon :name="c.icon" :size="14" />
+            <span class="truncate">{{ c.label }}</span>
+          </button>
+        </div>
+      </template>
+    </template>
+
+    <!-- 顶部横栏 / 悬浮条：一级菜单 + 下拉子菜单 -->
+    <template v-else>
+      <div v-for="m in [...mainItems, ...systemItems]" :key="m.id" class="relative">
+        <button
+          class="ds-nav-item !w-auto"
+          :class="isGroupActive(m) ? 'active' : ''"
+          :disabled="m.disabled"
+          @click="onMenuClick(m)"
+        >
+          <UIcon :name="m.icon" class="ds-nav-ico" :size="16" />
+          <span v-if="showLabel">{{ m.label }}</span>
+          <UIcon v-if="hasChildren(m)" name="i-heroicons-chevron-down" :size="12" />
+        </button>
+        <div
+          v-if="hasChildren(m) && openDropdown === m.id"
+          class="ds-search-pop !absolute !left-0 !top-full !mt-1 !w-52"
+          @mouseleave="openDropdown = null"
+        >
+          <div class="ds-nav-label !py-1">{{ m.label }}</div>
+          <button v-for="c in childrenOf(m.id)" :key="c.id" @click="onChildClick(c)">
+            <UIcon :name="c.icon" :size="14" />
+            <span class="truncate">{{ c.label }}</span>
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <!-- 工具分类 -->
+    <template v-if="showCategoryBlock">
+      <div v-if="vertical" class="ds-nav-divider" />
+      <div v-if="vertical && showLabel" class="ds-nav-label">工具分类</div>
+      <div
+        :class="
+          vertical
+            ? showLabel
+              ? 'flex flex-col gap-0.5'
+              : 'flex flex-col items-center gap-0.5'
+            : 'flex items-center gap-1 border-l pl-2'
+        "
+        :style="!vertical ? { borderColor: 'var(--ds-line)' } : undefined"
+      >
+        <button
+          v-for="c in categories"
+          :key="c.id"
+          class="ds-nav-item"
+          :class="[
+            props.activeCategory === c.id ? 'active' : '',
+            vertical
+              ? iconsOnly
+                ? '!w-full !justify-center !px-0'
+                : ''
+              : '!w-auto'
+          ]"
+          :title="c.label"
+          :aria-label="c.label"
+          @click="emit('selectCategory', c.id)"
+        >
+          <UIcon :name="c.icon" class="ds-nav-ico" :size="16" />
+          <span v-if="showLabel && vertical" class="ds-nav-text">{{ c.label }}</span>
+        </button>
+      </div>
+    </template>
+
+    <!-- 已固定工具（仅竖栏） -->
+    <template v-if="vertical && showPinned && showLabel">
+      <div class="ds-nav-divider" />
+      <div class="ds-nav-label">已固定</div>
+      <div class="flex flex-col gap-0.5">
+        <div
+          v-for="t in pinnedTools"
+          :key="t.toolId"
+          class="ds-pinned-item"
+          :class="{ active: props.activeToolId === t.toolId }"
+          @click="emit('openTool', t.toolId)"
+        >
+          <span
+            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+            :style="{ backgroundColor: `${t.accentColor || '#4f6ef7'}1f`, color: t.accentColor || '#4f6ef7' }"
+          >
+            <UIcon :name="t.icon || 'i-heroicons-squares-2x2'" :size="13" />
+          </span>
+          <span class="min-w-0 flex-1 truncate">{{ t.name }}</span>
+          <button class="x ds-no-drag" title="取消固定" @click.stop="emit('unpinTool', t.toolId)">
+            <UIcon name="i-heroicons-x-mark" :size="13" />
+          </button>
+        </div>
+        <div v-if="!pinnedTools.length" class="px-2 py-2 text-[11px] leading-relaxed ds-muted">
+          还没有固定工具。<br />在工具卡片上点书签即可常驻。
+        </div>
+      </div>
+    </template>
+    <template v-else-if="vertical && showPinned && !showLabel">
+      <div class="ds-nav-divider" />
+      <button
+        v-for="t in pinnedTools"
+        :key="t.toolId"
+        class="ds-nav-item !w-full !justify-center !px-0"
+        :class="{ active: props.activeToolId === t.toolId }"
+        :title="t.name"
+        @click="emit('openTool', t.toolId)"
+      >
+        <UIcon :name="t.icon || 'i-heroicons-squares-2x2'" class="ds-nav-ico" :size="16" />
+      </button>
+    </template>
+
+    <!-- 竖栏底部：账号块 + 收起 / 固定 / 主题 -->
+    <div v-if="vertical" class="ds-side-foot">
+      <div class="ds-avatar">W</div>
+      <div v-if="showLabel" class="ds-side-meta min-w-0">
+        <div class="n">本地工作台</div>
+        <div class="e">offline · local</div>
+      </div>
+      <div v-if="showLabel" class="ds-side-actions">
+        <button title="切换主题" @click="emit('toggleTheme')">
+          <UIcon name="i-heroicons-sun" :size="15" />
+        </button>
+        <button :title="pinned ? '已固定，点击工具不自动收起' : '点击工具自动收起'" @click="emit('togglePin')">
+          <UIcon :name="pinned ? 'i-heroicons-lock-closed' : 'i-heroicons-lock-open'" :size="15" />
+        </button>
+        <button :title="iconsOnly ? '展开菜单栏' : '收起菜单栏'" @click="emit('toggleCollapse')">
+          <UIcon
+            :name="iconsOnly ? 'i-heroicons-chevron-double-right' : 'i-heroicons-chevron-double-left'"
+            :size="15"
+          />
+        </button>
+      </div>
+      <div v-else class="ds-side-actions !ml-0 flex-col">
+        <button :title="iconsOnly ? '展开菜单栏' : '收起菜单栏'" @click="emit('toggleCollapse')">
+          <UIcon
+            :name="iconsOnly ? 'i-heroicons-chevron-double-right' : 'i-heroicons-chevron-double-left'"
+            :size="15"
+          />
+        </button>
+      </div>
+    </div>
+  </div>
+</template>

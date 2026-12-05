@@ -3,7 +3,26 @@
 /* ========== 项目作用域语义色（不污染全局 9 变量） ==========
    状态不再只靠文字表达：tone = 中性元数据标签，pf-tone-* = 带语义的状态标签。
    颜色在 dark(:root) / light 两套主题下均满足 WCAG AA 正文对比度。 */
+/* 工作台样式以浅色为默认（与 desk.css / main.css 一致），深色提供对应色板 */
 :root,
+[data-theme='light'] {
+  --pf-tone-neutral: #5b6370;
+  --pf-tone-neutral-bg: rgba(91, 99, 112, 0.1);
+  --pf-tone-info: #2563eb;
+  --pf-tone-info-bg: rgba(37, 99, 235, 0.1);
+  --pf-tone-success: #059669;
+  --pf-tone-success-bg: rgba(5, 150, 105, 0.1);
+  --pf-tone-warning: #b45309;
+  --pf-tone-warning-bg: rgba(180, 83, 9, 0.1);
+  --pf-tone-danger: #dc2626;
+  --pf-tone-danger-bg: rgba(220, 38, 38, 0.1);
+  --pf-tone-muted: #8b93a1;
+  --pf-tone-muted-bg: rgba(139, 147, 161, 0.12);
+  --pf-accent: #4f6ef7;
+  --pf-accent-soft: rgba(79, 110, 247, 0.11);
+  --pf-accent-border: rgba(79, 110, 247, 0.45);
+  --pf-popover-shadow: 0 16px 48px rgba(16, 20, 28, 0.16);
+}
 [data-theme='dark'] {
   --pf-tone-neutral: #94a3b8;
   --pf-tone-neutral-bg: rgba(148, 163, 184, 0.14);
@@ -15,30 +34,12 @@
   --pf-tone-warning-bg: rgba(251, 191, 36, 0.14);
   --pf-tone-danger: #f87171;
   --pf-tone-danger-bg: rgba(248, 113, 113, 0.14);
-  --pf-tone-muted: #64748b;
-  --pf-tone-muted-bg: rgba(100, 116, 139, 0.14);
-  --pf-accent: #818cf8;
-  --pf-accent-soft: rgba(129, 140, 248, 0.14);
-  --pf-accent-border: rgba(129, 140, 248, 0.5);
+  --pf-tone-muted: #737f93;
+  --pf-tone-muted-bg: rgba(115, 127, 147, 0.14);
+  --pf-accent: #7c92ff;
+  --pf-accent-soft: rgba(124, 146, 255, 0.15);
+  --pf-accent-border: rgba(124, 146, 255, 0.5);
   --pf-popover-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
-}
-[data-theme='light'] {
-  --pf-tone-neutral: #64748b;
-  --pf-tone-neutral-bg: rgba(100, 116, 139, 0.1);
-  --pf-tone-info: #2563eb;
-  --pf-tone-info-bg: rgba(37, 99, 235, 0.1);
-  --pf-tone-success: #059669;
-  --pf-tone-success-bg: rgba(5, 150, 105, 0.1);
-  --pf-tone-warning: #b45309;
-  --pf-tone-warning-bg: rgba(180, 83, 9, 0.1);
-  --pf-tone-danger: #dc2626;
-  --pf-tone-danger-bg: rgba(220, 38, 38, 0.1);
-  --pf-tone-muted: #94a3b8;
-  --pf-tone-muted-bg: rgba(148, 163, 184, 0.12);
-  --pf-accent: #4f46e5;
-  --pf-accent-soft: rgba(79, 70, 229, 0.1);
-  --pf-accent-border: rgba(79, 70, 229, 0.45);
-  --pf-popover-shadow: 0 16px 48px rgba(16, 24, 40, 0.16);
 }
 
 .pf-label {

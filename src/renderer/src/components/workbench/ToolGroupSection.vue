@@ -34,20 +34,11 @@ const emit = defineEmits<{
 
 <template>
   <section class="flex flex-col gap-4">
-    <div class="flex items-center gap-2.5">
-      <UIcon :name="icon" size="17" :style="{ color: 'var(--text-secondary)' }" />
-      <h3 class="text-[15px] font-semibold" :style="{ color: 'var(--text-primary)' }">
-        {{ title }}
-      </h3>
-      <span
-        class="rounded-full px-2 py-0.5 text-[11px]"
-        :style="{ backgroundColor: 'var(--bg-card-hover)', color: 'var(--text-secondary)' }"
-      >
-        {{ tools.length }}
-      </span>
-      <span v-if="description" class="ml-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-        {{ description }}
-      </span>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <UIcon :name="icon" :size="17" :style="{ color: 'var(--ds-accent)' }" />
+      <h3 class="ds-card-title !text-[15px]">{{ title }}</h3>
+      <span class="ds-nav-badge !ml-0">{{ tools.length }}</span>
+      <span v-if="description" class="text-[11.5px] ds-muted">{{ description }}</span>
     </div>
     <ToolGrid
       :tools="tools"

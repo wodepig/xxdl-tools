@@ -1,0 +1,78 @@
+<script setup lang="ts">
+/**
+ * position=floating 时的悬浮玻璃条：品牌 + 横向导航 + 主题 / 窗口控制。
+ * 不渲染应用名标题，工具页也常驻，因此窗口控制放在这条上。
+ */
+import { ipcClient } from '../../ipc/client'
+import DeskMenuContent from './DeskMenuContent.vue'
+import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
+
+interface Props {
+  density?: WorkbenchMenuDensity
+  isToolPage?: boolean
+  activeCategory?: string
+  pinnedToolIds?: string[]
+  activeToolId?: string
+}
+withDefaults(defineProps<Props>(), {
+  density: 'detailed',
+  isToolPage: false,
+  activeCategory: 'all',
+  pinnedToolIds: () => [],
+  activeToolId: ''
+})
+
+const emit = defineEmits<{
+  navigate: [routeName: string]
+  selectCategory: [category: string]
+  openTool: [toolId: string]
+  unpinTool: [toolId: string]
+  toggleCurrentPin: []
+  back: []
+  toggleTheme: []
+}>()
+</script>
+
+<template>
+  <div class="ds-floating">
+    <div class="flex shrink-0 items-center gap-2">
+      <div class="ds-brand-logo !h-7 !w-7 !text-[11px]">&lt;/&gt;</div>
+      <span v-if="density !== 'icons'" class="ds-brand-name">工作台</span>
+    </div>
+
+    <DeskMenuContent
+      orientation="horizontal"
+      :density="density"
+      :is-tool-page="isToolPage"
+      :active-category="activeCategory"
+      :pinned-tool-ids="pinnedToolIds"
+      :active-tool-id="activeToolId"
+      :show-pinned="false"
+      class="min-w-0 flex-1"
+      @navigate="emit('navigate', $event)"
+      @select-category="emit('selectCategory', $event)"
+      @open-tool="emit('openTool', $event)"
+      @unpin-tool="emit('unpinTool', $event)"
+      @toggle-current-pin="emit('toggleCurrentPin')"
+      @back="emit('back')"
+      @toggle-collapse="() => {}"
+      @toggle-pin="() => {}"
+      @toggle-theme="emit('toggleTheme')"
+    />
+
+    <div class="flex shrink-0 items-center gap-1.5">
+      <button class="ds-icon-btn" title="切换主题" @click="emit('toggleTheme')">
+        <UIcon name="i-heroicons-sun" :size="16" />
+      </button>
+      <button class="ds-icon-btn" title="最小化" @click="ipcClient.minimize()">
+        <UIcon name="i-heroicons-minus" :size="15" />
+      </button>
+      <button class="ds-icon-btn" title="最大化 / 还原" @click="ipcClient.maximize()">
+        <UIcon name="i-heroicons-arrows-pointing-out" :size="14" />
+      </button>
+      <button class="ds-icon-btn danger" title="关闭" @click="ipcClient.close()">
+        <UIcon name="i-heroicons-x-mark" :size="15" />
+      </button>
+    </div>
+  </div>
+</template>

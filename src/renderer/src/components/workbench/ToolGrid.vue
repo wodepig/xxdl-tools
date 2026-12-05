@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import ToolCard from '../tools/ToolCard.vue'
-import EmptyState from '../common/EmptyState.vue'
 import type { WorkbenchTool } from '../../../../shared/types/workbench'
 
 const props = withDefaults(
@@ -29,13 +28,11 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <EmptyState
-    v-if="!tools.length"
-    icon="i-heroicons-squares-2x2"
-    :title="emptyTitle"
-    :description="emptyDescription"
-  />
-  <div v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+  <div v-if="!tools.length" class="ds-empty">
+    <div class="font-semibold">{{ emptyTitle }}</div>
+    <div v-if="emptyDescription" class="mt-1">{{ emptyDescription }}</div>
+  </div>
+  <div v-else class="ds-tool-grid">
     <ToolCard
       v-for="t in tools"
       :key="t.toolId"

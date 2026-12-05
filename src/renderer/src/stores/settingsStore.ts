@@ -12,7 +12,8 @@ import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../share
  * 所有 setter 共用同一个 saveSettings()，避免多处 watch 并发覆盖。
  */
 function useSettingsStoreInternal() {
-  const theme = ref<'dark' | 'light' | 'system'>('dark')
+  /** 工作台样式以浅色为默认；用户切换后随 app_settings 落盘 */
+  const theme = ref<'dark' | 'light' | 'system'>('light')
   const sidebarCollapsed = ref(false)
   const sidebarPinned = ref(false)
   const menuPosition = ref<WorkbenchMenuPosition>('left')
@@ -141,7 +142,7 @@ function useSettingsStoreInternal() {
   }
 
   async function reset() {
-    theme.value = 'dark'
+    theme.value = 'light'
     sidebarPinned.value = false
     menuPosition.value = 'left'
     menuDensity.value = 'detailed'

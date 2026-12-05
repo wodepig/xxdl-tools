@@ -7,6 +7,7 @@
  */
 import type { ProjectStatus, WorkStatus, ChangeType } from './project'
 import type { RecentTool } from './workbench'
+import type { TodoItem, TodoStats } from './todo'
 
 export const DASHBOARD_IPC = {
   GET_OVERVIEW: 'dashboard:get-overview'
@@ -114,6 +115,10 @@ export interface DashboardOverview {
   generatedAt: number
   projects: DashboardProjectStats
   tools: DashboardToolStats
+  /** 独立 todo_item 表的只读派生统计 */
+  todos: TodoStats
+  /** 首页「今日待办」卡片：未完成优先，最多 8 条 */
+  recentTodos: TodoItem[]
   /** 固定 14 天，从最早到今天 */
   activity: DashboardActivityPoint[]
 }

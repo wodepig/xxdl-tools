@@ -29,8 +29,8 @@ export type WorkbenchMenuGroup = 'main' | 'future' | 'system'
 
 /**
  * 已实现页面的 route name。
- * 'project' 项目与工作管理；'task' 独立任务（未绑定项目的工作项），
- * 两者均已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
+ * 'project' 项目与工作管理；'todo' 工作台待办（独立 todo_item 表），
+ * 均已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
  */
 export type WorkbenchMenuRouteName =
   | 'dashboard'
@@ -39,7 +39,7 @@ export type WorkbenchMenuRouteName =
   | 'settings-menu-items'
   | 'settings-categories'
   | 'settings-layout'
-  | 'task'
+  | 'todo'
   | 'project'
 
 /** 「设置」父菜单的稳定 id；其下挂 4 个二级子菜单 */
@@ -140,14 +140,14 @@ export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'dashboard',
   'tool-manage',
   'project',
-  'task',
+  'todo',
   'settings',
   'settings-menu-items',
   'settings-categories',
   'settings-layout'
 ]
 
-/** 首次 seed 的 9 项内置菜单：5 个主项 + 设置父项 + 4 个设置子项 */
+/** 首次 seed 的 9 项内置菜单：4 个主项 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -195,18 +195,18 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     customized: false
   },
   {
-    id: 'task',
-    label: '任务',
-    icon: 'i-heroicons-clipboard-document-list',
-    /** 默认一级菜单：指向未绑定项目（project_id IS NULL）的任务与工作项 */
-    routeName: 'task',
+    id: 'todo',
+    label: '待办',
+    icon: 'i-heroicons-check-circle',
+    /** 默认一级菜单：独立 todo_item 表的轻量勾选清单 */
+    routeName: 'todo',
     parentId: null,
     group: 'main',
     sortOrder: 3,
     visible: true,
     disabled: false,
     badge: null,
-    accentColor: null,
+    accentColor: '#10b981',
     builtin: true,
     customized: false
   },

@@ -50,7 +50,7 @@ export function useToolNavigation(markKeepOpen: () => void) {
     'dashboard',
     'tool-manage',
     'project',
-    'task',
+    'todo',
     'settings',
     'settings-menu-items',
     'settings-categories',

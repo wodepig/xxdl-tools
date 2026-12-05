@@ -1,5 +1,6 @@
 import { getDb } from '../connection'
 import { listWorkbenchTools } from './toolRegistry'
+import { getTodoStats, recentTodos } from './todo'
 import {
   PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
@@ -320,6 +321,8 @@ export function getDashboardOverview(): DashboardOverview {
       recentTools,
       lastOpened: recentTools[0] ?? null
     },
+    todos: getTodoStats(),
+    recentTodos: recentTodos(8),
     activity
   }
 }

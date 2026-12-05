@@ -4,7 +4,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
-import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs, projectStatusTone } from './form-utils'
+import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from './form-utils'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import {
@@ -64,6 +64,17 @@ function completionOf(p: Project): number {
   const s = summaries.value[p.id]
   if (!s || s.workItemCount <= 0) return 0
   return Math.round((s.completedCount / s.workItemCount) * 100)
+}
+
+/** DevDesk 状态 pill 类名（与首页看板同一套映射） */
+const STATUS_CLASS: Record<ProjectStatus, string> = {
+  planning: 'plan',
+  active: 'doing',
+  completed: 'done',
+  paused: 'hold'
+}
+function initials(name: string): string {
+  return name.trim().slice(0, 2).toUpperCase()
 }
 
 function startCreate(): void {
@@ -187,72 +198,55 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
 
 <template>
   <div class="space-y-5">
-    <div class="flex items-center justify-between">
-      <div class="text-[13px]" :style="{ color: 'var(--text-secondary)' }">
-        共 {{ list.length }} 个项目 · 点击卡片进入项目详情
-      </div>
-      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">新建项目</UButton>
+    <div class="ds-inline-actions">
+      <span class="text-[13px] ds-muted">共 {{ list.length }} 个项目 · 点击卡片进入项目详情</span>
+      <button class="ds-btn primary ml-auto" @click="startCreate">
+        <UIcon name="i-heroicons-plus" :size="15" /> 新建项目
+      </button>
     </div>
 
-    <div v-if="!list.length" class="pf-empty !space-y-3">
-      <p class="!m-0">暂无项目。默认项目无需选择本地路径。</p>
-      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">新建项目</UButton>
+    <div v-if="!list.length" class="ds-card ds-empty">
+      <div class="!mb-3">暂无项目。默认项目无需选择本地路径。</div>
+      <button class="ds-btn primary" @click="startCreate">
+        <UIcon name="i-heroicons-plus" :size="15" /> 新建项目
+      </button>
     </div>
 
-    <div v-else class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))">
-      <div
-        v-for="p in list"
-        :key="p.id"
-        class="pf-card pf-card-hover cursor-pointer p-4"
-        @click="emit('open', p.id)"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span
-                class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                :style="{ backgroundColor: p.color || 'var(--pf-accent)' }"
-              />
-              <h3 class="truncate text-[15px] font-semibold">{{ p.name }}</h3>
+    <div v-else class="ds-proj-grid">
+      <div v-for="p in list" :key="p.id" class="ds-proj" @click="emit('open', p.id)">
+        <div class="ds-proj-top">
+          <div class="ds-proj-name min-w-0">
+            <span class="ds-dot" :style="{ backgroundColor: p.color || 'var(--ds-accent)' }" />
+            <span class="truncate">{{ p.name }}</span>
+          </div>
+          <span class="ds-status shrink-0" :class="STATUS_CLASS[p.status]">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
+        </div>
+
+        <p class="ds-proj-desc">{{ p.description || '暂无描述' }}</p>
+
+        <div class="ds-tag-row">
+          <span class="ds-tag blue">{{ PROJECT_KIND_LABELS[p.kind] }}</span>
+          <span v-if="p.category" class="ds-tag purple">{{ p.category }}</span>
+          <span v-if="p.rootPath" class="ds-tag max-w-full truncate" :title="p.rootPath">{{ p.rootPath }}</span>
+        </div>
+
+        <div class="ds-proj-foot">
+          <div class="ds-progress">
+            <div class="ds-progress-bar"><i :style="{ width: completionOf(p) + '%' }" /></div>
+            <div class="ds-progress-meta">
+              <span>任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 工作项 {{ summaries[p.id]?.workItemCount ?? 0 }}</span>
+              <span>{{ completionOf(p) }}%</span>
             </div>
-            <p class="mt-1.5 line-clamp-2 text-[12px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-              {{ p.description || '暂无描述' }}
-            </p>
           </div>
-          <span class="pf-tone shrink-0" :class="projectStatusTone(p.status)">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
+          <div class="ds-mini-avatars"><span class="m">{{ initials(p.name) }}</span></div>
         </div>
 
-        <div class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          <span class="pf-chip">{{ PROJECT_KIND_LABELS[p.kind] }}</span>
-          <span v-if="p.category" class="pf-chip">{{ p.category }}</span>
-          <span v-if="p.rootPath" class="pf-chip max-w-full truncate" :title="p.rootPath">{{ p.rootPath }}</span>
-        </div>
-
-        <div class="mt-3 border-t pt-3" :style="{ borderColor: 'var(--border)' }">
-          <div class="flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            <span>
-              任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 工作项 {{ summaries[p.id]?.workItemCount ?? 0 }}
-              · 完成 {{ summaries[p.id]?.completedCount ?? 0 }}
-            </span>
-            <span>{{ formatDateTime(p.updatedAt) }}</span>
-          </div>
-          <div class="pf-progress mt-2" v-if="(summaries[p.id]?.workItemCount ?? 0) > 0">
-            <i
-              :class="{ 'is-done': completionOf(p) >= 100 }"
-              :style="{ width: completionOf(p) + '%' }"
-            />
-          </div>
-        </div>
-
-        <div class="mt-3 flex items-center gap-2" @click.stop>
-          <UButton color="neutral" variant="outline" size="xs" @click="startEdit(p)">编辑</UButton>
-          <UButton v-if="store.view.value === 'active'" color="neutral" variant="ghost" size="xs" @click="archive(p)">
-            归档
-          </UButton>
-          <UButton v-if="store.view.value === 'archived'" color="neutral" variant="ghost" size="xs" @click="restoreArchived(p)">
-            恢复
-          </UButton>
-          <UButton color="error" variant="ghost" size="xs" @click="askRemove(p)">删除</UButton>
+        <div class="ds-inline-actions border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }" @click.stop>
+          <button class="ds-btn sm" @click="startEdit(p)">编辑</button>
+          <button v-if="store.view.value === 'active'" class="ds-btn ghost sm" @click="archive(p)">归档</button>
+          <button v-if="store.view.value === 'archived'" class="ds-btn ghost sm" @click="restoreArchived(p)">恢复</button>
+          <button class="ds-btn ghost sm" :style="{ color: 'var(--ds-rose)' }" @click="askRemove(p)">删除</button>
+          <span class="ml-auto text-[11px] ds-muted">{{ formatDateTime(p.updatedAt) }}</span>
         </div>
       </div>
     </div>
@@ -265,47 +259,47 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
     >
       <div class="space-y-4">
         <div>
-          <label class="pf-label">项目名称 *</label>
-          <input v-model="form.name" class="pf-input" placeholder="例如：学生管理系统" maxlength="200" />
+          <label class="ds-label">项目名称 *</label>
+          <input v-model="form.name" class="ds-input" placeholder="例如：学生管理系统" maxlength="200" />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="pf-label">项目类型</label>
-            <select v-model="form.kind" class="pf-select">
+            <label class="ds-label">项目类型</label>
+            <select v-model="form.kind" class="ds-select">
               <option v-for="o in KIND_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </div>
           <div>
-            <label class="pf-label">状态</label>
-            <select v-model="form.status" class="pf-select">
+            <label class="ds-label">状态</label>
+            <select v-model="form.status" class="ds-select">
               <option v-for="o in STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </div>
         </div>
 
         <div v-if="form.kind === 'local'">
-          <label class="pf-label">本地路径 *</label>
+          <label class="ds-label">本地路径 *</label>
           <div class="flex gap-2">
-            <input v-model="form.rootPath" class="pf-input" placeholder="选择或填写项目目录" maxlength="4000" />
-            <UButton color="neutral" variant="outline" size="sm" :loading="picking" @click="pickDir">选择目录</UButton>
+            <input v-model="form.rootPath" class="ds-input" placeholder="选择或填写项目目录" maxlength="4000" />
+            <button class="ds-btn" :disabled="picking" @click="pickDir">选择目录</button>
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="pf-label">项目类别</label>
-            <input v-model="form.category" class="pf-input" placeholder="如：软件开发" maxlength="60" />
+            <label class="ds-label">项目类别</label>
+            <input v-model="form.category" class="ds-input" placeholder="如：软件开发" maxlength="60" />
           </div>
           <div>
-            <label class="pf-label">标识色</label>
-            <input v-model="form.color" class="pf-input" placeholder="#6366f1" maxlength="7" />
+            <label class="ds-label">标识色</label>
+            <input v-model="form.color" class="ds-input" placeholder="#6366f1" maxlength="7" />
           </div>
         </div>
 
         <div>
-          <label class="pf-label">项目描述</label>
-          <textarea v-model="form.description" class="pf-textarea" rows="2" placeholder="项目背景与目标" />
+          <label class="ds-label">项目描述</label>
+          <textarea v-model="form.description" class="ds-textarea" rows="2" placeholder="项目背景与目标" />
         </div>
 
         <details class="pf-fold">
@@ -313,35 +307,35 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
           <div class="pf-fold-body space-y-3">
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="pf-label">计划开始</label>
-                <input v-model="form.startAt" type="date" class="pf-input" />
+                <label class="ds-label">计划开始</label>
+                <input v-model="form.startAt" type="date" class="ds-input" />
               </div>
               <div>
-                <label class="pf-label">计划结束</label>
-                <input v-model="form.endAt" type="date" class="pf-input" />
+                <label class="ds-label">计划结束</label>
+                <input v-model="form.endAt" type="date" class="ds-input" />
               </div>
               <div>
-                <label class="pf-label">实际开始</label>
-                <input v-model="form.actualStartAt" type="date" class="pf-input" />
+                <label class="ds-label">实际开始</label>
+                <input v-model="form.actualStartAt" type="date" class="ds-input" />
               </div>
               <div>
-                <label class="pf-label">实际完成</label>
-                <input v-model="form.actualEndAt" type="date" class="pf-input" />
+                <label class="ds-label">实际完成</label>
+                <input v-model="form.actualEndAt" type="date" class="ds-input" />
               </div>
             </div>
             <div>
-              <label class="pf-label">排序值（越小越靠前）</label>
-              <input v-model.number="form.sortOrder" type="number" min="0" class="pf-input" />
+              <label class="ds-label">排序值（越小越靠前）</label>
+              <input v-model.number="form.sortOrder" type="number" min="0" class="ds-input" />
             </div>
           </div>
         </details>
       </div>
 
       <template #footer>
-        <UButton color="neutral" variant="outline" size="sm" @click="open = false">取消</UButton>
-        <UButton size="sm" :disabled="!canSubmit" :loading="saving" @click="submit">
+        <button class="ds-btn" @click="open = false">取消</button>
+        <button class="ds-btn primary" :disabled="!canSubmit || saving" @click="submit">
           {{ editing ? '保存修改' : '创建项目' }}
-        </UButton>
+        </button>
       </template>
     </ProjectModal>
 

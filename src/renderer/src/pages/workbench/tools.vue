@@ -9,7 +9,6 @@ import CategoryTabs from '../../components/workbench/CategoryTabs.vue'
 import ToolSearchInput from '../../components/workbench/ToolSearchInput.vue'
 import ToolGroupSection from '../../components/workbench/ToolGroupSection.vue'
 import ToolMetaEditor from '../../components/workbench/ToolMetaEditor.vue'
-import LoadingState from '../../components/common/LoadingState.vue'
 import type { WorkbenchTool, ToolMetaPatch } from '../../../../shared/types/workbench'
 
 const route = useRoute()
@@ -99,32 +98,32 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1240px] space-y-6 px-7 py-6">
+  <div class="ds-content">
     <!-- 页头 -->
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="ds-page-head">
       <div>
-        <h1 class="text-[22px] font-bold" :style="{ color: 'var(--text-primary)' }">工具管理</h1>
-        <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
-          工具清单、分类与启用状态都来自工作台数据库；修改后立即写入，重启不丢失。
-        </p>
+        <h1 class="ds-page-title">工具管理</h1>
+        <p class="ds-page-desc">工具清单、分类与启用状态都来自工作台数据库；修改后立即写入，重启不丢失。</p>
       </div>
-      <UButton color="neutral" variant="outline" @click="router.push('/')">
-        返回工作台
-      </UButton>
+      <div class="ds-page-actions">
+        <button class="ds-btn" @click="router.push('/')">
+          <UIcon name="i-heroicons-arrow-left" :size="15" /> 返回工作台
+        </button>
+      </div>
     </div>
 
-    <LoadingState v-if="workbench.loading.value && !workbench.tools.value.length" label="正在读取工具注册表…" />
+    <div v-if="workbench.loading.value && !workbench.tools.value.length" class="ds-card ds-empty">
+      正在读取工具注册表…
+    </div>
 
     <template v-else>
-      <WorkbenchConfigPanel />
+      <div class="!mb-6"><WorkbenchConfigPanel /></div>
 
       <!-- 搜索 + 分类 -->
-      <div class="flex flex-col gap-3">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="w-72">
-            <ToolSearchInput v-model="keyword" placeholder="搜索工具名称、描述或标签…" />
-          </div>
-          <span class="text-[12px]" :style="{ color: 'var(--text-muted)' }">
+      <div class="ds-card !mb-6">
+        <div class="ds-inline-actions !mb-4">
+          <div class="w-72 max-w-full"><ToolSearchInput v-model="keyword" /></div>
+          <span class="ml-auto text-[12px] ds-muted">
             已开启 {{ enabledGroup.length }} · 未开启 {{ disabledGroup.length }}
           </span>
         </div>
@@ -137,6 +136,7 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
 
       <!-- 已开启 -->
       <ToolGroupSection
+        class="!mb-6"
         title="已开启"
         icon="i-heroicons-check-circle"
         description="悬停卡片右上角可直接切换开关"
@@ -148,44 +148,24 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
         @toggle-enabled="toggleEnabled"
       >
         <template #footer="{ tool }">
-          <div
-            class="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-3"
-            :style="{ borderColor: 'var(--border)' }"
-          >
+          <div class="ds-inline-actions border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
             <select
               :value="tool.categoryOverride ?? ''"
-              class="h-7 max-w-[110px] cursor-pointer rounded-lg border px-1.5 text-[11px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
+              class="ds-select !h-8 !w-auto !max-w-[120px] !py-0 !text-[11px]"
               title="修改分类归属"
               @click.stop
               @change="changeCategory(tool, ($event.target as HTMLSelectElement).value)"
             >
               <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
             </select>
-            <button
-              class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card-hover)]"
-              :style="{ color: 'var(--text-muted)' }"
-              title="上移"
-              @click.stop="move(tool, -1)"
-            >
-              <UIcon name="i-heroicons-arrow-up" size="13" />
+            <button class="ds-icon-btn !h-7 !w-7 !rounded-lg" title="上移" @click.stop="move(tool, -1)">
+              <UIcon name="i-heroicons-arrow-up" :size="13" />
             </button>
-            <button
-              class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card-hover)]"
-              :style="{ color: 'var(--text-muted)' }"
-              title="下移"
-              @click.stop="move(tool, 1)"
-            >
-              <UIcon name="i-heroicons-arrow-down" size="13" />
+            <button class="ds-icon-btn !h-7 !w-7 !rounded-lg" title="下移" @click.stop="move(tool, 1)">
+              <UIcon name="i-heroicons-arrow-down" :size="13" />
             </button>
-            <button
-              class="ml-auto flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] transition-colors hover:bg-[var(--bg-card-hover)]"
-              :style="{ color: '#6366f1' }"
-              title="编辑展示信息"
-              @click.stop="openEditor(tool)"
-            >
-              <UIcon name="i-heroicons-pencil-square" size="13" />
-              编辑
+            <button class="ds-btn ghost sm ml-auto" title="编辑展示信息" @click.stop="openEditor(tool)">
+              <UIcon name="i-heroicons-pencil-square" :size="13" /> 编辑
             </button>
           </div>
         </template>
@@ -193,6 +173,7 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
 
       <!-- 未开启 -->
       <ToolGroupSection
+        class="!mb-6"
         title="未开启"
         icon="i-heroicons-x-circle"
         description="关闭的工具在所有入口都不可见，也不会被计入首页工具区"
@@ -204,8 +185,8 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
         @toggle-enabled="toggleEnabled"
       >
         <template #footer="{ tool }">
-          <div class="mt-3 border-t pt-3 text-[11px]" :style="{ borderColor: 'var(--border)', color: 'var(--text-muted)' }">
-            默认分类：{{ categoryLabel(tool.effectiveCategory) }} · 悬停卡片右上角可重新开启
+          <div class="border-t pt-3 text-[11px] ds-muted" :style="{ borderColor: 'var(--ds-line-soft)' }">
+            默认分类：{{ categoryLabel(tool.effectiveCategory) }} · 点卡片右上角可重新开启
           </div>
         </template>
       </ToolGroupSection>

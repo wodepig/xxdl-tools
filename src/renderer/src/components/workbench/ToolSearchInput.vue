@@ -19,22 +19,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown))
 </script>
 
 <template>
-  <div
-    class="flex h-9 items-center gap-2 rounded-lg border px-3"
-    :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
-  >
-    <UIcon name="i-heroicons-magnifying-glass" size="15" :style="{ color: 'var(--text-muted)' }" />
+  <div class="relative w-full">
+    <UIcon
+      name="i-heroicons-magnifying-glass"
+      :size="15"
+      class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+      :style="{ color: 'var(--ds-text-3)' }"
+    />
     <input
       ref="input"
       :value="modelValue"
       :placeholder="placeholder"
-      class="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
-      :style="{ color: 'var(--text-primary)' }"
+      class="ds-input !pl-9 !pr-16"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
     />
-    <kbd
-      class="rounded px-1.5 py-0.5 text-[10px]"
-      :style="{ backgroundColor: 'var(--bg-card-hover)', color: 'var(--text-muted)' }"
-    >Ctrl K</kbd>
+    <span class="ds-kbd pointer-events-none absolute right-3 top-1/2 -translate-y-1/2">Ctrl K</span>
   </div>
 </template>

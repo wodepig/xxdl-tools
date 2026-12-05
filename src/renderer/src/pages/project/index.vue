@@ -79,22 +79,22 @@ function backToList(): void {
 </script>
 
 <template>
-  <div class="flex h-full flex-col" :style="{ color: 'var(--text-primary)' }">
+  <div class="flex h-full flex-col" :style="{ color: 'var(--ds-text)' }">
     <!-- 页头 -->
-    <div class="flex flex-wrap items-end justify-between gap-3 border-b px-7 py-5" :style="{ borderColor: 'var(--border)' }">
+    <div class="ds-page-head !mb-3 px-7 pt-6">
       <div>
-        <h1 class="text-[22px] font-bold">项目与工作管理</h1>
-        <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
+        <h1 class="ds-page-title">项目与工作管理</h1>
+        <p class="ds-page-desc">
           项目组织、任务归类、工作项承载手写的主提示词。数据保存在工作台数据库，不自动生成任何内容。
         </p>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-[12px]" :style="{ color: 'var(--text-muted)' }">视图</span>
+      <div class="ds-chip-row !mb-0">
+        <span class="self-center text-[12px] ds-muted">视图</span>
         <button
           v-for="v in viewEntries"
           :key="v.value"
-          class="pf-tab"
-          :class="{ 'pf-tab-active': store.view.value === v.value }"
+          class="ds-chip !py-1.5 !text-[12px]"
+          :class="{ active: store.view.value === v.value }"
           @click="changeView(v.value)"
         >
           {{ v.label }}
@@ -105,20 +105,20 @@ function backToList(): void {
     <!-- 页内 Tab：固定两项；回收站视图下隐藏 -->
     <div
       v-if="store.view.value !== 'trash'"
-      class="flex items-center gap-1 border-b px-7 py-2.5"
-      :style="{ borderColor: 'var(--border)' }"
+      class="ds-chip-row !mb-0 items-center border-b px-7 pb-4"
+      :style="{ borderColor: 'var(--ds-line-soft)' }"
     >
       <button
         v-for="item in tabItems"
         :key="item.key"
-        class="pf-tab flex items-center gap-1.5"
-        :class="{ 'pf-tab-active': tab === item.key }"
+        class="ds-chip flex items-center gap-1.5 !py-1.5 !text-[12px]"
+        :class="{ active: tab === item.key }"
         @click="switchTab(item.key)"
       >
         <UIcon :name="item.icon" :size="14" />
         {{ item.label }}
       </button>
-      <span class="ml-auto text-[12px]" :style="{ color: 'var(--text-muted)' }">
+      <span class="ml-auto self-center text-[12px] ds-muted">
         {{ store.projects.value.length }} 个项目 · {{ store.workItems.value.length }} 个工作项
       </span>
     </div>
@@ -128,9 +128,9 @@ function backToList(): void {
     <!-- 内容区：详情为固定框架三栏（overflow-hidden），其余视图整页滚动 -->
     <div
       class="min-h-0 flex-1"
-      :class="detailActive && store.view.value !== 'trash' ? 'overflow-hidden' : 'overflow-y-auto px-7 py-6'"
+      :class="detailActive && store.view.value !== 'trash' ? 'overflow-hidden' : 'overflow-y-auto px-7 pb-6 pt-2'"
     >
-      <p v-if="store.loading.value && !store.projects.value.length" class="text-[13px]" :style="{ color: 'var(--text-muted)' }">
+      <p v-if="store.loading.value && !store.projects.value.length" class="text-[13px] ds-muted">
         正在读取项目数据…
       </p>
       <RecycleBin v-else-if="store.view.value === 'trash'" />

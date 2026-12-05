@@ -40,10 +40,10 @@ const router = createRouter({
           component: () => import('../pages/project/index.vue')
         },
         {
-          // 独立任务：只呈现未绑定项目（project_id IS NULL）的任务与工作项
-          path: 'tasks',
-          name: 'task',
-          component: () => import('../pages/task/index.vue')
+          // 工作台待办：独立 todo_item 表，与项目内工作项解耦
+          path: 'todos',
+          name: 'todo',
+          component: () => import('../pages/todo/index.vue')
         },
         {
           // 设置类页面：入口统一由 menu_items 表的 settings 父子项驱动

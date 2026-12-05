@@ -3,36 +3,19 @@
 
 /* ========== 主题系统 ========== */
 
+/* 工作台样式以浅色为默认（参考 DevDesk）；dark 仍是完整的一套主题，
+   由顶栏主题按钮 / 设置页切换 html[data-theme]。 */
 :root,
-[data-theme='dark'] {
-  --bg-base: #0f172a;
-  --bg-card: #1e293b;
-  --bg-card-hover: #26334d;
-  --bg-sidebar: #1e293b;
-  --bg-topbar: #0f172a;
-  --border: #334155;
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  /* JSON 语法高亮（深色主题用浅色值） */
-  --json-key: #93c5fd;
-  --json-string: #86efac;
-  --json-number: #fca5a5;
-  --json-boolean: #c4b5fd;
-  --json-null: #fda4af;
-  --json-punct: #94a3b8;
-}
-
 [data-theme='light'] {
-  --bg-base: #f8fafc;
+  --bg-base: #f4f6f8;
   --bg-card: #ffffff;
-  --bg-card-hover: #f1f5f9;
-  --bg-sidebar: #ffffff;
-  --bg-topbar: #ffffff;
-  --border: #e2e8f0;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  --bg-card-hover: #f1f3f7;
+  --bg-sidebar: #eceef2;
+  --bg-topbar: #f4f6f8;
+  --border: #e2e6ec;
+  --text-primary: #171a21;
+  --text-secondary: #5b6370;
+  --text-muted: #8b93a1;
   /* JSON 语法高亮（亮色主题用深色值） */
   --json-key: #2563eb;
   --json-string: #16a34a;
@@ -40,6 +23,25 @@
   --json-boolean: #7c3aed;
   --json-null: #e11d48;
   --json-punct: #64748b;
+}
+
+[data-theme='dark'] {
+  --bg-base: #141821;
+  --bg-card: #1e2431;
+  --bg-card-hover: #262d3b;
+  --bg-sidebar: #1a1f2a;
+  --bg-topbar: #141821;
+  --border: #333c4d;
+  --text-primary: #e9edf5;
+  --text-secondary: #a4aec0;
+  --text-muted: #737f93;
+  /* JSON 语法高亮（深色主题用浅色值） */
+  --json-key: #93c5fd;
+  --json-string: #86efac;
+  --json-number: #fca5a5;
+  --json-boolean: #c4b5fd;
+  --json-null: #fda4af;
+  --json-punct: #94a3b8;
 }
 
 body {

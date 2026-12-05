@@ -243,7 +243,7 @@ onUnmounted(() => {
         borderColor: 'var(--border)',
         color: 'var(--text-secondary)'
       }">
-        <p>筱筱的工具箱 v1.0.11</p>
+        <p>工作台 v1.0.11</p>
         <p class="mt-2">个人工作台 · 工具集合</p>
 
         <div class="flex items-center justify-between mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">

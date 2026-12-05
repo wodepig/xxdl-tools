@@ -1,53 +1,56 @@
 <script setup lang="ts">
 /**
- * 工作台看板首页。
+ * 工作台首页看板（DevDesk Bento 风格）。
  *
- * 数据来自一次 dashboard:get-overview：项目侧（项目 / 任务 / 工作项 / 变更 / 资料）
- * 与工具侧（注册表 / 状态 / 分类 / 目录历史）在主进程聚合后一次性返回。
- * 图表全部是手写 SVG + CSS，不引入图表库；配色走 dashboard.css 的双主题变量。
- * 工具区沿用原有的搜索 / 分类 / 开关 / 置顶能力，占位卡已移除。
+ * 数据来自一次 dashboard:get-overview：项目侧、待办侧、工具侧在主进程聚合后一次返回。
+ * 布局借鉴参考页：页头问候 + 12 栅格 Bento（趋势 / 分布 / 统计小卡 / 最近项目 /
+ * 今日动态 / 今日待办 / 工具排行 / 常用工具）。图表全部手写 SVG，不引图表库。
+ * 配色统一走 desk.css 的 --ds-* 变量（dark / light 双主题）。
  */
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useDashboardOverview } from '../../composables/useDashboardOverview'
 import { useToolFilter } from '../../composables/useToolFilter'
 import { useToast } from '../../composables/useToast'
-import { DASHBOARD_SERIES } from '../../../../shared/types/dashboard'
-import type { DonutSegment, QuickLink, RankItem } from '../../components/dashboard/utils'
-import LoadingState from '../../components/common/LoadingState.vue'
-import CategoryTabs from '../../components/workbench/CategoryTabs.vue'
-import ToolSearchInput from '../../components/workbench/ToolSearchInput.vue'
-import ToolGrid from '../../components/workbench/ToolGrid.vue'
-import RecentToolsList from '../../components/workbench/RecentToolsList.vue'
-import BoardStatCard from '../../components/dashboard/BoardStatCard.vue'
-import DonutChart from '../../components/dashboard/DonutChart.vue'
-import ActivityChart from '../../components/dashboard/ActivityChart.vue'
-import RankBarList from '../../components/dashboard/RankBarList.vue'
-import ProjectProgressList from '../../components/dashboard/ProjectProgressList.vue'
-import RecentChanges from '../../components/dashboard/RecentChanges.vue'
-import QuickLinks from '../../components/dashboard/QuickLinks.vue'
-import '../../assets/dashboard.css'
+import { ipcClient } from '../../ipc/client'
+import { PROJECT_STATUS_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
+import type { ProjectStatus } from '../../../../shared/types/project'
+import DeskDonut from '../../components/desk/DeskDonut.vue'
+import DeskTrend from '../../components/desk/DeskTrend.vue'
 
 const router = useRouter()
 const workbench = useWorkbenchStore()
 const settingsStore = useSettingsStore()
 const { notify } = useToast()
-const { overview, loading, error, refresh: refreshOverview } = useDashboardOverview()
+const { overview, loading, error, refresh } = useDashboardOverview()
 const { keyword, activeCategory, categories, filtered, selectCategory } =
   useToolFilter(workbench.tools)
 
-const enabledFiltered = computed(() => filtered.value.filter((t) => t.enabled))
 const pStats = computed(() => overview.value?.projects ?? null)
 const tStats = computed(() => overview.value?.tools ?? null)
+const todoStats = computed(() => overview.value?.todos ?? null)
+const enabledFiltered = computed(() => filtered.value.filter((t) => t.enabled))
+
+const PROJECT_COLORS: Record<string, string> = {
+  planning: 'var(--ds-text-3)',
+  active: 'var(--ds-accent)',
+  completed: 'var(--ds-sky)',
+  paused: 'var(--ds-amber)'
+}
+const STATUS_CLASS: Record<ProjectStatus, string> = {
+  planning: 'plan',
+  active: 'doing',
+  completed: 'done',
+  paused: 'hold'
+}
 
 const todayText = computed(() => {
   const d = new Date()
   const week = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${week}`
 })
-
 const greeting = computed(() => {
   const h = new Date().getHours()
   if (h < 6) return '夜深了，注意休息'
@@ -56,446 +59,402 @@ const greeting = computed(() => {
   if (h < 18) return '下午好，保持节奏'
   return '晚上好，收个尾吧'
 })
-
 const generatedText = computed(() => {
   if (!overview.value) return '—'
   const d = new Date(overview.value.generatedAt)
   const pad = (v: number): string => String(v).padStart(2, '0')
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 })
 
 const activeProjectCount = computed(
   () => pStats.value?.byStatus.find((s) => s.key === 'active')?.count ?? 0
 )
-const completedWorkItemCount = computed(
-  () => pStats.value?.byWorkStatus.find((s) => s.key === 'completed')?.count ?? 0
-)
-
-/** 图表配色一律是 CSS 变量字符串，随 data-theme 切换 */
-function seriesColor(i: number): string {
-  return `var(${DASHBOARD_SERIES[i % DASHBOARD_SERIES.length]})`
-}
-
-const PROJECT_COLORS: Record<string, string> = {
-  planning: 'var(--db-series-3)',
-  active: 'var(--db-series-2)',
-  completed: 'var(--db-series-1)',
-  paused: 'var(--db-series-4)'
-}
-const WORK_COLORS: Record<string, string> = {
-  pending: 'var(--db-series-5)',
-  in_progress: 'var(--db-series-3)',
-  completed: 'var(--db-series-2)',
-  cancelled: 'var(--db-series-4)'
-}
-
-const projectSegments = computed<DonutSegment[]>(() =>
+const projectSegments = computed(() =>
   (pStats.value?.byStatus ?? []).map((s) => ({
     key: s.key,
     label: s.label,
     value: s.count,
-    color: PROJECT_COLORS[s.key] ?? seriesColor(0)
+    color: PROJECT_COLORS[s.key] ?? 'var(--ds-accent)'
   }))
 )
-const workSegments = computed<DonutSegment[]>(() =>
-  (pStats.value?.byWorkStatus ?? []).map((s) => ({
-    key: s.key,
-    label: s.label,
-    value: s.count,
-    color: WORK_COLORS[s.key] ?? seriesColor(0)
-  }))
+const weekNewWorkItems = computed(() =>
+  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.workItems, 0)
 )
+const weekChanges = computed(() =>
+  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.changes, 0)
+)
+const recentProjects = computed(() => pStats.value?.recentProjects ?? [])
+const recentChanges = computed(() => pStats.value?.recentChanges ?? [])
+const homeTodos = computed(() => (overview.value?.recentTodos ?? []).slice(0, 6))
+const toolRank = computed(() => (tStats.value?.topTools ?? []).filter((t) => t.openCount > 0).slice(0, 5))
+const maxToolOpen = computed(() => Math.max(1, ...toolRank.value.map((t) => t.openCount)))
 
-/** 只排有使用记录的工具；全部为 0 时交给列表显示空态，避免一屏 0 值条形 */
-const toolRank = computed<RankItem[]>(() =>
-  (tStats.value?.topTools ?? [])
-    .filter((tool) => tool.openCount > 0)
-    .map((tool, i) => ({
-      key: tool.toolId,
-      label: tool.name,
-      value: tool.openCount,
-      icon: tool.icon || 'i-heroicons-squares-2x2',
-      accentColor: tool.accentColor || undefined,
-      color: seriesColor(i),
-      suffix: ' 次'
-    }))
-)
-const categoryRank = computed<RankItem[]>(() =>
-  (tStats.value?.byCategory ?? []).map((c, i) => ({
-    key: c.key,
-    label: c.label,
-    value: c.count,
-    color: seriesColor(i),
-    suffix: ' 个'
-  }))
-)
-const changeRank = computed<RankItem[]>(() =>
-  (pStats.value?.changeByType ?? []).map((c, i) => ({
-    key: c.key,
-    label: c.label,
-    value: c.count,
-    color: seriesColor(i),
-    suffix: ' 条'
-  }))
-)
-
-const quickLinks = computed<QuickLink[]>(() => [
-  {
-    key: '/projects',
-    label: '项目管理',
-    description: '项目、任务与手写主提示词',
-    icon: 'i-heroicons-folder',
-    tone: 'accent',
-    count: pStats.value?.active ?? 0
-  },
-  {
-    key: '/projects?tab=assets',
-    label: '资料库',
-    description: '按位置索引维护项目资料',
-    icon: 'i-heroicons-bookmark-square',
-    tone: 'info',
-    count: pStats.value?.assetTotal ?? 0
-  },
-  {
-    key: '/tasks',
-    label: '独立任务',
-    description: '未绑定项目的工作项',
-    icon: 'i-heroicons-clipboard-document-list',
-    tone: 'warning',
-    count:
-      (pStats.value?.unboundTaskCount ?? 0) + (pStats.value?.unboundWorkItemCount ?? 0)
-  },
-  {
-    key: '/tools',
-    label: '工具管理',
-    description: '启用状态、分类与展示信息',
-    icon: 'i-heroicons-squares-2x2',
-    tone: 'success',
-    count: tStats.value?.enabled ?? 0
-  }
-])
-
-onMounted(async () => {
-  await workbench.ensureLoaded()
-})
+function initials(name: string): string {
+  return name.trim().slice(0, 2).toUpperCase()
+}
+function formatRelative(ts: number): string {
+  const diff = Date.now() - ts
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  if (diff < 2 * 86_400_000) return '昨天'
+  return `${Math.floor(diff / 86_400_000)} 天前`
+}
+function dueLabel(ts: number | null): string {
+  if (ts === null) return '待定'
+  const d = new Date(ts)
+  const pad = (v: number): string => String(v).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 
 function navigate(path: string): void {
   router.push(path)
 }
-
 function openProject(id: string): void {
   router.push({ path: '/projects', query: { project: id } })
 }
-
+function openTool(id: string): void {
+  router.push(`/tools/${id}`)
+}
 function openChangeProject(projectId: string | null): void {
-  router.push(projectId ? { path: '/projects', query: { project: projectId } } : { path: '/tasks' })
+  router.push(projectId ? { path: '/projects', query: { project: projectId } } : { path: '/projects' })
 }
 
-function openTool(toolId: string): void {
-  router.push(`/tools/${toolId}`)
+const quickTitle = ref('')
+const quickSaving = ref(false)
+async function addQuickTodo(): Promise<void> {
+  const title = quickTitle.value.trim()
+  if (!title || quickSaving.value) return
+  quickSaving.value = true
+  const res = await ipcClient.todo.create({ title })
+  quickSaving.value = false
+  if (res.ok) {
+    quickTitle.value = ''
+    await refresh()
+  } else {
+    notify(res.error ?? '添加失败', 'error')
+  }
 }
-
+async function toggleHomeTodo(id: string, done: boolean): Promise<void> {
+  const res = await ipcClient.todo.toggle(id, done)
+  if (res.ok) await refresh()
+  else notify(res.error ?? '操作失败', 'error')
+}
 async function toggleEnabled(toolId: string, enabled: boolean): Promise<void> {
   await workbench.setEnabled(toolId, enabled)
-  void refreshOverview()
+  void refresh()
 }
-
 function togglePin(toolId: string): void {
   void settingsStore.toggleToolPinned(toolId)
 }
-
 async function refreshAll(): Promise<void> {
-  await Promise.all([refreshOverview(), workbench.refresh()])
+  await Promise.all([refresh(), workbench.refresh()])
   notify('看板数据已刷新')
 }
+
+onMounted(async () => {
+  await workbench.ensureLoaded()
+})
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1240px] space-y-5 px-7 py-6">
+  <div class="ds-content">
     <!-- 页头 -->
-    <header class="flex flex-wrap items-end justify-between gap-4">
+    <header class="ds-page-head">
       <div>
-        <div class="flex items-center gap-2">
-          <span class="db-tone db-tone-accent"><span class="db-tone-dot" />工作台看板</span>
-          <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            项目进度与工具使用一览
-          </span>
-        </div>
-        <h1 class="mt-2 text-[26px] font-bold leading-tight">{{ greeting }}</h1>
-        <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-secondary)' }">
-          {{ todayText }} · 数据生成于 {{ generatedText }}
+        <h1 class="ds-page-title">{{ greeting }}</h1>
+        <p class="ds-page-desc">
+          今天有 {{ todoStats?.pending ?? 0 }} 项待办、{{ activeProjectCount }} 个进行中的项目，继续保持节奏。
+          · {{ todayText }} · 数据生成于 {{ generatedText }}
         </p>
       </div>
-      <div class="flex flex-wrap gap-2">
-        <UButton color="primary" variant="outline" @click="refreshAll">
-          <UIcon name="i-heroicons-arrow-path" :size="14" /> 刷新
-        </UButton>
-        <UButton color="neutral" variant="outline" @click="navigate('/projects')">
-          <UIcon name="i-heroicons-folder" :size="14" /> 项目
-        </UButton>
-        <UButton color="neutral" variant="outline" @click="navigate('/tasks')">
-          <UIcon name="i-heroicons-clipboard-document-list" :size="14" /> 任务
-        </UButton>
-        <UButton color="neutral" variant="outline" @click="navigate('/tools')">
-          <UIcon name="i-heroicons-squares-2x2" :size="14" /> 工具管理
-        </UButton>
+      <div class="ds-page-actions">
+        <button class="ds-btn primary" @click="navigate('/todos')">
+          <UIcon name="i-heroicons-plus" :size="15" /> 新建待办
+        </button>
+        <button class="ds-btn" @click="navigate('/projects')">
+          <UIcon name="i-heroicons-folder-plus" :size="15" /> 新建项目
+        </button>
+        <button class="ds-btn ghost" @click="refreshAll">
+          <UIcon name="i-heroicons-arrow-path" :size="15" /> 刷新
+        </button>
       </div>
     </header>
 
-    <LoadingState v-if="loading && !overview" label="正在聚合项目与工具数据…" />
+    <div v-if="loading && !overview" class="ds-card ds-empty">正在聚合项目、待办与工具数据…</div>
 
     <template v-else>
-      <div
-        v-if="error"
-        class="db-card text-[12px]"
-        :style="{ color: 'var(--db-tone-danger)' }"
-      >
+      <div v-if="error" class="ds-card !mb-4 text-[12px]" :style="{ color: 'var(--ds-rose)' }">
         读取看板数据失败：{{ error }}
       </div>
 
-      <!-- KPI 区 -->
-      <section class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-        <BoardStatCard
-          label="进行中项目"
-          :value="activeProjectCount"
-          icon="i-heroicons-folder-open"
-          tone="success"
-          :hint="`日常 ${pStats?.active ?? 0} · 归档 ${pStats?.archived ?? 0} · 回收站 ${pStats?.trashed ?? 0}`"
-        />
-        <BoardStatCard
-          label="工作项总数"
-          :value="pStats?.workItemTotal ?? 0"
-          icon="i-heroicons-clipboard-document-list"
-          tone="info"
-          :hint="`任务 ${pStats?.taskTotal ?? 0} 个 · 独立 ${pStats?.unboundWorkItemCount ?? 0} 个工作项`"
-        />
-        <BoardStatCard
-          label="工作项完成率"
-          :value="`${pStats?.completionRate ?? 0}%`"
-          icon="i-heroicons-chart-bar"
-          tone="accent"
-          :hint="`已完成 ${completedWorkItemCount} / ${pStats?.workItemTotal ?? 0}`"
-          :progress="pStats?.completionRate ?? 0"
-        />
-        <BoardStatCard
-          label="重要变更"
-          :value="pStats?.changeTotal ?? 0"
-          icon="i-heroicons-light-bulb"
-          tone="warning"
-          :hint="`资料库 ${pStats?.assetTotal ?? 0} 条位置索引`"
-        />
-        <BoardStatCard
-          label="已启用工具"
-          :value="`${tStats?.enabled ?? 0} / ${tStats?.total ?? 0}`"
-          icon="i-heroicons-squares-2x2"
-          tone="success"
-          :hint="`累计打开 ${tStats?.totalOpenCount ?? 0} 次 · ${tStats?.disabled ?? 0} 个未启用`"
-        />
-        <BoardStatCard
-          label="工具分类"
-          :value="tStats?.categoryCount ?? 0"
-          icon="i-heroicons-rectangle-group"
-          tone="neutral"
-          :hint="`目录历史 ${tStats?.dirHistoryCount ?? 0} 条`"
-        />
-      </section>
-
-      <!-- 状态分布 -->
-      <section class="grid gap-4 lg:grid-cols-2">
-        <div class="db-card">
-          <div class="db-card-head">
+      <div class="ds-bento">
+        <!-- 任务完成趋势 -->
+        <div class="ds-card ds-span-8">
+          <div class="ds-card-head">
             <div>
-              <div class="db-card-title">
-                <UIcon name="i-heroicons-chart-pie" :size="16" :style="{ color: 'var(--db-series-1)' }" />
+              <div class="ds-card-title">
+                <UIcon name="i-heroicons-chart-bar" :size="16" :style="{ color: 'var(--ds-accent)' }" />
+                任务完成趋势
+              </div>
+              <div class="ds-card-sub">近 14 天 · 新建工作项 / 重要变更 / 工具操作，按本地日期堆叠</div>
+            </div>
+            <span class="ds-section-label">每日统计</span>
+          </div>
+          <DeskTrend :points="overview?.activity ?? []" />
+          <div class="ds-grid-2 mt-4 border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
+            <div class="ds-kv !border-b-0 !py-1">
+              <span class="k">本周新增工作项</span><span class="v">{{ weekNewWorkItems }}</span>
+            </div>
+            <div class="ds-kv !border-b-0 !py-1">
+              <span class="k">本周重要变更</span><span class="v">{{ weekChanges }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 项目进度分布 -->
+        <div class="ds-card ds-span-4">
+          <div class="ds-card-head">
+            <div>
+              <div class="ds-card-title">
+                <UIcon name="i-heroicons-chart-pie" :size="16" :style="{ color: 'var(--ds-purple)' }" />
                 项目状态分布
               </div>
-              <div class="db-card-sub mt-1">只统计「日常」视图下的项目</div>
+              <div class="ds-card-sub">只统计「日常」视图下的项目</div>
             </div>
-            <span class="db-section-label">{{ pStats?.active ?? 0 }} 个项目</span>
           </div>
-          <DonutChart :segments="projectSegments" center-label="个项目" empty-text="暂无项目" />
+          <DeskDonut :segments="projectSegments" center-label="个项目" empty-text="暂无项目" />
         </div>
 
-        <div class="db-card">
-          <div class="db-card-head">
-            <div>
-              <div class="db-card-title">
-                <UIcon name="i-heroicons-chart-pie" :size="16" :style="{ color: 'var(--db-series-3)' }" />
-                工作项状态分布
+        <!-- 4 张统计小卡 -->
+        <div class="ds-stat ds-span-3">
+          <div class="ds-stat-top">
+            <span class="ds-stat-label">进行中项目</span>
+            <span class="ds-stat-ico" :style="{ background: 'var(--ds-accent-soft)', color: 'var(--ds-accent)' }">
+              <UIcon name="i-heroicons-folder-open" :size="17" />
+            </span>
+          </div>
+          <div class="ds-stat-num">{{ activeProjectCount }}</div>
+          <div class="ds-stat-trend">归档 {{ pStats?.archived ?? 0 }} · 回收站 {{ pStats?.trashed ?? 0 }}</div>
+        </div>
+
+        <div class="ds-stat ds-span-3">
+          <div class="ds-stat-top">
+            <span class="ds-stat-label">待办事项</span>
+            <span class="ds-stat-ico" :style="{ background: 'rgba(245,158,11,.12)', color: 'var(--ds-amber)' }">
+              <UIcon name="i-heroicons-check-circle" :size="17" />
+            </span>
+          </div>
+          <div class="ds-stat-num">{{ todoStats?.pending ?? 0 }}</div>
+          <div class="ds-stat-trend">{{ todoStats?.highPriority ?? 0 }} 项高优先级 · 今天到期 {{ todoStats?.dueToday ?? 0 }}</div>
+        </div>
+
+        <div class="ds-stat ds-span-3">
+          <div class="ds-stat-top">
+            <span class="ds-stat-label">本周完成</span>
+            <span class="ds-stat-ico" :style="{ background: 'rgba(16,185,129,.12)', color: 'var(--ds-green)' }">
+              <UIcon name="i-heroicons-check" :size="17" />
+            </span>
+          </div>
+          <div class="ds-stat-num">{{ todoStats?.completedThisWeek ?? 0 }}</div>
+          <div class="ds-stat-trend"><span class="up">工作项完成率 {{ pStats?.completionRate ?? 0 }}%</span></div>
+        </div>
+
+        <div class="ds-stat ds-span-3">
+          <div class="ds-stat-top">
+            <span class="ds-stat-label">已启用工具</span>
+            <span class="ds-stat-ico" :style="{ background: 'rgba(56,189,248,.12)', color: 'var(--ds-sky)' }">
+              <UIcon name="i-heroicons-squares-2x2" :size="17" />
+            </span>
+          </div>
+          <div class="ds-stat-num">{{ tStats?.enabled ?? 0 }}<span class="text-[14px]"> / {{ tStats?.total ?? 0 }}</span></div>
+          <div class="ds-stat-trend">累计打开 {{ tStats?.totalOpenCount ?? 0 }} 次</div>
+        </div>
+
+        <!-- 最近项目 -->
+        <div class="ds-card ds-span-8">
+          <div class="ds-card-head">
+            <div class="ds-card-title">
+              <UIcon name="i-heroicons-rectangle-stack" :size="16" :style="{ color: 'var(--ds-accent)' }" />
+              最近项目
+            </div>
+            <button class="ds-link" @click="navigate('/projects')">查看全部 →</button>
+          </div>
+          <div v-if="!recentProjects.length" class="ds-empty">暂无项目，点页头「新建项目」创建第一个。</div>
+          <div
+            v-for="p in recentProjects"
+            :key="p.id"
+            class="ds-row"
+            @click="openProject(p.id)"
+          >
+            <span class="ds-row-avatar">{{ initials(p.name) }}</span>
+            <div class="ds-row-main">
+              <div class="ds-row-title">{{ p.name }}</div>
+              <div class="ds-row-sub">
+                <span class="ds-status" :class="STATUS_CLASS[p.status]">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
+                <span class="ml-2">{{ p.description || '暂无描述' }} · 更新于 {{ formatRelative(p.updatedAt) }}</span>
               </div>
-              <div class="db-card-sub mt-1">含未绑定项目的独立工作项</div>
             </div>
-            <span class="db-section-label">{{ pStats?.workItemTotal ?? 0 }} 个工作项</span>
+            <div class="ds-row-side">
+              <div class="ds-row-pct">{{ p.progress }}%</div>
+              <div class="ds-progress !w-24">
+                <div class="ds-progress-bar"><i :style="{ width: p.progress + '%' }" /></div>
+              </div>
+            </div>
           </div>
-          <DonutChart :segments="workSegments" center-label="个工作项" empty-text="暂无工作项" />
         </div>
-      </section>
 
-      <!-- 活跃趋势 -->
-      <section class="db-card">
-        <div class="db-card-head">
-          <div>
-            <div class="db-card-title">
-              <UIcon name="i-heroicons-calendar-days" :size="16" :style="{ color: 'var(--db-series-2)' }" />
-              近 14 天活跃趋势
+        <!-- 今日动态 -->
+        <div class="ds-card ds-span-4">
+          <div class="ds-card-head">
+            <div class="ds-card-title">
+              <UIcon name="i-heroicons-clock" :size="16" :style="{ color: 'var(--ds-green)' }" />
+              今日动态
             </div>
-            <div class="db-card-sub mt-1">工作项 / 重要变更新建量与工具操作记录数，按本地日期堆叠</div>
+            <span class="ds-section-label">最近 7 天</span>
           </div>
-          <span class="db-section-label">每日统计</span>
-        </div>
-        <ActivityChart :points="overview?.activity ?? []" />
-      </section>
-
-      <!-- 项目进度与工具排行 -->
-      <section class="grid gap-4 lg:grid-cols-2">
-        <div class="db-card">
-          <div class="db-card-head">
-            <div class="db-card-title">
-              <UIcon name="i-heroicons-rectangle-stack" :size="16" :style="{ color: 'var(--db-series-1)' }" />
-              项目进度
+          <div class="ds-feed">
+            <div v-for="(c, i) in recentChanges" :key="c.id" class="ds-feed-item" @click="openChangeProject(c.projectId)">
+              <span
+                class="ds-feed-dot"
+                :style="{ backgroundColor: ['var(--ds-accent)', 'var(--ds-purple)', 'var(--ds-green)', 'var(--ds-amber)', 'var(--ds-sky)'][i % 5] }"
+              />
+              <div class="ds-feed-body">
+                <div class="ds-feed-text">
+                  <b>{{ c.projectName || '独立工作项' }}</b> {{ c.workItemTitle }} · {{ CHANGE_TYPE_LABELS[c.type] }}
+                </div>
+                <div class="ds-feed-time">{{ formatRelative(c.createdAt) }}</div>
+              </div>
             </div>
-            <button class="text-[11px]" :style="{ color: 'var(--db-accent)' }" @click="navigate('/projects')">
-              查看全部 →
+            <div v-if="!recentChanges.length" class="ds-empty">最近没有重要变更。</div>
+          </div>
+        </div>
+
+        <!-- 今日待办（可勾选 + 快速添加） -->
+        <div class="ds-card ds-span-6">
+          <div class="ds-card-head">
+            <div class="ds-card-title">
+              <UIcon name="i-heroicons-check-circle" :size="16" :style="{ color: 'var(--ds-amber)' }" />
+              今日待办
+            </div>
+            <button class="ds-link" @click="navigate('/todos')">查看全部 →</button>
+          </div>
+          <div v-for="t in homeTodos" :key="t.id" class="ds-task !py-3" :class="{ done: t.status === 'done' }">
+            <button
+              class="ds-check"
+              :class="{ done: t.status === 'done' }"
+              :title="t.status === 'done' ? '标记为待办' : '标记为已完成'"
+              @click="toggleHomeTodo(t.id, t.status !== 'done')"
+            >
+              <UIcon v-if="t.status === 'done'" name="i-heroicons-check" :size="11" />
+            </button>
+            <div class="ds-task-main">
+              <div class="ds-task-title">{{ t.title }}</div>
+              <div class="ds-task-sub">
+                <span class="ds-prio" :class="t.priority">{{ t.priority === 'high' ? '高' : t.priority === 'mid' ? '中' : '低' }}</span>
+                <span class="ds-due">{{ dueLabel(t.dueAt) }}</span>
+                <span v-if="t.projectName">{{ t.projectName }}</span>
+              </div>
+            </div>
+          </div>
+          <div v-if="!homeTodos.length" class="ds-empty">还没有待办，添加一条开始今天的工作。</div>
+          <div class="ds-form-row mt-3 border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
+            <input
+              v-model="quickTitle"
+              class="ds-input"
+              placeholder="添加一条待办，回车即可保存…"
+              maxlength="200"
+              @keydown.enter="addQuickTodo"
+            />
+            <button class="ds-btn primary sm" :disabled="!quickTitle.trim() || quickSaving" @click="addQuickTodo">
+              添加
             </button>
           </div>
-          <ProjectProgressList
-            :rows="pStats?.recentProjects ?? []"
-            @open="openProject"
-            @create="navigate('/projects')"
-          />
         </div>
 
-        <div class="db-card">
-          <div class="db-card-head">
+        <!-- 工具使用排行 -->
+        <div class="ds-card ds-span-6">
+          <div class="ds-card-head">
             <div>
-              <div class="db-card-title">
-                <UIcon name="i-heroicons-fire" :size="16" :style="{ color: 'var(--db-series-4)' }" />
+              <div class="ds-card-title">
+                <UIcon name="i-heroicons-fire" :size="16" :style="{ color: 'var(--ds-rose)' }" />
                 工具使用排行
               </div>
-              <div class="db-card-sub mt-1">累计打开次数 Top 6（已启用工具），点击可直接打开</div>
+              <div class="ds-card-sub">累计打开次数 Top 5，点击直接打开工具</div>
             </div>
           </div>
-          <RankBarList
-            :items="toolRank"
-            empty-text="还没有工具使用记录，打开任意工具后开始计数。"
-            selectable
-            @select="openTool"
-          />
-        </div>
-      </section>
-
-      <!-- 分布明细 -->
-      <section class="grid gap-4 lg:grid-cols-2">
-        <div class="db-card">
-          <div class="db-card-head">
-            <div class="db-card-title">
-              <UIcon name="i-heroicons-light-bulb" :size="16" :style="{ color: 'var(--db-series-5)' }" />
-              重要变更类型
-            </div>
-            <span class="db-section-label">共 {{ pStats?.changeTotal ?? 0 }} 条</span>
-          </div>
-          <RankBarList :items="changeRank" empty-text="暂无重要变更" :show-rank="false" />
-        </div>
-
-        <div class="db-card">
-          <div class="db-card-head">
-            <div class="db-card-title">
-              <UIcon name="i-heroicons-rectangle-group" :size="16" :style="{ color: 'var(--db-series-6)' }" />
-              工具分类分布
-            </div>
-            <span class="db-section-label">分类名来自工作台分类表</span>
-          </div>
-          <RankBarList :items="categoryRank" empty-text="暂无工具分类" :show-rank="false" />
-        </div>
-      </section>
-
-      <!-- 最近动态 -->
-      <section class="grid gap-4 lg:grid-cols-2">
-        <div class="db-card">
-          <div class="db-card-head">
-            <div class="db-card-title">
-              <UIcon name="i-heroicons-clock" :size="16" :style="{ color: 'var(--db-series-2)' }" />
-              最近重要变更
-            </div>
-            <span class="db-section-label">跟随工作项</span>
-          </div>
-          <RecentChanges :rows="pStats?.recentChanges ?? []" @open="openChangeProject" />
-        </div>
-
-        <RecentToolsList :tools="tStats?.recentTools ?? []" />
-      </section>
-
-      <!-- 工具区：沿用数据库配置，只显示已启用工具 -->
-      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <section class="flex flex-col gap-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              <UIcon name="i-heroicons-squares-2x2" :size="17" :style="{ color: 'var(--db-series-1)' }" />
-              <h2 class="text-[15px] font-semibold" :style="{ color: 'var(--text-primary)' }">工具区</h2>
-              <span class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                共 {{ enabledFiltered.length }} 个可用
-              </span>
-            </div>
-            <div class="w-56">
-              <ToolSearchInput v-model="keyword" />
-            </div>
-          </div>
-
-          <CategoryTabs
-            :categories="categories"
-            :model-value="activeCategory"
-            @update:model-value="selectCategory"
-          />
-
-          <ToolGrid
-            :tools="enabledFiltered"
-            switchable
-            show-pin
-            :pinned-ids="settingsStore.pinnedTools.value"
-            empty-title="没有匹配的工具"
-            empty-description="换个关键词或分类试试，也可以到工具管理页开启更多工具。"
-            @open="openTool"
-            @toggle-enabled="toggleEnabled"
-            @toggle-pin="togglePin"
-          />
-        </section>
-
-        <aside class="flex flex-col gap-4">
-          <div class="db-card">
-            <div class="db-card-head !mb-3">
-              <div class="db-card-title">
-                <UIcon name="i-heroicons-bolt" :size="16" :style="{ color: 'var(--db-accent)' }" />
-                快捷入口
+          <div v-for="(t, i) in toolRank" :key="t.toolId" class="ds-row" @click="openTool(t.toolId)">
+            <span class="ds-row-avatar">{{ i + 1 }}</span>
+            <div class="ds-row-main">
+              <div class="ds-row-title">{{ t.name }}</div>
+              <div class="ds-row-sub">{{ t.openCount }} 次打开 · {{ t.lastOpenedAt ? formatRelative(t.lastOpenedAt) : '暂无记录' }}</div>
+              <div class="ds-progress !mt-2 !max-w-none">
+                <div class="ds-progress-bar"><i :style="{ width: (t.openCount / maxToolOpen) * 100 + '%' }" /></div>
               </div>
             </div>
-            <QuickLinks :items="quickLinks" @navigate="navigate" />
+            <div class="ds-row-side"><div class="ds-row-pct">{{ t.openCount }}</div></div>
+          </div>
+          <div v-if="!toolRank.length" class="ds-empty">还没有工具使用记录，打开任意工具后开始计数。</div>
+        </div>
+
+        <!-- 常用工具 -->
+        <div class="ds-card ds-span-12">
+          <div class="ds-card-head">
+            <div>
+              <div class="ds-card-title">
+                <UIcon name="i-heroicons-squares-2x2" :size="16" :style="{ color: 'var(--ds-accent)' }" />
+                常用工具
+              </div>
+              <div class="ds-card-sub">共 {{ enabledFiltered.length }} 个可用 · 点击卡片进入工具，右上角可固定 / 开关</div>
+            </div>
+            <button class="ds-link" @click="navigate('/tools')">全部工具 →</button>
           </div>
 
-          <div class="db-card">
-            <div class="db-card-head !mb-2">
-              <div class="db-card-title">
-                <UIcon name="i-heroicons-information-circle" :size="16" :style="{ color: 'var(--db-series-3)' }" />
-                统计口径
-              </div>
-            </div>
-            <div class="db-note-line">
-              <span>·</span>
-              <span>项目侧只统计「日常」视图：归档、回收站及随项目归档的子记录均排除。</span>
-            </div>
-            <div class="db-note-line">
-              <span>·</span>
-              <span>完成率 = 已完成工作项 / 全部工作项；项目进度按各自工作项完成率计算。</span>
-            </div>
-            <div class="db-note-line">
-              <span>·</span>
-              <span>活跃趋势按本地日期分桶；「工具操作」取目录历史记录数，不含推测数据。</span>
-            </div>
-            <div class="db-note-line">
-              <span>·</span>
-              <span>工具开关关闭后首页、侧栏与直接输入地址均隐藏，配置保存在 workbench.db。</span>
+          <div class="ds-inline-actions !mb-4">
+            <input v-model="keyword" class="ds-input !w-64" placeholder="搜索工具名称、描述或标签…" />
+            <div class="ds-chip-row !mb-0">
+              <button
+                v-for="c in categories"
+                :key="c.id"
+                class="ds-chip !py-1.5 !text-[12px]"
+                :class="{ active: activeCategory === c.id }"
+                @click="selectCategory(c.id)"
+              >
+                {{ c.label }} <span class="ds-muted">{{ c.count }}</span>
+              </button>
             </div>
           </div>
-        </aside>
+
+          <div v-if="!enabledFiltered.length" class="ds-empty">没有匹配的工具，换个关键词或分类试试。</div>
+          <div v-else class="ds-tool-grid">
+            <div v-for="t in enabledFiltered" :key="t.toolId" class="ds-tool" @click="openTool(t.toolId)">
+              <div class="ds-tool-actions" @click.stop>
+                <button
+                  :class="{ on: settingsStore.pinnedTools.value.includes(t.toolId) }"
+                  :title="settingsStore.pinnedTools.value.includes(t.toolId) ? '取消固定' : '固定到侧栏'"
+                  @click="togglePin(t.toolId)"
+                >
+                  <UIcon
+                    :name="settingsStore.pinnedTools.value.includes(t.toolId) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+                    :size="13"
+                  />
+                </button>
+                <button :title="t.enabled ? '关闭此工具' : '开启此工具'" @click="toggleEnabled(t.toolId, !t.enabled)">
+                  <UIcon :name="t.enabled ? 'i-heroicons-check-circle' : 'i-heroicons-plus-circle'" :size="13" />
+                </button>
+              </div>
+              <div
+                class="ds-tool-ico"
+                :style="{ color: t.accentColor || 'var(--ds-accent)', background: `${t.accentColor || '#4f6ef7'}18` }"
+              >
+                <UIcon :name="t.icon || 'i-heroicons-squares-2x2'" :size="19" />
+              </div>
+              <h4>{{ t.name }}</h4>
+              <p>{{ t.description }}</p>
+              <span class="ds-tool-tag">{{ t.tags?.[0] || '通用' }}</span>
+            </div>
+          </div>
+        </div>
       </div>
     </template>
   </div>

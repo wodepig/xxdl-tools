@@ -111,6 +111,28 @@ CREATE INDEX IF NOT EXISTS idx_tool_dir_history
 CREATE INDEX IF NOT EXISTS idx_tool_dir_history_tool
   ON tool_dir_history (tool_id);
 
+-- 工作台待办（独立新表；todo_* 命名空间已在 reserved_namespaces 预留）
+-- 只建表不写 seed、不进 migrate()，SCHEMA_VERSION 保持 4。
+CREATE TABLE IF NOT EXISTS todo_item (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
+  priority TEXT NOT NULL DEFAULT 'mid' CHECK (priority IN ('high','mid','low')),
+  due_at INTEGER,
+  project_id TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  completed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_todo_item_list
+  ON todo_item (is_deleted, status, sort_order, created_at);
+CREATE INDEX IF NOT EXISTS idx_todo_item_project
+  ON todo_item (project_id, is_deleted);
+
 -- 项目与工作管理（project_* 命名空间，reserved_namespaces 已预留）
 -- 全部 CREATE TABLE IF NOT EXISTS：由 ensureSchema() 幂等建立，不进 migrate() / seedGlobal()。
 CREATE TABLE IF NOT EXISTS project (
@@ -362,8 +384,8 @@ function seedGlobal(): void {
     putMetaOnce.run('created_at', String(t), t)
     putMetaOnce.run('app_version', app.getVersion(), t)
     putMetaOnce.run('registry_meta_version', '1', t)
-    // 纯字符串登记：dashboard / todo / project 仍为后续预留命名空间；
-    // menu_* 已落地（menu_items / menu_categories 两张表）
+    // 纯字符串登记：dashboard_* 仍为后续预留；
+    // todo_* / project_* / menu_* 已落地（不参与工具自动建表命名空间）
     db.prepare(
       `INSERT INTO schema_meta (key, value, updated_at) VALUES ('reserved_namespaces', ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
@@ -378,6 +400,9 @@ function seedGlobal(): void {
     putConfig.run('workbench_layout', '{}', t)
 
     seedWorkbenchMenus(t)
+    // 「任务」默认菜单已由「待办」取代：清掉未自定义的历史内置行，
+    // 让任何数据目录（含切换后的旧库）都收敛到新默认值，不需要迁移。
+    db.prepare("DELETE FROM menu_items WHERE id = 'task' AND customized = 0").run()
 
     const placeholders = TOOL_IDS.map(() => '?').join(',')
     db.prepare(`DELETE FROM tool_registry WHERE tool_id NOT IN (${placeholders})`).run(...TOOL_IDS)
