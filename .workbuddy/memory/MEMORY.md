@@ -54,6 +54,13 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 派生刷新：projectStore.dataVersion 每次 refresh 自增；ProjectList loadSummaries 靠 watch(dataVersion, immediate)，**不要 setup 一次性调用**。
 - 详情工作项中栏：搜索+排序(updated/sort/status)+键盘 ↑↓ 选中（itemListRef + onItemListKeydown + scrollIntoView nearest）。
 
+## 工作台看板（2026-12-05）
+- 首页 `pages/workbench/dashboard.vue` 重写：6 KPI + 项目/工作项状态环图 + 14 天堆叠柱 + 项目进度下钻 + 工具排行/分类/最近打开，保留原工具区；三个「规划中」占位卡删除，旧 workbench 统计组件保留未删。
+- 数据：`dashboard:get-overview` 单 channel 只读聚合（`main/db/repositories/dashboard.ts`），项目侧 active 视图 + 工具注册表/分类/目录历史；**不建表、不升版本、不迁移、不 seed**。渲染层 `ipc/dashboard.ts` + `composables/useDashboardOverview.ts` + `client.ts` 的 `dashboard` 分组。
+- 图表纯手写 SVG（`DonutChart` 用 stroke-dasharray、`ActivityChart` 堆叠柱）+ CSS 条形，**不引图表库**；配色走 `assets/dashboard.css` 的 `--db-series-1..6`/`--db-tone-*` dark/light 双主题变量，SVG 段色必须用 `:style` 绑定 var()（attribute 不解析）。组件在 `components/dashboard/`，类型放 `utils.ts`（`<script setup>` 不 export interface）。
+- 项目页支持 `?project=<id>` 下钻、`?tab=assets` 切 Tab；看板卡片跳 `/projects`、`/tasks`、`/tools/:id`。
+- 口径：完成率=已完成工作项/全部工作项；趋势按**本地日期**分桶（不用 SQLite date()，UTC 会错一天），工具操作=tool_dir_history 记录数；工具排行只列 openCount>0；分类 label 查 menu_categories。
+
 ## 环境
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（否则 Electron 被当纯 Node）。
 - build:win 不带镜像变量直接跑；偶发 ETIMEDOUT 直接 `pnpm exec electron-builder --win` 重试（缓存 %LOCALAPPDATA%\electron-builder\Cache）。
