@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ipcClient } from '../../ipc/client'
-import type { ScannedFile } from '../../../../shared/types/scan'
 import type { OutputConfig, ApplyProgress } from '../../../../shared/types/output'
 import type { WatermarkPreset, WatermarkTextImageRef } from '../../../../shared/types/watermark'
 import {
@@ -20,14 +19,47 @@ import type {
 } from '../../../../shared/types/video-watermark'
 import { normalizeWatermarkItems } from '../../../../shared/watermark-preset'
 import { buildTextImages } from '../../utils/watermark-items'
-import { createNameMatcher } from '../../../../shared/name-filter'
 import { positionLabel } from '../../utils/watermark-preset-view'
 import { useWatermarkPresets } from '../../composables/useWatermarkPresets'
+import { useBatchFileTool } from '../../composables/useBatchFileTool'
 import WatermarkPresetPicker from '../../components/tools/watermark/WatermarkPresetPicker.vue'
 import OutputModePicker from '../../components/tools/OutputModePicker.vue'
 import NameFilterInput from '../../components/tools/NameFilterInput.vue'
 
 console.log('[video-watermark] 页面初始化')
+
+// ——— 单张预览目标（勾选时跟随）———
+const previewTarget = ref('')
+
+// ——— 公共批量视图状态 ———
+const {
+  rootDir,
+  files,
+  selected,
+  scanning,
+  scanError,
+  truncated,
+  scanElapsed,
+  nameFilter,
+  visibleCount,
+  filteredFiles,
+  visibleFiles,
+  selectedFiles,
+  allChecked,
+  outOfFilterSelectedCount,
+  toggle,
+  toggleAll,
+  selectOnlyFiltered,
+  beginScan,
+  failScan,
+  finishScan,
+  formatSize
+} = useBatchFileTool({
+  pageSize: 80,
+  onToggle: (path, checked) => {
+    if (checked) previewTarget.value = path
+  }
+})
 
 // ——— ffmpeg 状态 ———
 const ffmpeg = ref<FfmpegStatus | null>(null)
@@ -51,16 +83,8 @@ const ffmpegSourceLabel = computed(() => {
   }
 })
 
-// ——— 目录与格式 ———
-const rootDir = ref('')
+// ——— 格式 ———
 const formats = ref<string[]>([...DEFAULT_VIDEO_FORMATS])
-const nameFilter = ref('')
-const files = ref<ScannedFile[]>([])
-const selected = ref<Set<string>>(new Set())
-const scanning = ref(false)
-const scanError = ref('')
-const truncated = ref(false)
-const scanElapsed = ref(0)
 
 // ——— 预设 ———
 const { presets, selectedPresetId, selectedPreset, load: loadPresets } = useWatermarkPresets()
@@ -73,7 +97,6 @@ const quality = ref<VideoQuality>('medium')
 const move = ref<MoveOptions>({ ...DEFAULT_MOVE_OPTIONS })
 
 // ——— 预览 ———
-const previewTarget = ref('')
 const previewOriginal = ref('')
 const previewWatermarked = ref('')
 const previewing = ref(false)
@@ -99,37 +122,12 @@ const progress = ref<ApplyProgress | null>(null)
 const lastOutputRoot = ref('')
 let offProgress: (() => void) | null = null
 
-// ——— 筛选与分页 ———
-const nameMatcher = computed(() => createNameMatcher(nameFilter.value))
-const filteredFiles = computed(() => {
-  const test = nameMatcher.value
-  return test ? files.value.filter((f) => test(f.name, f.baseName)) : files.value
-})
-
-const PAGE = 80
-const visibleCount = ref(PAGE)
-
+// 正在预览的视频被筛掉了，切到命中结果里的第一张
 watch(nameFilter, () => {
-  visibleCount.value = PAGE
   const list = filteredFiles.value
   if (list.length > 0 && !list.some((f) => f.path === previewTarget.value)) {
     previewTarget.value = list[0].path
   }
-})
-
-const visibleFiles = computed(() => filteredFiles.value.slice(0, visibleCount.value))
-const selectedFiles = computed(() => files.value.filter((f) => selected.value.has(f.path)))
-const allChecked = computed(() => {
-  const list = filteredFiles.value
-  return list.length > 0 && list.every((f) => selected.value.has(f.path))
-})
-
-const outOfFilterSelectedCount = computed(() => {
-  if (!nameMatcher.value) return 0
-  const inFilter = new Set(filteredFiles.value.map((f) => f.path))
-  let n = 0
-  for (const p of selected.value) if (!inFilter.has(p)) n++
-  return n
 })
 
 // ——— ffmpeg ———
@@ -240,26 +238,18 @@ async function runScan(): Promise<void> {
     notify('请至少勾选一种视频格式', 'error')
     return
   }
-  scanning.value = true
-  scanError.value = ''
-  files.value = []
-  selected.value = new Set()
-  visibleCount.value = PAGE
+  beginScan()
 
   const res = await ipcClient.videoWatermark.scan({
     rootDir: rootDir.value,
     extensions: formats.value
   })
-  scanning.value = false
 
   if (!res.ok) {
-    scanError.value = res.error
+    failScan(res.error)
     return
   }
-  files.value = res.files
-  truncated.value = res.truncated
-  scanElapsed.value = res.elapsedMs
-  selected.value = new Set(res.files.map((f) => f.path))
+  finishScan(res)
   persist()
   if (filteredFiles.value.length > 0) previewTarget.value = filteredFiles.value[0].path
 }
@@ -268,29 +258,6 @@ function toggleFormat(value: string): void {
   formats.value = formats.value.includes(value)
     ? formats.value.filter((v) => v !== value)
     : [...formats.value, value]
-}
-
-// ——— 勾选 ———
-function toggle(path: string): void {
-  const next = new Set(selected.value)
-  if (next.has(path)) next.delete(path)
-  else next.add(path)
-  selected.value = next
-  if (next.has(path)) previewTarget.value = path
-}
-
-function toggleAll(): void {
-  const next = new Set(selected.value)
-  if (allChecked.value) {
-    for (const f of filteredFiles.value) next.delete(f.path)
-  } else {
-    for (const f of filteredFiles.value) next.add(f.path)
-  }
-  selected.value = next
-}
-
-function selectOnlyFiltered(): void {
-  selected.value = new Set(filteredFiles.value.map((f) => f.path))
 }
 
 // ——— 预览 ———
@@ -476,13 +443,6 @@ onMounted(async () => {
     /* ignore */
   }
 })
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1073741824) return `${(bytes / 1048576).toFixed(1)} MB`
-  return `${(bytes / 1073741824).toFixed(2)} GB`
-}
 
 function formatDuration(sec: number): string {
   if (!sec || sec <= 0) return '--:--'

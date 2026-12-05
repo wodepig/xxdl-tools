@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ipcClient } from '../../ipc/client'
-import type { ScannedFile } from '../../../../shared/types/scan'
 import type { OutputConfig, ApplyProgress } from '../../../../shared/types/output'
 import type { RenameRule, SequenceOptions } from '../../../../shared/rename-engine'
 import {
@@ -13,25 +12,42 @@ import {
 } from '../../../../shared/rename-engine'
 import type { FileRenameConfig } from '../../../../shared/types/file-rename'
 import { FILE_RENAME_IPC } from '../../../../shared/types/file-rename'
-import { createNameMatcher } from '../../../../shared/name-filter'
 import OutputModePicker from '../../components/tools/OutputModePicker.vue'
 import NameFilterInput from '../../components/tools/NameFilterInput.vue'
+import { useBatchFileTool } from '../../composables/useBatchFileTool'
 
 console.log('[file-rename] 页面初始化')
 
 const TOOL_ID = 'file-rename'
 void TOOL_ID
 
-// ——— 目录与文件 ———
-const rootDir = ref('')
-const files = ref<ScannedFile[]>([])
-const selected = ref<Set<string>>(new Set())
-const scanning = ref(false)
-const scanError = ref('')
-const truncated = ref(false)
-const scanElapsed = ref(0)
+// ——— 公共批量视图状态（目录 / 扫描 / 勾选 / 筛选 / 分页）———
+const {
+  rootDir,
+  files,
+  selected,
+  scanning,
+  scanError,
+  truncated,
+  scanElapsed,
+  nameFilter,
+  visibleCount,
+  filteredFiles,
+  visibleFiles,
+  selectedFiles,
+  selectedCount,
+  allChecked,
+  outOfFilterSelectedCount,
+  toggle,
+  toggleAll,
+  selectOnlyFiltered,
+  beginScan,
+  failScan,
+  finishScan,
+  formatSize
+} = useBatchFileTool()
+
 const extFilter = ref('')
-const nameFilter = ref('')
 const probedImageSize = ref(false)
 
 // ——— 规则 ———
@@ -60,10 +76,6 @@ const applying = ref(false)
 const progress = ref<ApplyProgress | null>(null)
 const resultType = ref<'success' | 'error'>('success')
 const lastOutputRoot = ref('')
-
-// ——— 分页 ———
-const PAGE = 100
-const visibleCount = ref(PAGE)
 
 // ——— 变量提示 ———
 const VAR_GROUPS: { title: string; items: { token: string; desc: string }[] }[] = [
@@ -102,20 +114,7 @@ function insertToken(token: string): void {
   templateRule.value.template += token
 }
 
-// ——— 文件名筛选（纯视图层过滤，不触发重扫）———
-const nameMatcher = computed(() => createNameMatcher(nameFilter.value))
-const filteredFiles = computed(() => {
-  const test = nameMatcher.value
-  return test ? files.value.filter((f) => test(f.name, f.baseName)) : files.value
-})
-
-watch(nameFilter, () => {
-  visibleCount.value = PAGE
-})
-
 // ——— 计算改名预览 ———
-const selectedFiles = computed(() => files.value.filter((f) => selected.value.has(f.path)))
-
 const plan = computed(() => {
   if (selectedFiles.value.length === 0) return []
   return computeRenamePlan(selectedFiles.value, rule.value, sequence.value)
@@ -152,11 +151,7 @@ async function runScan(): Promise<void> {
     extFilter.value || '(全部)',
     '| 探测图片尺寸:', ruleNeedsImageSize(rule.value)
   )
-  scanning.value = true
-  scanError.value = ''
-  files.value = []
-  selected.value = new Set()
-  visibleCount.value = PAGE
+  beginScan()
 
   const needSize = ruleNeedsImageSize(rule.value)
   const res = await ipcClient.fileRename.scan({
@@ -164,21 +159,17 @@ async function runScan(): Promise<void> {
     extensions: parseExt(extFilter.value),
     probeImageSize: needSize
   })
-  scanning.value = false
   console.log(
     '[file-rename] 扫描返回:',
     res.ok ? `${res.files.length} 个文件, 耗时 ${res.elapsedMs}ms` : `失败 ${res.error}`
   )
 
   if (!res.ok) {
-    scanError.value = res.error
+    failScan(res.error)
     return
   }
-  files.value = res.files
-  truncated.value = res.truncated
-  scanElapsed.value = res.elapsedMs
+  finishScan(res)
   probedImageSize.value = needSize
-  selected.value = new Set(res.files.map((f) => f.path))
   persist()
 }
 
@@ -200,47 +191,6 @@ watch(rule, () => {
     }
   }, 600)
 })
-
-// ——— 勾选 ———
-const allChecked = computed(() => {
-  const list = filteredFiles.value
-  return list.length > 0 && list.every((f) => selected.value.has(f.path))
-})
-const selectedCount = computed(() => selected.value.size)
-
-function toggle(path: string): void {
-  const next = new Set(selected.value)
-  if (next.has(path)) next.delete(path)
-  else next.add(path)
-  selected.value = next
-}
-
-/** 全选 / 取消全选只作用于筛选命中的文件，避免误操作筛掉的那些 */
-function toggleAll(): void {
-  const next = new Set(selected.value)
-  if (allChecked.value) {
-    for (const f of filteredFiles.value) next.delete(f.path)
-  } else {
-    for (const f of filteredFiles.value) next.add(f.path)
-  }
-  selected.value = next
-}
-
-/** 已勾选但被文件名筛掉的数量（筛选是视图过滤，不会自动改勾选状态） */
-const outOfFilterSelectedCount = computed(() => {
-  if (!nameMatcher.value) return 0
-  const inFilter = new Set(filteredFiles.value.map((f) => f.path))
-  let n = 0
-  for (const p of selected.value) {
-    if (!inFilter.has(p)) n++
-  }
-  return n
-})
-
-/** 把勾选范围收窄到筛选结果 */
-function selectOnlyFiltered(): void {
-  selected.value = new Set(filteredFiles.value.map((f) => f.path))
-}
 
 // ——— 输出目录 ———
 async function pickOutputDir(): Promise<void> {
@@ -447,14 +397,6 @@ async function loadConfig(): Promise<void> {
 }
 
 loadConfig()
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1048576).toFixed(1)} MB`
-}
-
-const visibleFiles = computed(() => filteredFiles.value.slice(0, visibleCount.value))
 
 onBeforeUnmount(() => {
   if (toastTimer) clearTimeout(toastTimer)

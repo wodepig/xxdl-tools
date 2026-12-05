@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ipcClient } from '../../ipc/client'
-import type { ScannedFile } from '../../../../shared/types/scan'
 import type { OutputConfig, ApplyProgress } from '../../../../shared/types/output'
 import type { WatermarkPreset, WatermarkTextImageRef } from '../../../../shared/types/watermark'
 import {
@@ -12,25 +11,49 @@ import {
 import type { ImageWatermarkConfig } from '../../../../shared/types/image-watermark'
 import { normalizeWatermarkItems } from '../../../../shared/watermark-preset'
 import { buildTextImages } from '../../utils/watermark-items'
-import { createNameMatcher } from '../../../../shared/name-filter'
 import { positionLabel } from '../../utils/watermark-preset-view'
 import { useWatermarkPresets } from '../../composables/useWatermarkPresets'
+import { useBatchFileTool } from '../../composables/useBatchFileTool'
 import WatermarkPresetPicker from '../../components/tools/watermark/WatermarkPresetPicker.vue'
 import OutputModePicker from '../../components/tools/OutputModePicker.vue'
 import NameFilterInput from '../../components/tools/NameFilterInput.vue'
 
 console.log('[image-watermark] 页面初始化')
 
-// ——— 目录与格式 ———
-const rootDir = ref('')
+// ——— 单张预览目标（勾选时跟随）———
+const previewTarget = ref('')
+
+// ——— 公共批量视图状态 ———
+const {
+  rootDir,
+  files,
+  selected,
+  scanning,
+  scanError,
+  truncated,
+  scanElapsed,
+  nameFilter,
+  visibleCount,
+  filteredFiles,
+  visibleFiles,
+  selectedFiles,
+  allChecked,
+  outOfFilterSelectedCount,
+  toggle,
+  toggleAll,
+  selectOnlyFiltered,
+  beginScan,
+  failScan,
+  finishScan,
+  formatSize
+} = useBatchFileTool({
+  pageSize: 60,
+  onToggle: (path, checked) => {
+    if (checked) previewTarget.value = path
+  }
+})
+
 const formats = ref<string[]>([...DEFAULT_IMAGE_FORMATS])
-const nameFilter = ref('')
-const files = ref<ScannedFile[]>([])
-const selected = ref<Set<string>>(new Set())
-const scanning = ref(false)
-const scanError = ref('')
-const truncated = ref(false)
-const scanElapsed = ref(0)
 
 // ——— 预设（与 DOCX/PPT 水印工具共用，只读选择，维护去「水印管理」）———
 const { presets, selectedPresetId, selectedPreset, load: loadPresets } = useWatermarkPresets()
@@ -48,7 +71,6 @@ const THUMB_CONCURRENCY = 5
 const THUMB_CACHE_MAX = 300
 
 // ——— 单张预览 ———
-const previewTarget = ref('')
 const previewOriginal = ref('')
 const previewWatermarked = ref('')
 const previewing = ref(false)
@@ -66,31 +88,12 @@ const applying = ref(false)
 const progress = ref<ApplyProgress | null>(null)
 const lastOutputRoot = ref('')
 
-// ——— 文件名筛选（纯视图层过滤，不触发重扫）———
-const nameMatcher = computed(() => createNameMatcher(nameFilter.value))
-const filteredFiles = computed(() => {
-  const test = nameMatcher.value
-  return test ? files.value.filter((f) => test(f.name, f.baseName)) : files.value
-})
-
-// ——— 分页 ———
-const PAGE = 60
-const visibleCount = ref(PAGE)
-
+// 正在预览的图被筛掉了，切到命中结果里的第一张
 watch(nameFilter, () => {
-  visibleCount.value = PAGE
-  // 正在预览的图被筛掉了，切到命中结果里的第一张
   const list = filteredFiles.value
   if (list.length > 0 && !list.some((f) => f.path === previewTarget.value)) {
     previewTarget.value = list[0].path
   }
-})
-
-const visibleFiles = computed(() => filteredFiles.value.slice(0, visibleCount.value))
-const selectedFiles = computed(() => files.value.filter((f) => selected.value.has(f.path)))
-const allChecked = computed(() => {
-  const list = filteredFiles.value
-  return list.length > 0 && list.every((f) => selected.value.has(f.path))
 })
 
 // ——— 目录选择 ———
@@ -107,11 +110,7 @@ async function runScan(): Promise<void> {
     notify('请至少勾选一种图片格式', 'error')
     return
   }
-  scanning.value = true
-  scanError.value = ''
-  files.value = []
-  selected.value = new Set()
-  visibleCount.value = PAGE
+  beginScan()
   thumbCache.value = new Map()
 
   const res = await ipcClient.imageWatermark.scan({
@@ -119,16 +118,11 @@ async function runScan(): Promise<void> {
     extensions: formats.value,
     probeImageSize: true
   })
-  scanning.value = false
-
   if (!res.ok) {
-    scanError.value = res.error
+    failScan(res.error)
     return
   }
-  files.value = res.files
-  truncated.value = res.truncated
-  scanElapsed.value = res.elapsedMs
-  selected.value = new Set(res.files.map((f) => f.path))
+  finishScan(res)
   queueThumbs(filteredFiles.value.slice(0, visibleCount.value).map((f) => f.path))
   persist()
   if (filteredFiles.value.length > 0) previewTarget.value = filteredFiles.value[0].path
@@ -183,42 +177,6 @@ function pumpThumbs(): void {
 watch(visibleCount, () => {
   queueThumbs(filteredFiles.value.slice(0, visibleCount.value).map((f) => f.path))
 })
-
-// ——— 勾选 ———
-function toggle(path: string): void {
-  const next = new Set(selected.value)
-  if (next.has(path)) next.delete(path)
-  else next.add(path)
-  selected.value = next
-  if (next.has(path)) previewTarget.value = path
-}
-
-/** 全选 / 取消全选只作用于筛选命中的图片，避免误操作筛掉的那些 */
-function toggleAll(): void {
-  const next = new Set(selected.value)
-  if (allChecked.value) {
-    for (const f of filteredFiles.value) next.delete(f.path)
-  } else {
-    for (const f of filteredFiles.value) next.add(f.path)
-  }
-  selected.value = next
-}
-
-/** 已勾选但被文件名筛掉的数量（筛选是视图过滤，不会自动改勾选状态） */
-const outOfFilterSelectedCount = computed(() => {
-  if (!nameMatcher.value) return 0
-  const inFilter = new Set(filteredFiles.value.map((f) => f.path))
-  let n = 0
-  for (const p of selected.value) {
-    if (!inFilter.has(p)) n++
-  }
-  return n
-})
-
-/** 把勾选范围收窄到筛选结果 */
-function selectOnlyFiltered(): void {
-  selected.value = new Set(filteredFiles.value.map((f) => f.path))
-}
 
 // ——— 预设：只选不改，新增/编辑/删除都在「水印管理」工具里 ———
 
@@ -383,12 +341,6 @@ onMounted(async () => {
     /* ignore */
   }
 })
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1048576).toFixed(1)} MB`
-}
 
 onBeforeUnmount(() => {
   if (toastTimer) clearTimeout(toastTimer)
