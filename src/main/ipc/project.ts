@@ -631,7 +631,10 @@ export function registerProjectHandlers(): void {
     const id = idOf(isObj(raw) ? raw.id : undefined)
     if (!id) return fail('参数不合法')
     const o = isObj(raw) ? raw : {}
-    const patch = parseFlags({ deleted: true, purge: o.purge === true })
+    // restore=true：从回收站恢复；否则按 purge 决定软删除还是物理删除
+    const patch = parseFlags(
+      o.restore === true ? { deleted: false } : { deleted: true, purge: o.purge === true }
+    )
     if (!patch) return fail('参数不合法')
     return setAssetFlags(id, patch) ? { ok: true } : fail('操作失败')
   })

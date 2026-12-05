@@ -245,6 +245,12 @@ function useProjectStoreInternal() {
     return out
   }
 
+  async function restoreAsset(id: string): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.restoreAsset(id))
+    if (out.ok) await refresh()
+    return out
+  }
+
   return {
     projects,
     tasks,
@@ -281,7 +287,8 @@ function useProjectStoreInternal() {
     deleteChange,
     createAsset,
     updateAsset,
-    deleteAsset
+    deleteAsset,
+    restoreAsset
   }
 }
 

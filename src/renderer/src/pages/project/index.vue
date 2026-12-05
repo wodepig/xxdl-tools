@@ -10,18 +10,19 @@ import type { ProjectView } from '../../../../shared/types/project'
 import ProjectList from '../../components/project/ProjectList.vue'
 import ProjectDetail from '../../components/project/ProjectDetail.vue'
 import AssetLibrary from '../../components/project/AssetLibrary.vue'
+import RecycleBin from '../../components/project/RecycleBin.vue'
 import '../../assets/project.css'
 
-type TabKey = 'projects' | 'detail' | 'assets'
+type TabKey = 'projects' | 'detail' | 'assets' | 'trash'
 
 const store = useProjectStore()
 const { notify } = useToast()
 const tab = ref<TabKey>('projects')
 
-/** P0 只开放日常 / 归档两个视图；回收站视图在 P1 接入 */
 const viewEntries: { value: ProjectView; label: string }[] = [
   { value: 'active', label: '日常' },
-  { value: 'archived', label: '归档' }
+  { value: 'archived', label: '归档' },
+  { value: 'trash', label: '回收站' }
 ]
 
 onMounted(async () => {
@@ -37,7 +38,13 @@ const tabItems = computed(() => [
     icon: 'i-heroicons-folder-open',
     show: !!store.currentProject.value
   },
-  { key: 'assets' as const, label: '资料库', icon: 'i-heroicons-bookmark-square', show: true }
+  { key: 'assets' as const, label: '资料库', icon: 'i-heroicons-bookmark-square', show: true },
+  {
+    key: 'trash' as const,
+    label: '回收站',
+    icon: 'i-heroicons-trash',
+    show: store.view.value === 'trash'
+  }
 ])
 
 function switchTab(key: TabKey): void {
@@ -46,7 +53,7 @@ function switchTab(key: TabKey): void {
 
 async function changeView(v: ProjectView): Promise<void> {
   await store.setView(v)
-  tab.value = 'projects'
+  tab.value = v === 'trash' ? 'trash' : 'projects'
   if (store.error.value) notify(store.error.value, 'error')
 }
 
@@ -105,6 +112,7 @@ async function openProject(id: string): Promise<void> {
       <ProjectList v-else-if="tab === 'projects'" @open="openProject" />
       <ProjectDetail v-else-if="tab === 'detail'" @back="switchTab('projects')" />
       <AssetLibrary v-else-if="tab === 'assets'" />
+      <RecycleBin v-else-if="tab === 'trash'" />
     </div>
   </div>
 </template>

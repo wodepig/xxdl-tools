@@ -96,7 +96,9 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     ): Promise<ProjectMutationResult<ProjectAsset>> =>
       invokeIpc(PROJECT_IPC.UPDATE_ASSET, { id, patch }),
     deleteAsset: (id: string, purge = false): Promise<ProjectOperationResult> =>
-      invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, purge })
+      invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, purge }),
+    restoreAsset: (id: string): Promise<ProjectOperationResult> =>
+      invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, restore: true })
   }
 }
 

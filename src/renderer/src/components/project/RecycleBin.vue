@@ -1,0 +1,135 @@
+<script setup lang="ts">
+/**
+ * 回收站（P1）：展示已删除的项目 / 任务 / 工作项 / 资料，支持恢复与彻底删除。
+ * 视图由主页面切到 trash，store.refresh() 会按 view='trash' 加载全量列表。
+ */
+import { computed } from 'vue'
+import { useProjectStore } from '../../stores/projectStore'
+import { useToast } from '../../composables/useToast'
+import { formatDateTime } from './form-utils'
+import { WORK_STATUS_LABELS } from '../../../../shared/types/project'
+
+const store = useProjectStore()
+const { notify } = useToast()
+
+type Kind = 'project' | 'task' | 'workItem' | 'asset'
+
+interface Row {
+  id: string
+  kind: Kind
+  title: string
+  subtitle: string
+  deletedAt: number | null
+}
+
+const rows = computed<Row[]>(() => [
+  ...store.projects.value.map((p) => ({
+    id: p.id,
+    kind: 'project' as const,
+    title: p.name,
+    subtitle: '项目',
+    deletedAt: p.deletedAt
+  })),
+  ...store.tasks.value.map((t) => ({
+    id: t.id,
+    kind: 'task' as const,
+    title: t.title,
+    subtitle: `任务 · ${WORK_STATUS_LABELS[t.status]}`,
+    deletedAt: t.deletedAt
+  })),
+  ...store.workItems.value.map((w) => ({
+    id: w.id,
+    kind: 'workItem' as const,
+    title: w.title,
+    subtitle: '工作项（含主提示词）',
+    deletedAt: w.deletedAt
+  })),
+  ...store.assets.value.map((a) => ({
+    id: a.id,
+    kind: 'asset' as const,
+    title: a.label,
+    subtitle: a.projectId ? '项目资料' : '公共资料',
+    deletedAt: a.deletedAt
+  }))
+])
+
+const kindLabel: Record<Kind, string> = {
+  project: '项目',
+  task: '任务',
+  workItem: '工作项',
+  asset: '资料'
+}
+
+async function restore(r: Row): Promise<void> {
+  let res: { ok: boolean; error?: string }
+  switch (r.kind) {
+    case 'project':
+      res = await store.setProjectFlags(r.id, { deleted: false })
+      break
+    case 'task':
+      res = await store.setTaskFlags(r.id, { deleted: false })
+      break
+    case 'workItem':
+      res = await store.setWorkItemFlags(r.id, { deleted: false })
+      break
+    case 'asset':
+      res = await store.restoreAsset(r.id)
+      break
+  }
+  notify(res.ok ? `${kindLabel[r.kind]}已恢复` : res.error ?? '恢复失败', res.ok ? 'success' : 'error')
+}
+
+async function purge(r: Row): Promise<void> {
+  let res: { ok: boolean; error?: string }
+  switch (r.kind) {
+    case 'project':
+      res = await store.setProjectFlags(r.id, { purge: true })
+      break
+    case 'task':
+      res = await store.setTaskFlags(r.id, { purge: true })
+      break
+    case 'workItem':
+      res = await store.setWorkItemFlags(r.id, { purge: true })
+      break
+    case 'asset':
+      res = await store.deleteAsset(r.id, true)
+      break
+  }
+  notify(res.ok ? `${kindLabel[r.kind]}已彻底删除` : res.error ?? '删除失败', res.ok ? 'success' : 'error')
+}
+</script>
+
+<template>
+  <div class="space-y-5">
+    <div>
+      <h2 class="text-[16px] font-semibold">回收站</h2>
+      <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
+        恢复后回到原视图；彻底删除不可撤销，项目与任务会连带清除其下级数据。
+      </p>
+    </div>
+
+    <div v-if="!rows.length" class="pf-empty">回收站为空。</div>
+
+    <div v-else class="space-y-2">
+      <div
+        v-for="r in rows"
+        :key="`${r.kind}:${r.id}`"
+        class="pf-card flex flex-wrap items-center justify-between gap-3 p-3"
+      >
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="pf-chip">{{ kindLabel[r.kind] }}</span>
+            <span class="truncate text-[13px] font-medium">{{ r.title }}</span>
+          </div>
+          <p class="mt-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            {{ r.subtitle }} · 删除于 {{ r.deletedAt ? formatDateTime(r.deletedAt) : '—' }}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <UButton color="neutral" variant="outline" size="xs" @click="restore(r)">恢复</UButton>
+          <UButton color="error" variant="ghost" size="xs" @click="purge(r)">彻底删除</UButton>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

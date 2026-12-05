@@ -155,6 +155,11 @@ async function archive(p: Project): Promise<void> {
   if (res.ok) await loadSummaries()
 }
 
+async function restoreArchived(p: Project): Promise<void> {
+  const res = await store.setProjectFlags(p.id, { archived: false })
+  notify(res.ok ? '项目已恢复到日常' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+}
+
 loadSummaries()
 </script>
 
@@ -212,6 +217,9 @@ loadSummaries()
           <UButton color="neutral" variant="outline" size="xs" @click="startEdit(p)">编辑</UButton>
           <UButton v-if="store.view.value === 'active'" color="neutral" variant="ghost" size="xs" @click="archive(p)">
             归档
+          </UButton>
+          <UButton v-if="store.view.value === 'archived'" color="neutral" variant="ghost" size="xs" @click="restoreArchived(p)">
+            恢复
           </UButton>
           <UButton color="error" variant="ghost" size="xs" @click="remove(p)">删除</UButton>
         </div>

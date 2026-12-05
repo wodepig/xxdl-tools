@@ -3,10 +3,12 @@
  * 项目详情：左侧任务列表，右侧工作项列表 + 主提示词编辑器。
  * 主提示词是用户手写的长文本，支持编辑保存与原样复制，不做任何自动组装。
  */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
+import ChangeList from './ChangeList.vue'
+import QuickPhraseBridge from './QuickPhraseBridge.vue'
 import {
   WORK_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
@@ -282,6 +284,38 @@ async function copyPrompt(): Promise<void> {
   notify(res.ok ? '主提示词已复制到剪贴板' : '复制失败', res.ok ? 'success' : 'error')
 }
 
+// ——— 快捷短语双向打通（工具栏按钮形式，不做 @ 候选） ———
+
+const promptRef = ref<HTMLTextAreaElement | null>(null)
+const bridgeOpen = ref(false)
+const bridgeMode = ref<'insert' | 'save'>('insert')
+const selectedText = ref('')
+
+function openBridge(mode: 'insert' | 'save'): void {
+  const el = promptRef.value
+  selectedText.value = el && el.selectionStart !== el.selectionEnd
+    ? el.value.slice(el.selectionStart, el.selectionEnd)
+    : promptText.value
+  bridgeMode.value = mode
+  bridgeOpen.value = true
+}
+
+function insertPhrase(text: string): void {
+  const el = promptRef.value
+  if (!el) {
+    promptText.value += text
+    return
+  }
+  const start = el.selectionStart ?? promptText.value.length
+  const end = el.selectionEnd ?? start
+  promptText.value = promptText.value.slice(0, start) + text + promptText.value.slice(end)
+  nextTick(() => {
+    el.focus()
+    const caret = start + text.length
+    el.setSelectionRange(caret, caret)
+  })
+}
+
 const taskOptions = computed(() => [
   { value: '', label: '不关联任务（独立工作项）' },
   ...tasks.value.map((t) => ({ value: t.id, label: t.title }))
@@ -389,6 +423,8 @@ function taskTitle(id: string | null): string {
               <span v-if="promptDirty" class="text-[11px]" style="color: #f59e0b">有未保存修改</span>
               <UButton color="neutral" variant="outline" size="xs" @click="startEditItem(selected)">编辑信息</UButton>
               <UButton color="error" variant="ghost" size="xs" @click="removeItem(selected)">删除</UButton>
+              <UButton color="neutral" variant="ghost" size="xs" @click="openBridge('insert')">插入短语</UButton>
+              <UButton color="neutral" variant="ghost" size="xs" @click="openBridge('save')">存为短语</UButton>
               <UButton color="neutral" variant="soft" size="xs" icon="i-heroicons-clipboard" @click="copyPrompt">
                 复制提示词
               </UButton>
@@ -396,15 +432,20 @@ function taskTitle(id: string | null): string {
             </div>
           </div>
           <textarea
+            ref="promptRef"
             v-model="promptText"
             class="pf-prompt mt-3"
             placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
           />
-          <div class="mt-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            {{ promptText.length }} 字符
+          <div class="mt-2 flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            <span>{{ promptText.length }} 字符 · 插入短语与存为短语走工具栏按钮，不做 @ 候选</span>
+            <span>复制时原样输出</span>
           </div>
         </div>
         <div v-else class="pf-empty">从上方选择一个工作项，即可编辑它的主提示词。</div>
+
+        <!-- 重要变更 -->
+        <ChangeList :work-item-id="selected?.id ?? null" />
       </div>
     </div>
 
@@ -543,5 +584,13 @@ function taskTitle(id: string | null): string {
         </UButton>
       </template>
     </ProjectModal>
+
+    <QuickPhraseBridge
+      :open="bridgeOpen"
+      :mode="bridgeMode"
+      :source-text="selectedText"
+      @close="bridgeOpen = false"
+      @insert="insertPhrase"
+    />
   </div>
 </template>
