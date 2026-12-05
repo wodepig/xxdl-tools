@@ -28,8 +28,9 @@ export const WORKBENCH_MENU_IPC = {
 export type WorkbenchMenuGroup = 'main' | 'future' | 'system'
 
 /**
- * 已实现页面的 route name；预留功能页（todo/task/project）routeName 恒为 null。
- * 后三个成员仅作历史占位标识，不在主进程路由白名单内，不可作为 routeName 提交。
+ * 已实现页面 + 预留占位页的 route name。
+ * 'task' 仅作历史占位标识（菜单项 disabled），不在主进程路由白名单内；
+ * 'project' 已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
  */
 export type WorkbenchMenuRouteName =
   | 'dashboard'
@@ -38,7 +39,6 @@ export type WorkbenchMenuRouteName =
   | 'settings-menu-items'
   | 'settings-categories'
   | 'settings-layout'
-  | 'todo'
   | 'task'
   | 'project'
 
@@ -135,17 +135,18 @@ export const WORKBENCH_MENU_GROUP_LABELS: Record<WorkbenchMenuGroup, string> = {
   system: '系统'
 }
 
-/** 主进程路由白名单：自定义菜单项只能指向这 6 个已实现页面（或 null） */
+/** 主进程路由白名单：自定义菜单项只能指向这 7 个已实现页面（或 null） */
 export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'dashboard',
   'tool-manage',
+  'project',
   'settings',
   'settings-menu-items',
   'settings-categories',
   'settings-layout'
 ]
 
-/** 首次 seed 的 10 项内置菜单：5 个主项 + 设置父项 + 4 个设置子项 */
+/** 首次 seed 的 9 项内置菜单：4 个主项 + 1 个后续占位 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -178,17 +179,17 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     customized: false
   },
   {
-    id: 'todo',
-    label: '待办',
-    icon: 'i-heroicons-check-circle',
-    routeName: null,
+    id: 'project',
+    label: '项目',
+    icon: 'i-heroicons-folder',
+    routeName: 'project',
     parentId: null,
-    group: 'future',
-    sortOrder: 10,
+    group: 'main',
+    sortOrder: 2,
     visible: true,
-    disabled: true,
-    badge: '后续上线',
-    accentColor: null,
+    disabled: false,
+    badge: null,
+    accentColor: '#8b5cf6',
     builtin: true,
     customized: false
   },
@@ -200,21 +201,6 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     parentId: null,
     group: 'future',
     sortOrder: 11,
-    visible: true,
-    disabled: true,
-    badge: '后续上线',
-    accentColor: null,
-    builtin: true,
-    customized: false
-  },
-  {
-    id: 'project',
-    label: '项目',
-    icon: 'i-heroicons-folder',
-    routeName: null,
-    parentId: null,
-    group: 'future',
-    sortOrder: 12,
     visible: true,
     disabled: true,
     badge: '后续上线',

@@ -34,6 +34,12 @@ const router = createRouter({
           }
         },
         {
+          // 项目与工作管理：一级单入口，项目列表 / 详情 / 资料库 / 回收站都在页内 Tab
+          path: 'projects',
+          name: 'project',
+          component: () => import('../pages/project/index.vue')
+        },
+        {
           // 设置类页面：入口统一由 menu_items 表的 settings 父子项驱动
           path: 'settings',
           name: 'settings',

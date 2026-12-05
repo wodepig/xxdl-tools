@@ -110,6 +110,147 @@ CREATE INDEX IF NOT EXISTS idx_tool_dir_history
   ON tool_dir_history (tool_id, slot, used_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tool_dir_history_tool
   ON tool_dir_history (tool_id);
+
+-- 项目与工作管理（project_* 命名空间，reserved_namespaces 已预留）
+-- 全部 CREATE TABLE IF NOT EXISTS：由 ensureSchema() 幂等建立，不进 migrate() / seedGlobal()。
+CREATE TABLE IF NOT EXISTS project (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'default' CHECK (kind IN ('default','local')),
+  root_path TEXT,
+  category TEXT NOT NULL DEFAULT '',
+  color TEXT,
+  status TEXT NOT NULL DEFAULT 'planning'
+    CHECK (status IN ('planning','active','completed','paused')),
+  description TEXT NOT NULL DEFAULT '',
+  start_at INTEGER,
+  end_at INTEGER,
+  actual_start_at INTEGER,
+  actual_end_at INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
+  archived_at INTEGER,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_list
+  ON project (is_deleted, is_archived, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS project_task (
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','in_progress','completed','cancelled')),
+  priority INTEGER NOT NULL DEFAULT 0,
+  progress INTEGER NOT NULL DEFAULT 0,
+  start_at INTEGER,
+  end_at INTEGER,
+  actual_start_at INTEGER,
+  actual_end_at INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
+  archived_at INTEGER,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_task_project
+  ON project_task (project_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS project_work_item (
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  task_id TEXT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','in_progress','completed','cancelled')),
+  priority INTEGER NOT NULL DEFAULT 0,
+  progress INTEGER NOT NULL DEFAULT 0,
+  start_at INTEGER,
+  end_at INTEGER,
+  actual_start_at INTEGER,
+  actual_end_at INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
+  archived_at INTEGER,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_work_item_project
+  ON project_work_item (project_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_project_work_item_task
+  ON project_work_item (task_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS project_change (
+  id TEXT PRIMARY KEY,
+  work_item_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'other'
+    CHECK (type IN ('bug_fix','requirement','optimization','tech_adjust','other')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_change_item
+  ON project_change (work_item_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS project_asset (
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  label TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'other'
+    CHECK (category IN ('business','field','api','config','other')),
+  ref_path TEXT NOT NULL,
+  ref_line_start INTEGER,
+  ref_line_end INTEGER,
+  note TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
+  archived_at INTEGER,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_asset_project
+  ON project_asset (project_id, sort_order, id);
+
+-- 字典表：本期只建表、不 seed、不提供维护 UI，枚举走 shared/types/project.ts 常量
+CREATE TABLE IF NOT EXISTS project_dict (
+  type TEXT NOT NULL,
+  code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  icon TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  builtin INTEGER NOT NULL DEFAULT 0 CHECK (builtin IN (0,1)),
+  customized INTEGER NOT NULL DEFAULT 0 CHECK (customized IN (0,1)),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (type, code)
+);
+
+-- 连接表：本期只建表、不写入、不查询，为后续 @ 与快捷短语打通预留
+CREATE TABLE IF NOT EXISTS project_link (
+  id TEXT PRIMARY KEY,
+  from_type TEXT NOT NULL CHECK (from_type IN ('work_item','change')),
+  from_id TEXT NOT NULL,
+  to_type TEXT NOT NULL CHECK (to_type IN ('asset','phrase')),
+  to_id TEXT NOT NULL,
+  to_group_id TEXT,
+  created_at INTEGER NOT NULL,
+  UNIQUE (from_type, from_id, to_type, to_id)
+);
 `
 
 /** 带业务数据的工具的专属表 */

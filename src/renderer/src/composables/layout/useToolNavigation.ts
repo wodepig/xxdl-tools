@@ -49,6 +49,7 @@ export function useToolNavigation(markKeepOpen: () => void) {
   const ROUTE_WHITELIST = new Set([
     'dashboard',
     'tool-manage',
+    'project',
     'settings',
     'settings-menu-items',
     'settings-categories',

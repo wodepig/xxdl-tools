@@ -1,0 +1,124 @@
+/* 项目与工作管理页共享样式（非 scoped，由 pages/project/index.vue 引入） */
+
+.pf-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.pf-input,
+.pf-select,
+.pf-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.pf-input,
+.pf-select {
+  height: 34px;
+  padding: 0 10px;
+}
+.pf-textarea {
+  padding: 9px 11px;
+  line-height: 1.6;
+  resize: vertical;
+  font-family: inherit;
+}
+.pf-input:focus,
+.pf-select:focus,
+.pf-textarea:focus {
+  border-color: #6366f1;
+}
+.pf-input::placeholder,
+.pf-textarea::placeholder {
+  color: var(--text-muted);
+}
+.pf-select {
+  appearance: none;
+  cursor: pointer;
+}
+
+.pf-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--bg-card);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.pf-card-hover:hover {
+  border-color: rgba(99, 102, 241, 0.55);
+  background-color: var(--bg-card-hover);
+}
+.pf-card-selected {
+  border-color: #6366f1;
+  background-color: var(--bg-card-hover);
+}
+
+.pf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary);
+  background-color: var(--bg-base);
+}
+
+.pf-tab {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background-color 0.15s, color 0.15s;
+}
+.pf-tab:hover {
+  background-color: var(--bg-card-hover);
+  color: var(--text-primary);
+}
+.pf-tab-active {
+  color: #6366f1;
+  background-color: rgba(99, 102, 241, 0.12);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.pf-empty {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.pf-prompt {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 320px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.75;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  resize: vertical;
+  outline: none;
+  white-space: pre-wrap;
+}
+.pf-prompt:focus {
+  border-color: #6366f1;
+}
