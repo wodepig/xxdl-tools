@@ -5,6 +5,7 @@ import { registerToolHandlers } from '../tools'
 import { registerWorkbenchHandlers } from './workbench'
 import { registerWorkbenchMenuHandlers } from './workbench-menu'
 import { registerProjectHandlers } from './project'
+import { registerDashboardHandlers } from './dashboard'
 import { registerUpdaterHandlers } from './updater'
 
 export function registerAllIpcHandlers(): void {
@@ -15,5 +16,6 @@ export function registerAllIpcHandlers(): void {
   registerWorkbenchHandlers()
   registerWorkbenchMenuHandlers()
   registerProjectHandlers()
+  registerDashboardHandlers()
   registerUpdaterHandlers()
 }

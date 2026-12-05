@@ -1,0 +1,306 @@
+/* 工作台看板共享样式（非 scoped，由 pages/workbench/dashboard.vue 引入）
+   语义色与图表系列色在 dark / light 两套主题下分别定义，组件内不硬编码主题色。 */
+
+:root,
+[data-theme='dark'] {
+  --db-card-shadow: 0 8px 26px rgba(0, 0, 0, 0.26);
+  --db-grid: rgba(148, 163, 184, 0.16);
+  --db-track: rgba(148, 163, 184, 0.14);
+  --db-hover: rgba(148, 163, 184, 0.1);
+  --db-series-1: #818cf8;
+  --db-series-2: #34d399;
+  --db-series-3: #60a5fa;
+  --db-series-4: #fbbf24;
+  --db-series-5: #f472b6;
+  --db-series-6: #22d3ee;
+  --db-tone-info: #60a5fa;
+  --db-tone-info-bg: rgba(96, 165, 250, 0.14);
+  --db-tone-success: #34d399;
+  --db-tone-success-bg: rgba(52, 211, 153, 0.14);
+  --db-tone-warning: #fbbf24;
+  --db-tone-warning-bg: rgba(251, 191, 36, 0.14);
+  --db-tone-danger: #f87171;
+  --db-tone-danger-bg: rgba(248, 113, 113, 0.14);
+  --db-tone-neutral: #94a3b8;
+  --db-tone-neutral-bg: rgba(148, 163, 184, 0.14);
+  --db-tone-accent: #a5b4fc;
+  --db-tone-accent-bg: rgba(129, 140, 248, 0.16);
+  --db-accent: #818cf8;
+  --db-accent-soft: rgba(129, 140, 248, 0.14);
+  --db-accent-border: rgba(129, 140, 248, 0.45);
+}
+
+[data-theme='light'] {
+  --db-card-shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
+  --db-grid: rgba(71, 85, 105, 0.14);
+  --db-track: rgba(71, 85, 105, 0.12);
+  --db-hover: rgba(71, 85, 105, 0.08);
+  --db-series-1: #4f46e5;
+  --db-series-2: #059669;
+  --db-series-3: #2563eb;
+  --db-series-4: #b45309;
+  --db-series-5: #db2777;
+  --db-series-6: #0891b2;
+  --db-tone-info: #2563eb;
+  --db-tone-info-bg: rgba(37, 99, 235, 0.1);
+  --db-tone-success: #059669;
+  --db-tone-success-bg: rgba(5, 150, 105, 0.1);
+  --db-tone-warning: #b45309;
+  --db-tone-warning-bg: rgba(180, 83, 9, 0.1);
+  --db-tone-danger: #dc2626;
+  --db-tone-danger-bg: rgba(220, 38, 38, 0.1);
+  --db-tone-neutral: #64748b;
+  --db-tone-neutral-bg: rgba(100, 116, 139, 0.1);
+  --db-tone-accent: #4338ca;
+  --db-tone-accent-bg: rgba(79, 70, 229, 0.1);
+  --db-accent: #4f46e5;
+  --db-accent-soft: rgba(79, 70, 229, 0.1);
+  --db-accent-border: rgba(79, 70, 229, 0.4);
+}
+
+.db-card {
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background-color: var(--bg-card);
+  box-shadow: var(--db-card-shadow);
+}
+
+.db-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.db-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.db-card-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.db-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+/* ——— KPI 卡 ——— */
+.db-kpi {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background-color: var(--bg-card);
+  box-shadow: var(--db-card-shadow);
+  transition:
+    transform 0.18s,
+    border-color 0.18s;
+}
+.db-kpi:hover {
+  transform: translateY(-2px);
+  border-color: var(--db-accent-border);
+}
+.db-kpi-icon {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+}
+.db-kpi-value {
+  margin-top: 14px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-primary);
+}
+.db-kpi-label {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.db-kpi-hint {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+.db-kpi-progress {
+  height: 4px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: var(--db-track);
+}
+.db-kpi-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+
+/* ——— 语义标签 ——— */
+.db-tone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.db-tone > .db-tone-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+.db-tone-info {
+  color: var(--db-tone-info);
+  background-color: var(--db-tone-info-bg);
+}
+.db-tone-success {
+  color: var(--db-tone-success);
+  background-color: var(--db-tone-success-bg);
+}
+.db-tone-warning {
+  color: var(--db-tone-warning);
+  background-color: var(--db-tone-warning-bg);
+}
+.db-tone-danger {
+  color: var(--db-tone-danger);
+  background-color: var(--db-tone-danger-bg);
+}
+.db-tone-neutral {
+  color: var(--db-tone-neutral);
+  background-color: var(--db-tone-neutral-bg);
+}
+.db-tone-accent {
+  color: var(--db-tone-accent);
+  background-color: var(--db-tone-accent-bg);
+}
+
+/* ——— 列表行 / 进度条 ——— */
+.db-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.db-row:hover {
+  background-color: var(--bg-card-hover);
+}
+.db-row-static {
+  cursor: default;
+}
+.db-bar-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: var(--db-track);
+}
+.db-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+.db-empty {
+  padding: 26px 8px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+/* ——— 图例 ——— */
+.db-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.db-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.db-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+.db-legend-value {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* ——— 快捷入口 ——— */
+.db-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--bg-base);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.db-link:hover {
+  border-color: var(--db-accent-border);
+  background-color: var(--bg-card-hover);
+}
+.db-link-icon {
+  display: flex;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+}
+
+/* ——— 口径说明 ——— */
+.db-note-line {
+  display: flex;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.db-note-line > span:first-child {
+  flex: none;
+  color: var(--db-accent);
+}

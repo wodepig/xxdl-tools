@@ -2,6 +2,7 @@ import { invokeIpc } from './transport'
 import { createWorkbenchApi } from './workbench'
 import { createWorkbenchMenuApi } from './workbench-menu'
 import { createProjectApi } from './project'
+import { createDashboardApi } from './dashboard'
 import { createSystemApi } from './system'
 import { createDocumentToolsApi } from './document-tools'
 import { createImageHostingApi } from './image-hosting'
@@ -24,6 +25,7 @@ import { createFenxiApi } from './fenxi-tools'
  *  - fenxi-tools.ts    分析云
  *  - workbench / workbench-menu 工作台与菜单
  *  - project.ts      项目与工作管理（项目 / 任务 / 工作项 / 变更 / 资料库）
+ *  - dashboard.ts    工作台看板（项目 + 工具的一次性只读聚合）
  *
  * 所有 invoke 经 transport 的 toPlain 解包；调用方仍只认 window.electron.ipcRenderer 这一条桥。
  */
@@ -42,6 +44,9 @@ export const ipcClient = {
 
   // 项目与工作管理（项目 / 任务 / 工作项 / 变更 / 资料库）
   project: createProjectApi(invokeIpc),
+
+  // 工作台看板（只读聚合，单一方法）
+  dashboard: createDashboardApi(invokeIpc),
 
   // 图床工具
   imageHosting: createImageHostingApi(invokeIpc),

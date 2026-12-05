@@ -4,6 +4,7 @@
  * 项目列表 / 项目详情 / 资料库共用一个路由，不新增二级路由。
  */
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import type { ProjectView } from '../../../../shared/types/project'
@@ -15,6 +16,7 @@ import '../../assets/project.css'
 
 type TabKey = 'projects' | 'assets'
 
+const route = useRoute()
 const store = useProjectStore()
 const { notify } = useToast()
 const tab = ref<TabKey>('projects')
@@ -27,9 +29,24 @@ const viewEntries: { value: ProjectView; label: string }[] = [
   { value: 'trash', label: '回收站' }
 ]
 
+/**
+ * 看板下钻：/projects?project=<id> 直接打开项目详情，?tab=assets 切到资料库。
+ * 只在带 project 参数时强制回「日常」视图，避免影响用户手动保留的归档/回收站视图。
+ */
 onMounted(async () => {
+  const pid = typeof route.query.project === 'string' ? route.query.project : null
+  const tabQuery = typeof route.query.tab === 'string' ? route.query.tab : null
+  if (pid && store.view.value !== 'active') await store.setView('active')
   await store.refresh()
-  if (store.error.value) notify(store.error.value, 'error')
+  if (store.error.value) {
+    notify(store.error.value, 'error')
+    return
+  }
+  if (pid && store.projects.value.some((p) => p.id === pid)) {
+    await openProject(pid)
+  } else if (!pid && tabQuery === 'assets') {
+    switchTab('assets')
+  }
 })
 
 // Tab 固定两项：项目列表 / 资料库。回收站归入页头视图轴，详情改为下钻（不占位）。
