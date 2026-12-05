@@ -64,13 +64,17 @@ function useWorkbenchStoreInternal() {
 
   const enabledTools = computed(() => tools.value.filter((t) => t.enabled))
 
-  /** 分类：仅「可在菜单栏展示」的，按 sortOrder 排序 */
-  const visibleCategories = computed<WorkbenchCategory[]>(() =>
-    categories.value
+  /**
+   * 分类：仅「可在菜单栏展示」的，按 sortOrder 排序。
+   * app_settings.showToolCategories 是总开关，关闭时三种菜单栏都不展示分类区块。
+   */
+  const visibleCategories = computed<WorkbenchCategory[]>(() => {
+    if (!useSettingsStore().showToolCategories.value) return []
+    return categories.value
       .filter((c) => c.showInMenu)
       .slice()
       .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))
-  )
+  })
 
   const visibleMenuItems = computed<WorkbenchMenuItem[]>(() =>
     menuItems.value

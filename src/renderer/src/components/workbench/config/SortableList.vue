@@ -9,6 +9,11 @@ const props = withDefaults(
     items: T[]
     disabled?: boolean
     getKey?: (item: T, index: number) => string | number
+    /**
+     * 可选：把「相邻一步」映射成实际落点。
+     * 用于层级列表里跳过整块子项 / 限制子项只在同父兄弟间移动；返回 -1 表示不可移动。
+     */
+    resolveTarget?: (items: T[], from: number, to: number) => number
   }>(),
   { disabled: false }
 )
@@ -25,11 +30,18 @@ function rowLabel(item: T, index: number): string {
   return typeof maybe.label === 'string' && maybe.label ? maybe.label : `#${index + 1}`
 }
 
+function targetFor(from: number, to: number): number {
+  if (props.disabled || to < 0 || to >= props.items.length) return -1
+  const resolved = props.resolveTarget ? props.resolveTarget(props.items, from, to) : to
+  return resolved >= 0 && resolved < props.items.length ? resolved : -1
+}
+
 function move(from: number, to: number): void {
-  if (props.disabled || to < 0 || to >= props.items.length) return
+  const target = targetFor(from, to)
+  if (target < 0) return
   const next = props.items.slice()
   const [picked] = next.splice(from, 1)
-  next.splice(to, 0, picked)
+  next.splice(target, 0, picked)
   emit('reorder', next)
 }
 </script>
@@ -53,7 +65,7 @@ function move(from: number, to: number): void {
         <button
           class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card-hover)] disabled:cursor-not-allowed disabled:opacity-30"
           :style="{ color: 'var(--text-muted)' }"
-          :disabled="disabled || index === 0"
+          :disabled="targetFor(index, index - 1) < 0"
           :title="`上移：${rowLabel(item, index)}`"
           aria-label="上移"
           @click="move(index, index - 1)"
@@ -63,7 +75,7 @@ function move(from: number, to: number): void {
         <button
           class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-card-hover)] disabled:cursor-not-allowed disabled:opacity-30"
           :style="{ color: 'var(--text-muted)' }"
-          :disabled="disabled || index === items.length - 1"
+          :disabled="targetFor(index, index + 1) < 0"
           :title="`下移：${rowLabel(item, index)}`"
           aria-label="下移"
           @click="move(index, index + 1)"

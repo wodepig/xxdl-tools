@@ -122,7 +122,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarCollapsed: false,
   sidebarPinned: false,
   menuPosition: 'left',
-  menuDensity: 'detailed'
+  menuDensity: 'detailed',
+  showToolCategories: true
 }
 
 /** 历史上限的合法范围 */

@@ -26,12 +26,6 @@ const router = createRouter({
           component: () => import('../pages/workbench/tools.vue')
         },
         {
-          // 工作台设置页：入口由 menu_items 表的 workbench-settings 项驱动，不硬编码到侧栏
-          path: 'workbench-settings',
-          name: 'workbench-settings',
-          component: () => import('../pages/workbench/settings.vue')
-        },
-        {
           path: 'tools/:id',
           name: 'tool',
           component: () => {
@@ -40,12 +34,25 @@ const router = createRouter({
           }
         },
         {
+          // 设置类页面：入口统一由 menu_items 表的 settings 父子项驱动
           path: 'settings',
           name: 'settings',
-          component: () => {
-            console.log('[router] Loading settings.vue')
-            return import('../pages/settings.vue')
-          }
+          component: () => import('../pages/settings/app.vue')
+        },
+        {
+          path: 'settings/menu-items',
+          name: 'settings-menu-items',
+          component: () => import('../pages/settings/menu-items.vue')
+        },
+        {
+          path: 'settings/categories',
+          name: 'settings-categories',
+          component: () => import('../pages/settings/categories.vue')
+        },
+        {
+          path: 'settings/menu-layout',
+          name: 'settings-layout',
+          component: () => import('../pages/settings/menu-layout.vue')
         },
         { path: ':pathMatch(.*)*', redirect: '/' }
       ]

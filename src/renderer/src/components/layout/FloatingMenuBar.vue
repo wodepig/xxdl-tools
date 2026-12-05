@@ -31,7 +31,6 @@ const emit = defineEmits<{
   toggleCurrentPin: []
   back: []
   toggleTheme: []
-  openSettings: []
 }>()
 </script>
 
@@ -51,7 +50,7 @@ const emit = defineEmits<{
         >筱筱的工具箱</span>
       </div>
 
-      <div class="flex min-w-0 flex-1 items-center overflow-x-auto">
+      <div class="flex min-w-0 flex-1 items-center">
         <MenuBarContent
           orientation="horizontal"
           :density="density"
@@ -78,14 +77,6 @@ const emit = defineEmits<{
           @click="emit('toggleTheme')"
         >
           <UIcon name="i-heroicons-sun" size="17" />
-        </button>
-        <button
-          class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-[var(--border)]"
-          :style="{ color: 'var(--text-secondary)' }"
-          title="设置"
-          @click="emit('openSettings')"
-        >
-          <UIcon name="i-heroicons-cog-6-tooth" size="17" />
         </button>
         <WindowControls :icon-size="16" />
       </div>

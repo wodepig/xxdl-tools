@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 菜单栏显示配置：真源是 app_settings（settingsStore），写入统一走 workbench.setMenuLayout，
- * 与 pages/settings.vue 的两个 select 共用同一份数据，天然双向同步。
+ * 本组件即「设置 → 菜单栏显示」页面的主体，不再在应用设置页重复一份。
  */
 import { ref } from 'vue'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
@@ -126,7 +126,7 @@ async function resetLayout(): Promise<void> {
 
     <div class="flex items-center justify-between gap-3 border-t pt-4" :style="{ borderColor: 'var(--border)' }">
       <p class="text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
-        这里与「应用设置 → 菜单栏显示」是同一份配置（存于 workbench.db 的 app_settings）；
+        这份配置存于 workbench.db 的 app_settings，与「左侧 / 顶部 / 悬浮」三种菜单栏共用；
         「仅图标」等价于旧的「收起侧栏」。
       </p>
       <UButton

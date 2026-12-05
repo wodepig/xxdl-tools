@@ -1,10 +1,11 @@
 <script setup lang="ts">
+/** 应用设置：主题、数据目录、数据管理与版本信息。菜单 / 分类 / 布局在「设置」子菜单中维护。 */
 import { ref, onMounted, onUnmounted } from 'vue'
-import { useSettingsStore } from '../stores/settingsStore'
-import { useWorkbenchStore } from '../stores/workbenchStore'
-import { ipcClient } from '../ipc/client'
-import { useToast } from '../composables/useToast'
-import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../shared/types/workbench-menu'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { useWorkbenchStore } from '../../stores/workbenchStore'
+import { ipcClient } from '../../ipc/client'
+import { useToast } from '../../composables/useToast'
+import SettingsPageShell from '../../components/settings/SettingsPageShell.vue'
 
 const settingsStore = useSettingsStore()
 const workbench = useWorkbenchStore()
@@ -24,34 +25,12 @@ const themeItems = [
   { label: '跟随系统', value: 'system' }
 ]
 
-/** 菜单栏显示配置：与「工作台设置」页共用同一 app_settings 真源 */
-const positionItems = [
-  { label: '左侧侧栏', value: 'left' },
-  { label: '顶部横向', value: 'top' },
-  { label: '悬浮玻璃', value: 'floating' }
-]
-const densityItems = [
-  { label: '图标 + 文字', value: 'detailed' },
-  { label: '仅图标（收起）', value: 'icons' },
-  { label: '仅文字', value: 'text' }
-]
-
 function saveTheme(theme: 'dark' | 'light' | 'system'): void {
   void settingsStore.setTheme(theme)
 }
 
-async function saveMenuPosition(value: string): Promise<void> {
-  const ok = await workbench.setMenuLayout({ menuPosition: value as WorkbenchMenuPosition })
-  notify(ok ? '菜单栏位置已更新' : '保存失败', ok ? 'success' : 'error')
-}
-
-async function saveMenuDensity(value: string): Promise<void> {
-  const ok = await workbench.setMenuLayout({ menuDensity: value as WorkbenchMenuDensity })
-  notify(ok ? '显示密度已更新' : '保存失败', ok ? 'success' : 'error')
-}
-
 function resetSettings(): void {
-  // settingsStore.reset() 已统一写回 theme / pinnedTools / sidebarPinned /
+  // settingsStore.reset() 统一写回 theme / pinnedTools / sidebarPinned /
   // menuPosition / menuDensity / sidebarCollapsed，不再重复发 IPC 造成覆盖
   void settingsStore.reset()
   notify('已重置所有设置')
@@ -134,7 +113,7 @@ function applyUpdateResult(
 }
 
 onMounted(() => {
-  loadDataDir()
+  void loadDataDir()
   ipcClient.onUpdateNotAvailable(() => applyUpdateResult('latest'))
   ipcClient.onUpdateAvailable((info) => applyUpdateResult('available', info.version))
   ipcClient.onUpdateError(() => applyUpdateResult('error'))
@@ -148,11 +127,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="p-7 overflow-y-auto h-full max-w-3xl" :style="{ color: 'var(--text-primary)' }">
-    <h1 class="text-2xl font-bold mb-8" :style="{ color: 'var(--text-primary)' }">设置</h1>
-
+  <SettingsPageShell
+    title="应用设置"
+    description="主题、数据目录、数据管理与版本信息。菜单项、工具分类和菜单栏显示请在「设置」下的子菜单中维护。"
+    badge="应用级配置"
+    narrow
+  >
     <!-- 外观设置 -->
-    <section class="mb-8">
+    <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-sun" class="w-5 h-5" />
         外观设置
@@ -177,56 +159,8 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 菜单栏显示（工作台设置页也提供同一份配置，共用 app_settings 真源） -->
-    <section class="mb-8">
-      <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
-        <UIcon name="i-heroicons-bars-3" class="w-5 h-5" />
-        菜单栏显示
-      </h2>
-      <div class="rounded-xl p-5 border space-y-4" :style="{
-        backgroundColor: 'var(--bg-card)',
-        borderColor: 'var(--border)'
-      }">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <p class="text-sm font-medium" :style="{ color: 'var(--text-primary)' }">显示位置</p>
-            <p class="text-xs mt-1" :style="{ color: 'var(--text-secondary)' }">
-              左侧侧栏 / 顶部横向 / 悬浮玻璃；悬浮玻璃脱离布局流，工具页也常驻
-            </p>
-          </div>
-          <select
-            :value="settingsStore.menuPosition.value"
-            class="h-9 w-40 shrink-0 cursor-pointer rounded-lg border px-2 text-sm outline-none"
-            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            @change="saveMenuPosition(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="item in positionItems" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-        </div>
-        <div class="flex items-center justify-between gap-3 border-t pt-4" :style="{ borderColor: 'var(--border)' }">
-          <div>
-            <p class="text-sm font-medium" :style="{ color: 'var(--text-primary)' }">显示方式</p>
-            <p class="text-xs mt-1" :style="{ color: 'var(--text-secondary)' }">
-              图标+文字 / 仅图标（即收起）/ 仅文字
-            </p>
-          </div>
-          <select
-            :value="settingsStore.menuDensity.value"
-            class="h-9 w-40 shrink-0 cursor-pointer rounded-lg border px-2 text-sm outline-none"
-            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            @change="saveMenuDensity(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="item in densityItems" :key="item.value" :value="item.value">{{ item.label }}</option>
-          </select>
-        </div>
-        <p class="text-xs" :style="{ color: 'var(--text-muted)' }">
-          菜单项与工具分类的增删、改名、排序、显隐维护在「工作台设置」页；这些配置都存在 workbench.db。
-        </p>
-      </div>
-    </section>
-
     <!-- 数据存储目录 -->
-    <section class="mb-8">
+    <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-folder" class="w-5 h-5" />
         数据存储目录
@@ -267,8 +201,8 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 数据管理（只保留应用级操作；工作台配置已迁到工具管理页） -->
-    <section class="mb-8">
+    <!-- 数据管理 -->
+    <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-trash" class="w-5 h-5" />
         数据管理
@@ -280,7 +214,8 @@ onUnmounted(() => {
         <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">清空工具数据</p>
         <p class="text-xs mb-4" :style="{ color: 'var(--text-secondary)' }">
           删除所有工具存储的历史记录和缓存数据。不影响工具启用状态、分类归属、菜单项、展示信息与工作台配置；
-          「工具最大历史记录」等工作台设置请到「工具管理」页调整，菜单与分类维护请到「工作台设置」页。
+          「工具最大历史记录」请到「工具管理」页调整，菜单与分类请到「设置 → 菜单项管理 / 工具分类维护」，
+          菜单栏显示请到「设置 → 菜单栏显示」。
         </p>
         <div class="flex items-center gap-3">
           <UButton
@@ -298,7 +233,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 关于 -->
-    <section class="mb-8">
+    <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-information-circle" class="w-5 h-5" />
         关于
@@ -311,7 +246,6 @@ onUnmounted(() => {
         <p>筱筱的工具箱 v1.0.11</p>
         <p class="mt-2">个人工作台 · 工具集合</p>
 
-        <!-- 检查更新 -->
         <div class="flex items-center justify-between mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">
           <div>
             <p class="text-sm font-medium" :style="{ color: 'var(--text-primary)' }">检查更新</p>
@@ -330,9 +264,8 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 重置 -->
     <UButton color="error" variant="outline" @click="resetSettings">
       重置所有设置
     </UButton>
-  </div>
+  </SettingsPageShell>
 </template>

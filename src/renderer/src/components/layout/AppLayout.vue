@@ -97,7 +97,6 @@ const floatingBarProps = computed(() => ({
       @toggle-current-pin="nav.toggleCurrentPin"
       @back="nav.back"
       @toggle-theme="toggleTheme"
-      @open-settings="nav.openSettings"
     />
 
     <div class="flex min-h-0 flex-1 overflow-hidden" :class="floating ? 'pt-20' : ''">

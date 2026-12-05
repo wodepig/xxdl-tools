@@ -87,6 +87,13 @@ function routeName(v: unknown): WorkbenchMenuRouteName | null | undefined {
   return isAllowedRouteName(v) ? v : undefined
 }
 
+/** 父菜单 id：空表示一级菜单；非法 id 直接拒绝写入（成环/三级由 repository 兜底清理） */
+function parentId(v: unknown): string | null | undefined {
+  if (v === null || v === undefined || v === '') return null
+  const s = str(v).trim()
+  return ID_RE.test(s) && s !== 'all' ? s : undefined
+}
+
 /** 返回 null 表示整体校验失败；id / code 为空串等价于 isNew=true（渲染层只传空 id） */
 function parseMenuItem(raw: unknown): MenuItemInput | null {
   if (!isObj(raw)) return null
@@ -95,6 +102,7 @@ function parseMenuItem(raw: unknown): MenuItemInput | null {
   const lbl = label(raw.label)
   const ic = icon(raw.icon)
   const rn = routeName(raw.routeName)
+  const pid = parentId(raw.parentId)
   const group = GROUPS.includes(raw.group as WorkbenchMenuGroup)
     ? (raw.group as WorkbenchMenuGroup)
     : null
@@ -104,6 +112,7 @@ function parseMenuItem(raw: unknown): MenuItemInput | null {
     lbl === null ||
     ic === null ||
     rn === undefined ||
+    pid === undefined ||
     group === null ||
     so === null ||
     !isBool(raw.visible) ||
@@ -119,6 +128,7 @@ function parseMenuItem(raw: unknown): MenuItemInput | null {
     label: lbl,
     icon: ic,
     routeName: rn,
+    parentId: pid,
     group,
     sortOrder: so,
     visible: raw.visible,

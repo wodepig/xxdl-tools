@@ -28,6 +28,7 @@ type MenuItemRow = {
   label: string
   icon: string
   route_name: string | null
+  parent_id: string | null
   group_name: string
   sort_order: number
   visible: number
@@ -58,6 +59,7 @@ export interface MenuItemInput {
   label: string
   icon: string
   routeName: WorkbenchMenuRouteName | null
+  parentId: string | null
   group: WorkbenchMenuGroup
   sortOrder: number
   visible: boolean
@@ -81,6 +83,7 @@ function toMenuItem(row: MenuItemRow): WorkbenchMenuItem {
     label: row.label,
     icon: row.icon,
     routeName: (row.route_name ?? null) as WorkbenchMenuRouteName | null,
+    parentId: row.parent_id ?? null,
     group: row.group_name as WorkbenchMenuGroup,
     sortOrder: row.sort_order,
     visible: !!row.visible,
@@ -122,6 +125,7 @@ function menuCustomized(def: WorkbenchMenuItem | undefined, i: MenuItemInput): b
     def.label !== i.label ||
     def.icon !== i.icon ||
     def.routeName !== i.routeName ||
+    def.parentId !== i.parentId ||
     def.group !== i.group ||
     def.sortOrder !== i.sortOrder ||
     def.badge !== i.badge ||
@@ -174,6 +178,25 @@ export function categoryExists(code: string): boolean {
 // ——— 写 ———
 
 /**
+ * 只支持一级 / 两级菜单：父子成环、指向不存在项、出现三级嵌套的 parent_id 一律清空。
+ * 在整批写入后调用，保证无论客户端传了什么组合，DB 里都不会出现孤儿或三级菜单。
+ */
+function normalizeParentLinks(db: ReturnType<typeof getDb>, t: number): void {
+  const rows = db.prepare('SELECT id, parent_id FROM menu_items').all() as unknown as {
+    id: string
+    parent_id: string | null
+  }[]
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  const clear = db.prepare('UPDATE menu_items SET parent_id = NULL, updated_at = ? WHERE id = ?')
+  for (const r of rows) {
+    const pid = r.parent_id
+    if (!pid) continue
+    const parent = byId.get(pid)
+    if (!parent || pid === r.id || parent.parent_id) clear.run(t, r.id)
+  }
+}
+
+/**
  * 整批替换菜单项：
  *  - 内置项（builtin=1）永不删除；不在提交列表里则保持 DB 现值不动。
  *  - 自定义项（builtin=0）不在提交列表里则删除。
@@ -189,13 +212,14 @@ export function replaceMenuItems(inputs: MenuItemInput[]): WorkbenchMenuItem[] {
 
     const upsert = db.prepare(
       `INSERT INTO menu_items
-       (id, label, icon, route_name, group_name, sort_order, visible, disabled,
+       (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled,
         badge, accent_color, builtin, customized, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          label = excluded.label,
          icon = excluded.icon,
          route_name = excluded.route_name,
+         parent_id = excluded.parent_id,
          group_name = excluded.group_name,
          sort_order = excluded.sort_order,
          visible = excluded.visible,
@@ -221,6 +245,7 @@ export function replaceMenuItems(inputs: MenuItemInput[]): WorkbenchMenuItem[] {
         i.label,
         i.icon,
         i.routeName,
+        i.parentId,
         i.group,
         i.sortOrder,
         i.visible ? 1 : 0,
@@ -240,6 +265,7 @@ export function replaceMenuItems(inputs: MenuItemInput[]): WorkbenchMenuItem[] {
     for (const r of existing) {
       if (!r.builtin && !keepIds.has(r.id)) del.run(r.id)
     }
+    normalizeParentLinks(db, t)
     return listMenuItems()
   })
 }
@@ -259,12 +285,13 @@ export function resetMenuItems(): WorkbenchMenuItem[] {
     db.prepare('DELETE FROM menu_items WHERE builtin = 0').run()
     const put = db.prepare(
       `INSERT INTO menu_items
-       (id, label, icon, route_name, group_name, sort_order, visible, disabled,
+       (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled,
         badge, accent_color, builtin, customized, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          label = excluded.label, icon = excluded.icon,
-         route_name = excluded.route_name, group_name = excluded.group_name,
+         route_name = excluded.route_name, parent_id = excluded.parent_id,
+         group_name = excluded.group_name,
          sort_order = excluded.sort_order, visible = excluded.visible,
          disabled = excluded.disabled, badge = excluded.badge,
          accent_color = excluded.accent_color, customized = 0,
@@ -276,6 +303,7 @@ export function resetMenuItems(): WorkbenchMenuItem[] {
         m.label,
         m.icon,
         m.routeName,
+        m.parentId,
         m.group,
         m.sortOrder,
         m.visible ? 1 : 0,

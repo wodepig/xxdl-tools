@@ -17,6 +17,8 @@ function useSettingsStoreInternal() {
   const sidebarPinned = ref(false)
   const menuPosition = ref<WorkbenchMenuPosition>('left')
   const menuDensity = ref<WorkbenchMenuDensity>('detailed')
+  /** 菜单栏「工具分类」区块的总开关；缺失时按默认开启 */
+  const showToolCategories = ref(true)
   /** 已固定的工具 id 列表（按固定顺序排列，新固定的追加到末尾） */
   const pinnedTools = ref<string[]>([])
   const loaded = ref(false)
@@ -37,6 +39,7 @@ function useSettingsStoreInternal() {
         menuDensity.value = settings.menuDensity ?? (settings.sidebarCollapsed ? 'icons' : 'detailed')
         sidebarCollapsed.value = menuDensity.value === 'icons'
         sidebarPinned.value = settings.sidebarPinned ?? false
+        showToolCategories.value = settings.showToolCategories !== false
         pinnedTools.value = Array.isArray(settings.pinnedTools) ? [...settings.pinnedTools] : []
         loaded.value = true
         console.log('[settingsStore] Settings applied, theme:', theme.value)
@@ -66,6 +69,7 @@ function useSettingsStoreInternal() {
         sidebarPinned: sidebarPinned.value,
         menuPosition: menuPosition.value,
         menuDensity: menuDensity.value,
+        showToolCategories: showToolCategories.value,
         pinnedTools: [...pinnedTools.value]
       })
     } catch (err) {
@@ -113,6 +117,12 @@ function useSettingsStoreInternal() {
     await saveSettings()
   }
 
+  /** 工具分类区块总开关：关闭后三种菜单栏位置的分类区都隐藏 */
+  async function setShowToolCategories(next: boolean): Promise<void> {
+    showToolCategories.value = next
+    await saveSettings()
+  }
+
   /** 收起/展开快捷切换：detailed ↔ icons；text 态收起进 icons、再展开回 detailed */
   async function toggleMenuCollapsed(): Promise<void> {
     const next: WorkbenchMenuDensity = menuDensity.value === 'icons' ? 'detailed' : 'icons'
@@ -136,6 +146,7 @@ function useSettingsStoreInternal() {
     menuPosition.value = 'left'
     menuDensity.value = 'detailed'
     sidebarCollapsed.value = false
+    showToolCategories.value = true
     pinnedTools.value = []
     await saveSettings()
   }
@@ -146,6 +157,7 @@ function useSettingsStoreInternal() {
     sidebarPinned,
     menuPosition,
     menuDensity,
+    showToolCategories,
     pinnedTools,
     loaded,
     loadSettings,
@@ -155,6 +167,7 @@ function useSettingsStoreInternal() {
     toggleSidebarPin,
     setMenuDensity,
     setMenuPosition,
+    setShowToolCategories,
     toggleMenuCollapsed,
     isToolPinned,
     toggleToolPinned,

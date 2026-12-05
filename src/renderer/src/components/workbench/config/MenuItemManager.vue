@@ -34,19 +34,66 @@ const resetOpen = ref(false)
 const builtinCount = computed(() => draft.value.filter((m) => m.builtin).length)
 const customCount = computed(() => draft.value.filter((m) => !m.builtin).length)
 
+/** 已有子项的一级菜单：不能变成别人的子项，避免出现三级 */
+const parentIds = computed(() => new Set(draft.value.map((m) => m.parentId).filter(Boolean) as string[]))
+const editingHasChildren = computed(() =>
+  !!editingItem.value?.id && parentIds.value.has(editingItem.value.id)
+)
+function parentOptionsFor(item: WorkbenchMenuItem | null): { id: string; label: string }[] {
+  if (!item || (item.id && parentIds.value.has(item.id))) return []
+  return draft.value
+    .filter((m) => !m.parentId && m.id !== item.id)
+    .map((m) => ({ id: m.id, label: m.label }))
+}
+function parentLabel(id: string | null): string {
+  if (!id) return '一级菜单'
+  return `二级 · 上级「${draft.value.find((m) => m.id === id)?.label ?? id}」`
+}
+
 /** 两边都按 id 排序后比较，避免 DB 返回顺序（SQL group_name 字母序）与展示顺序不同导致误判 dirty */
 function signature(list: WorkbenchMenuItem[]): string {
   return JSON.stringify(list.slice().sort((a, b) => a.id.localeCompare(b.id)))
 }
 const dirty = computed(() => signature(draft.value) !== signature(workbench.menuItems.value))
 
+/** 层级顺序：一级项按分组 / order 排，二级项紧跟自己的父项（不在列表里平铺） */
 function sortDraft(list: WorkbenchMenuItem[]): WorkbenchMenuItem[] {
-  return list.slice().sort(
-    (a, b) =>
-      WORKBENCH_MENU_GROUP_ORDER[a.group] - WORKBENCH_MENU_GROUP_ORDER[b.group] ||
-      a.sortOrder - b.sortOrder ||
-      a.id.localeCompare(b.id)
-  )
+  const byOrder = (a: WorkbenchMenuItem, b: WorkbenchMenuItem): number =>
+    a.sortOrder - b.sortOrder || a.id.localeCompare(b.id)
+  const byGroup = (a: WorkbenchMenuItem, b: WorkbenchMenuItem): number =>
+    WORKBENCH_MENU_GROUP_ORDER[a.group] - WORKBENCH_MENU_GROUP_ORDER[b.group] || byOrder(a, b)
+
+  const ids = new Set(list.map((m) => m.id))
+  // 父项不存在的二级项暂按一级展示；保存时主进程会清理孤儿
+  const roots = list.filter((m) => !m.parentId || !ids.has(m.parentId)).sort(byGroup)
+  const result: WorkbenchMenuItem[] = []
+  for (const root of roots) {
+    result.push(root)
+    const children = list.filter((m) => m.parentId === root.id).sort(byOrder)
+    result.push(...children)
+  }
+  return result
+}
+
+/**
+ * 层级列表的移动落点：
+ * - 一级项跳过整块子项，只与其他一级项换位；
+ * - 二级项只在同父兄弟之间移动，不能跑到别人下面。
+ */
+function resolveTarget(items: WorkbenchMenuItem[], from: number, to: number): number {
+  const item = items[from]
+  if (!item) return -1
+  const step = to < from ? -1 : 1
+  let target = to
+  while (target >= 0 && target < items.length) {
+    const candidate = items[target]
+    const ok = item.parentId
+      ? candidate.parentId === item.parentId
+      : !candidate.parentId
+    if (ok) return target
+    target += step
+  }
+  return -1
 }
 
 function syncFromStore(): void {
@@ -62,9 +109,32 @@ onMounted(async () => {
   syncFromStore()
 })
 
+/** 通用排序组件只搬动单行；一级项换位后把它的子项整块跟过去 */
+function restoreHierarchy(list: WorkbenchMenuItem[]): WorkbenchMenuItem[] {
+  const ids = new Set(list.map((m) => m.id))
+  const children = new Map<string, WorkbenchMenuItem[]>()
+  for (const m of list) {
+    if (!m.parentId) continue
+    const arr = children.get(m.parentId) ?? []
+    arr.push(m)
+    children.set(m.parentId, arr)
+  }
+  const result: WorkbenchMenuItem[] = []
+  for (const m of list) {
+    if (m.parentId) continue
+    result.push(m)
+    result.push(...(children.get(m.id) ?? []))
+  }
+  // 父项不存在的二级项先保留在末尾，保存时由主进程清理
+  for (const m of list) {
+    if (m.parentId && !ids.has(m.parentId)) result.push(m)
+  }
+  return result
+}
+
 function onReorder(next: WorkbenchMenuItem[]): void {
-  // 顺序即 sortOrder：按新数组顺序重算，保存后由主进程落库
-  draft.value = next.map((m, i) => ({ ...m, sortOrder: i * 10 }))
+  // 顺序即 sortOrder：按层级顺序重算，保存后由主进程落库
+  draft.value = restoreHierarchy(next).map((m, i) => ({ ...m, sortOrder: i * 10 }))
 }
 
 function addNew(): void {
@@ -74,6 +144,7 @@ function addNew(): void {
     label: '新菜单项',
     icon: 'i-heroicons-squares-2x2',
     routeName: null,
+    parentId: null,
     group: 'main',
     sortOrder: maxOrder + 10,
     visible: true,
@@ -152,7 +223,7 @@ async function confirmReset(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-4">
-    <ActionBar :hint="`共 ${draft.length} 项（内置 ${builtinCount} / 自定义 ${customCount}）· 上下箭头调整顺序，改动需点保存`">
+    <ActionBar :hint="`共 ${draft.length} 项（内置 ${builtinCount} / 自定义 ${customCount}）· 二级菜单缩进显示在所属一级菜单下方，上下箭头调整顺序，改动需点保存`">
       <template #extra>
         <span
           v-if="dirty"
@@ -171,9 +242,18 @@ async function confirmReset(): Promise<void> {
       </UButton>
     </ActionBar>
 
-    <SortableList :items="draft" :get-key="menuKey" @reorder="onReorder">
+    <SortableList
+      :items="draft"
+      :get-key="menuKey"
+      :resolve-target="resolveTarget"
+      @reorder="onReorder"
+    >
       <template #row="{ item, index }">
-        <div class="flex items-center gap-3">
+        <div
+          class="flex items-center gap-3"
+          :class="item.parentId ? 'ml-6 border-l pl-3' : ''"
+          :style="item.parentId ? { borderColor: 'var(--border)' } : {}"
+        >
           <div
             class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
             :style="{ backgroundColor: 'var(--bg-card-hover)', color: item.accentColor || 'var(--text-primary)' }"
@@ -210,11 +290,19 @@ async function confirmReset(): Promise<void> {
               >
                 置灰
               </span>
+              <span
+                v-if="item.parentId"
+                class="rounded px-1.5 py-0.5 text-[10px]"
+                style="background-color: rgba(99, 102, 241, 0.12); color: #818cf8"
+              >
+                二级
+              </span>
               <span v-if="item.badge" class="text-[10px]" :style="{ color: 'var(--text-muted)' }">
                 {{ item.badge }}
               </span>
             </div>
             <p class="mt-0.5 truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
+              {{ parentLabel(item.parentId) }} ·
               {{ WORKBENCH_MENU_GROUP_LABELS[item.group] }} ·
               {{ item.routeName || '不跳转' }} · {{ item.id || '新项（保存后生成 ID）' }}
             </p>
@@ -261,6 +349,8 @@ async function confirmReset(): Promise<void> {
       :open="editorOpen"
       :item="editingItem"
       :is-new="editorIsNew"
+      :parent-options="parentOptionsFor(editingItem)"
+      :has-children="editingHasChildren"
       @close="editorOpen = false"
       @submit="onEditorSubmit"
     />
@@ -278,7 +368,7 @@ async function confirmReset(): Promise<void> {
     <ConfirmDialog
       :open="resetOpen"
       title="恢复默认菜单？"
-      message="所有自定义菜单项会被删除，7 个内置项的名称、图标、分组、顺序与显隐恢复初始值。此操作立即生效，不可撤销。"
+      message="所有自定义菜单项会被删除，10 个内置项的名称、图标、分组、顺序、上下级与显隐恢复初始值。此操作立即生效，不可撤销。"
       confirm-text="恢复默认"
       danger
       :loading="resetting"

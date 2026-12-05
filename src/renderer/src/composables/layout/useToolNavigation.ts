@@ -50,7 +50,9 @@ export function useToolNavigation(markKeepOpen: () => void) {
     'dashboard',
     'tool-manage',
     'settings',
-    'workbench-settings'
+    'settings-menu-items',
+    'settings-categories',
+    'settings-layout'
   ])
   function navigate(routeName: string, query?: LocationQueryRaw): void {
     if (!ROUTE_WHITELIST.has(routeName)) return

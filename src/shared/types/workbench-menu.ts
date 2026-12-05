@@ -1,9 +1,9 @@
 /**
- * 工作台「菜单 / 菜单管理」正式契约（本期转正）。
+ * 工作台「菜单 / 菜单管理」正式契约。
  *
  * 数据落 workbench.db 的 `menu_items` / `menu_categories` 两张表，布局配置落
  * `workbench_config.app_settings`。主进程注册 7 个 workbench-menu:* handler，
- * 渲染层通过 ipcClient.workbenchMenu 读写，工作台设置页做维护 UI。
+ * 渲染层通过 ipcClient.workbenchMenu 读写，设置 → 菜单项管理页做维护 UI。
  *
  * 单一真源说明：
  *  - 菜单项、分类的展示元数据以本文件的 DEFAULT_* 作为「首次 seed 默认值」，
@@ -35,10 +35,15 @@ export type WorkbenchMenuRouteName =
   | 'dashboard'
   | 'tool-manage'
   | 'settings'
-  | 'workbench-settings'
+  | 'settings-menu-items'
+  | 'settings-categories'
+  | 'settings-layout'
   | 'todo'
   | 'task'
   | 'project'
+
+/** 「设置」父菜单的稳定 id；其下挂 4 个二级子菜单 */
+export const WORKBENCH_SETTINGS_MENU_ID = 'settings'
 
 /** 菜单栏显示位置：左侧侧栏 / 顶部横向 / 顶部毛玻璃悬浮 */
 export type WorkbenchMenuPosition = 'left' | 'top' | 'floating'
@@ -55,6 +60,8 @@ export interface WorkbenchMenuItem {
   icon: string
   /** 已实现页面的 route name；future / 自定义占位为 null */
   routeName: WorkbenchMenuRouteName | null
+  /** 父菜单 id；null 表示一级菜单，非空表示二级子菜单（当前只支持两级） */
+  parentId: string | null
   group: WorkbenchMenuGroup
   sortOrder: number
   visible: boolean
@@ -99,8 +106,8 @@ export interface WorkbenchMenuConfig {
   version: number
 }
 
-/** 契约版本（与 DB 的 schema 版本无关） */
-export const WORKBENCH_MENU_CONFIG_VERSION = 1
+/** 契约版本（与 DB 的 schema 版本无关）；v2 增加 parentId 与设置子菜单 */
+export const WORKBENCH_MENU_CONFIG_VERSION = 2
 
 /** 写操作统一返回：ok + 回传全量；分类删除额外回传工具清单供 store 覆盖 */
 export interface WorkbenchMenuResult {
@@ -128,21 +135,24 @@ export const WORKBENCH_MENU_GROUP_LABELS: Record<WorkbenchMenuGroup, string> = {
   system: '系统'
 }
 
-/** 主进程路由白名单：自定义菜单项只能指向这 4 个已实现页面（或 null） */
+/** 主进程路由白名单：自定义菜单项只能指向这 6 个已实现页面（或 null） */
 export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'dashboard',
   'tool-manage',
   'settings',
-  'workbench-settings'
+  'settings-menu-items',
+  'settings-categories',
+  'settings-layout'
 ]
 
-/** 首次 seed 的 7 项内置菜单（保留原 6 项，新增「工作台设置」） */
+/** 首次 seed 的 10 项内置菜单：5 个主项 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
     label: '工作台',
     icon: 'i-heroicons-squares-2x2',
     routeName: 'dashboard',
+    parentId: null,
     group: 'main',
     sortOrder: 0,
     visible: true,
@@ -157,6 +167,7 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     label: '工具管理',
     icon: 'i-heroicons-wrench-screwdriver',
     routeName: 'tool-manage',
+    parentId: null,
     group: 'main',
     sortOrder: 1,
     visible: true,
@@ -171,6 +182,7 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     label: '待办',
     icon: 'i-heroicons-check-circle',
     routeName: null,
+    parentId: null,
     group: 'future',
     sortOrder: 10,
     visible: true,
@@ -185,6 +197,7 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     label: '任务',
     icon: 'i-heroicons-clipboard-document-list',
     routeName: null,
+    parentId: null,
     group: 'future',
     sortOrder: 11,
     visible: true,
@@ -199,6 +212,7 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     label: '项目',
     icon: 'i-heroicons-folder',
     routeName: null,
+    parentId: null,
     group: 'future',
     sortOrder: 12,
     visible: true,
@@ -212,7 +226,8 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     id: 'settings',
     label: '设置',
     icon: 'i-heroicons-cog-6-tooth',
-    routeName: 'settings',
+    routeName: null,
+    parentId: null,
     group: 'system',
     sortOrder: 20,
     visible: true,
@@ -223,12 +238,58 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     customized: false
   },
   {
-    id: 'workbench-settings',
-    label: '工作台设置',
-    icon: 'i-heroicons-adjustments-horizontal',
-    routeName: 'workbench-settings',
+    id: 'settings-app',
+    label: '应用设置',
+    icon: 'i-heroicons-cog-6-tooth',
+    routeName: 'settings',
+    parentId: 'settings',
     group: 'system',
     sortOrder: 21,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'settings-menu-items',
+    label: '菜单项管理',
+    icon: 'i-heroicons-bars-3-bottom-left',
+    routeName: 'settings-menu-items',
+    parentId: 'settings',
+    group: 'system',
+    sortOrder: 22,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'settings-categories',
+    label: '工具分类维护',
+    icon: 'i-heroicons-tag',
+    routeName: 'settings-categories',
+    parentId: 'settings',
+    group: 'system',
+    sortOrder: 23,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'settings-layout',
+    label: '菜单栏显示',
+    icon: 'i-heroicons-adjustments-horizontal',
+    routeName: 'settings-layout',
+    parentId: 'settings',
+    group: 'system',
+    sortOrder: 24,
     visible: true,
     disabled: false,
     badge: null,

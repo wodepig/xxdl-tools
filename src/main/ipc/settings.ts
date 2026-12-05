@@ -46,6 +46,10 @@ function sanitize(partial: unknown): Partial<AppSettings> | null {
     if (typeof p.menuDensity !== 'string' || !MENU_DENSITIES.includes(p.menuDensity)) return null
     out.menuDensity = p.menuDensity as AppSettings['menuDensity']
   }
+  if (p.showToolCategories !== undefined) {
+    if (typeof p.showToolCategories !== 'boolean') return null
+    out.showToolCategories = p.showToolCategories
+  }
   return out
 }
 

@@ -119,7 +119,7 @@ const collapsedLabel = computed(() => (iconsOnly.value ? '展开菜单栏' : '�
       :pinned-tool-ids="pinnedToolIds"
       :active-tool-id="activeToolId"
       :show-pinned="false"
-      class="min-w-0 flex-1 overflow-x-auto"
+      class="min-w-0 flex-1"
       @navigate="emit('navigate', $event)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"

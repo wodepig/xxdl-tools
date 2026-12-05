@@ -5,6 +5,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
+import { useSettingsStore } from '../../../stores/settingsStore'
 import { useToast } from '../../../composables/useToast'
 import type { WorkbenchCategory } from '../../../../../shared/types/workbench-menu'
 import SortableList from './SortableList.vue'
@@ -13,12 +14,14 @@ import ConfirmDialog from './ConfirmDialog.vue'
 import ActionBar from '../../common/ActionBar.vue'
 
 const workbench = useWorkbenchStore()
+const settingsStore = useSettingsStore()
 const { notify } = useToast()
 
 const draft = ref<WorkbenchCategory[]>([])
 const saving = ref(false)
 const deleting = ref(false)
 const resetting = ref(false)
+const switching = ref(false)
 
 const editorOpen = ref(false)
 const editorIsNew = ref(false)
@@ -96,6 +99,22 @@ function toggleShowInMenu(index: number, e: Event): void {
   draft.value = draft.value.map((c, i) => (i === index ? { ...c, showInMenu: checked } : c))
 }
 
+/** 总开关立即落 app_settings；先确保设置已从数据库读完，避免被加载覆盖 */
+async function toggleCategoryBlock(e: Event): Promise<void> {
+  if (switching.value) return
+  const checked = (e.target as HTMLInputElement).checked
+  switching.value = true
+  try {
+    await settingsStore.loadSettings()
+    await settingsStore.setShowToolCategories(checked)
+    notify(checked ? '菜单栏已显示工具分类' : '菜单栏已隐藏工具分类')
+  } catch {
+    notify('总开关保存失败', 'error')
+  } finally {
+    switching.value = false
+  }
+}
+
 async function save(): Promise<void> {
   if (!dirty.value) {
     notify('没有需要保存的修改')
@@ -153,6 +172,37 @@ async function confirmReset(): Promise<void> {
 
 <template>
   <div class="flex flex-col gap-4">
+    <!-- 菜单栏工具分类总开关：关闭后左侧 / 顶部 / 悬浮菜单栏都不再显示分类区块 -->
+    <div
+      class="rounded-xl border p-4"
+      :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
+    >
+      <div class="flex items-center justify-between gap-4">
+        <div class="min-w-0">
+          <p class="text-[13px] font-medium" :style="{ color: 'var(--text-primary)' }">
+            左侧菜单 · 工具分类总体开关
+          </p>
+          <p class="mt-1 text-[11px] leading-relaxed" :style="{ color: 'var(--text-muted)' }">
+            关闭后菜单栏不再显示「工具分类」区块（含「全部工具」）；下面的单个分类「菜单栏」开关仍然保留，
+            重新打开总开关时按各自的开关恢复显示。此开关立即生效并入库。
+          </p>
+        </div>
+        <label
+          class="flex shrink-0 cursor-pointer items-center gap-2 text-[12px]"
+          :style="{ color: 'var(--text-secondary)' }"
+        >
+          <input
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-indigo-500 disabled:cursor-wait"
+            :checked="settingsStore.showToolCategories.value"
+            :disabled="switching"
+            @change="toggleCategoryBlock"
+          />
+          显示
+        </label>
+      </div>
+    </div>
+
     <ActionBar :hint="`共 ${draft.length} 个分类（内置 ${builtinCount} / 自定义 ${customCount}）· 删除会立即生效并刷新列表`">
       <template #extra>
         <span

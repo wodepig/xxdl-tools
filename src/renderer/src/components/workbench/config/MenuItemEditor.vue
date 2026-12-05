@@ -28,7 +28,9 @@ const ICON_CHOICES = [
   'i-heroicons-bolt',
   'i-heroicons-link',
   'i-heroicons-archive-box',
-  'i-heroicons-queue-list'
+  'i-heroicons-queue-list',
+  'i-heroicons-bars-3-bottom-left',
+  'i-heroicons-tag'
 ]
 
 const ROUTE_CHOICES: { label: string; value: string }[] = [
@@ -36,7 +38,9 @@ const ROUTE_CHOICES: { label: string; value: string }[] = [
   { label: '工作台 · dashboard', value: 'dashboard' },
   { label: '工具管理 · tool-manage', value: 'tool-manage' },
   { label: '应用设置 · settings', value: 'settings' },
-  { label: '工作台设置 · workbench-settings', value: 'workbench-settings' }
+  { label: '菜单项管理 · settings-menu-items', value: 'settings-menu-items' },
+  { label: '工具分类维护 · settings-categories', value: 'settings-categories' },
+  { label: '菜单栏显示 · settings-layout', value: 'settings-layout' }
 ]
 
 const GROUP_CHOICES: { label: string; value: WorkbenchMenuGroup }[] = [
@@ -46,8 +50,16 @@ const GROUP_CHOICES: { label: string; value: WorkbenchMenuGroup }[] = [
 ]
 
 const props = withDefaults(
-  defineProps<{ open: boolean; item: WorkbenchMenuItem | null; isNew?: boolean }>(),
-  { isNew: false }
+  defineProps<{
+    open: boolean
+    item: WorkbenchMenuItem | null
+    isNew?: boolean
+    /** 可作为上级的一级菜单（由管理页计算，排除自身 / 已有子项 / 二级项） */
+    parentOptions?: { id: string; label: string }[]
+    /** 当前项已有子项：不允许再挂到别人下面，避免出现三级菜单 */
+    hasChildren?: boolean
+  }>(),
+  { isNew: false, parentOptions: () => [], hasChildren: false }
 )
 const emit = defineEmits<{ close: []; submit: [item: WorkbenchMenuItem] }>()
 
@@ -55,6 +67,7 @@ const form = ref({
   label: '',
   icon: 'i-heroicons-squares-2x2',
   routeName: '',
+  parentId: '',
   group: 'main' as WorkbenchMenuGroup,
   badge: '',
   accentColor: '',
@@ -73,6 +86,7 @@ watch(
       label: it.label,
       icon: it.icon,
       routeName: it.routeName ?? '',
+      parentId: props.hasChildren ? '' : (it.parentId ?? ''),
       group: it.group,
       badge: it.badge ?? '',
       accentColor: it.accentColor ?? '',
@@ -112,6 +126,7 @@ function submit(): void {
     label,
     icon,
     routeName: (form.value.routeName || null) as WorkbenchMenuRouteName | null,
+    parentId: props.hasChildren || !form.value.parentId ? null : form.value.parentId,
     group: form.value.group,
     badge: badge || null,
     accentColor: accentColor || null,
@@ -197,6 +212,24 @@ function submit(): void {
               </option>
             </select>
           </div>
+        </label>
+
+        <label class="flex flex-col gap-1.5">
+          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">
+            上级菜单（留空为一级菜单，当前只支持两级）
+          </span>
+          <select
+            v-model="form.parentId"
+            :disabled="hasChildren"
+            class="h-9 rounded-lg border px-2 text-[13px] outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+          >
+            <option value="">无 · 作为一级菜单</option>
+            <option v-for="p in parentOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
+          </select>
+          <span v-if="hasChildren" class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            该菜单项已有子菜单，不能挂到其他父级下。
+          </span>
         </label>
 
         <div class="grid grid-cols-2 gap-3.5">
