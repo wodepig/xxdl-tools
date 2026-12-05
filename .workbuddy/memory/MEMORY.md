@@ -66,6 +66,14 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / watermark-man
 - 文字水印由渲染层 Canvas 预渲染，贴图用**显式下标** `textImages:{index,path}[]` 传主进程（别靠数组位置）；`prepareWatermarkSources()` 结果可跨图复用，批量只算一次。
 - 预设 UI 三件套：维护只在 watermark-manager（`WatermarkPresetForm.vue`），两个加水印工具只挂 `WatermarkPresetPicker.vue`，**别再往工具页加编辑入口**；文案走 `utils/watermark-preset-view.ts`。
 
+## 项目与工作管理（2026-12-05 落地，定稿见 docs/plans/09）
+- **不是 tool**，是一级功能域：菜单 `project` 转正（main/enabled），`todo` 占位删除，`task` 占位保留不实现；单路由 `projects`→`project`，页内 Tab（项目列表/详情/资料库/回收站）。
+- 表名 `project_*`（`project` 非 SQLite 关键字，**不加 p_ 前缀**）：project / project_task / project_work_item / project_change / project_asset / project_dict / project_link。`SCHEMA_VERSION` 保持 4，**不写迁移/不 seed/不记版本**，DDL 全在 `GLOBAL_DDL` 的 `CREATE TABLE IF NOT EXISTS`；`project_dict`/`project_link` **只建表不写入不查询**，固定枚举走 `shared/types/project.ts` 的 TS 常量。
+- 契约：`shared/types/project.ts`（类型+枚举+`PROJECT_IPC` 26 channel）；仓储 `main/db/repositories/project.ts`（软删除级联靠**查询时 EXISTS 判上级状态**，不批量改写子记录）；`main/ipc/project.ts` 逐字段白名单；渲染层 `ipc/project.ts` 工厂 + `stores/projectStore.ts` 单例 + `pages/project/index.vue` + `components/project/*` + `assets/project.css`（非 scoped）。
+- **手写主提示词**：`project_work_item.prompt` 是唯一真源，**不自动组装/不模板化/不展开引用**，复制原样输出。`@` 相关逻辑全不做；快捷短语打通只走工具栏按钮（`QuickPhraseBridge.vue`，`listGroups`+`loadGroup` 读取、`saveGroup` create 写入）。
+- `project_id` 可空 = 普通任务/公共资料；本期 UI 只做项目内逻辑。`project_change` 跟随工作项生命周期，不单独软删；资料恢复走 `DELETE_ASSET` 的 `restore:true`。
+- 老库菜单数据是**直接订正**（`UPDATE menu_items ... WHERE id='project'` + `DELETE ... id='todo'`），未写进代码；改前用 `VACUUM INTO` 在 `%TEMP%` 备份。
+
 ## 环境注意
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（WorkBuddy 会话继承该变量会把 Electron 当纯 Node 跑）。
 - **`pnpm build:win` 不带任何镜像变量直接跑**（约 1–2 分钟）；加 `ELECTRON_BUILDER_BINARIES_MIRROR` 会绕过本地缓存卡满 10 分钟 `Timeout awaiting 'request'`。缓存：`%LOCALAPPDATA%\electron-builder\Cache`、`%LOCALAPPDATA%\electron\Cache`。若偶发 `connect ETIMEDOUT 20.205.243.166:443`（GitHub 校验抖动），缓存其实齐全，直接 `pnpm exec electron-builder --win` 重试一次即可成功，不要放开镜像。
