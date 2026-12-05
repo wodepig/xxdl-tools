@@ -10,10 +10,10 @@ Electron 39 + Vue 3.5 + TS 5.9 + electron-vite 5 + @nuxt/ui v4 + tailwind v4，p
 1. 新增工具：shared/tools.ts 注册（Record 编译期全覆盖）→ main/tools/{id}.ts → tools/index.ts 一行 → pages/tools/{id}.vue。运行时以 DB tool_registry LEFT JOIN tool_state 为真源。
 2. SQLite：数据根目录指针 {userData}/xxdl-tools-data-dir.json；工具配置 data:get/set（tool_config 表），set 整对象覆盖。
 3. 发版：package.json version + 设置版本文字 → build:win → commit "update version to X.Y.Z"。
-4. 主题：settingsStore → workbench_config.app_settings，靠 data-theme（dark/light/system）。
+4. 主题：settingsStore → workbench_config.app_settings，靠 data-theme（dark/light/system）；**默认 light**（DevDesk 浅色工作台），main.css/desk.css/project.css 均以 `:root`+`[data-theme='light']` 为浅色、`[data-theme='dark']` 为深色。
 5. 既有大量 console.log，**不要顺手清理**。
 6. 渲染层只用 UButton/UIcon + 原生表单控件，**禁用 UCheckbox/UInput/UTabs/UModal/USlider**（Nuxt runtime 报错）；UIcon/UButton 自动导入，不要手写 import。
-7. 全局 CSS 变量只有 9 个（--bg-base/card/card-hover/sidebar/topbar、--border、--text-primary/secondary/muted）；--bg-elevated/--bg-hover/--primary/--bg-input **未定义禁用**；渐变/阴影硬编码 rgba()。
+7. 全局 CSS 变量只有 9 个（--bg-base/card/card-hover/sidebar/topbar、--border、--text-primary/secondary/muted）；--bg-elevated/--bg-hover/--primary/--bg-input **未定义禁用**；渐变/阴影硬编码 rgba()。新样式另有 `assets/desk.css` 的 `--ds-*` 独立设计系统（浅/深双主题），别混用。
 8. CSP 禁 file:，图片转 base64；图片只走 jimp 5（无 webp）。
 9. IPC 传参禁响应式对象（ipcClient 已 toPlain()）；直接调 ipcRenderer.invoke 会 "could not be cloned"。
 10. 日志 utils/logger.ts（mlog/mwarn/merror），落盘 <根>/logs/xxdl-tools-YYYYMMDD.log；切目录后 resetLoggerCache()。
@@ -41,11 +41,11 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - tool_registry.meta_json/customized 用 ensureColumn() 幂等补列；enabled 三链路：router.beforeEach（末尾 return true 防 TS7030）+ tool-page 校验 + AppLayout。
 - 菜单/分类：menu_items(10 内置两级)+menu_categories(6 内置) INSERT OR IGNORE，customized=1 不覆盖；replaceMenuItems/replaceCategories 整批 diff，normalizeParentLinks() 清孤儿；删分类级联清 category_override。
 - 布局真源=app_settings.menuPosition/menuDensity（left/top/floating × detailed/icons/text）；分类真源 workbenchStore.categories，**不要硬编码 LABELS/META**；虚拟「全部」=all 禁止入库。
-- 菜单栏四组件；顶栏 drag 区域、菜单 no-drag；收起态二级菜单 flyout；横向容器别加 overflow-x-auto；wb-menu-active/wb-submenu 在 MenuBarContent scoped 里别删。
+- **2026-12-05 晚改为 DevDesk 外壳**：`frame:false`（main/index.ts）隐藏系统标题栏；AppTopBar/WorkbenchMenuBar/FloatingMenuBar/MenuBarContent 四个旧组件已删，改为 `DeskSidebar`/`DeskTopBar`/`DeskFloatingBar`/`DeskMenuContent` + `AppLayout` 的 `.ds-app/.ds-topbar/.ds-scroll`；顶栏 drag、交互元素 no-drag；细顶栏含面包屑 + 全局搜索(Ctrl+K) + 主题/设置/窗口控制。三种位置与密度仍以 app_settings 为真源。
 
 ## 项目与工作管理
-- 非 tool；菜单 project / task 均转正（**task=未绑定项目内容**）、todo 删；路由 projects(name project) + tasks(name task)。导航单轴：view(active/archived/trash) + Tab 固定 projects/assets；详情 detailActive 下钻，**2026-12-05 升级为三栏工作台**：顶部单行上下文条（面包屑+项目名+状态+描述）+ 任务 264px / 工作项 / 主提示词三栏各自 overflow-y-auto；index.vue 详情分支 overflow-hidden 提供固定高度。
-- ProjectDetail.vue 参数化：`projectId=null`→未绑定项目模式（过滤 projectId===null、@ 用公共资料、写入 projectId=null）；undefined→项目页；string→指定项目。selected 按作用域过滤防串项。新页面 pages/task/index.vue 固定 active 视图、回收站复用 RecycleBin。无新表/新 IPC/迁移。
+- 非 tool；菜单 **project 转正、task 已删**（2026-12-05 晚由「待办」取代）；路由 `projects`(name project) + `todos`(name todo)。导航单轴：view(active/archived/trash) + Tab 固定 projects/assets；详情 detailActive 下钻，三栏工作台：顶部单行上下文条 + 任务 264px / 工作项 / 主提示词三栏各自 overflow-y-auto；index.vue 详情分支 overflow-hidden 提供固定高度。
+- ProjectDetail.vue 参数化：`projectId=null`→未绑定项目模式（过滤 projectId===null、@ 用公共资料、写入 projectId=null）；undefined→项目页；string→指定项目。selected 按作用域过滤防串项。`pages/task/index.vue` 已删（unbound 参数化保留但无入口）。
 - 表 project_* 7 张（不加 p_ 前缀）；SCHEMA_VERSION 保持 4、不迁移不 seed；project_dict/link 只建表；枚举走 shared/types/project.ts TS 常量。
 - 契约 PROJECT_IPC 26 channel；仓储软删除级联靠查询时 EXISTS；ipc 逐字段白名单。
 - 主提示词 prompt 唯一真源**不自动组装**；输入 @ 由 PromptMention.vue 展示当前项目资料候选（本地搜索、手动插入 `名称 @路径`），不写 project_link、不读文件、不展开；跳转/反向链接仍不做；快捷短语走 QuickPhraseBridge；资料恢复 DELETE_ASSET restore:true。
@@ -55,11 +55,18 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 详情工作项中栏：搜索+排序(updated/sort/status)+键盘 ↑↓ 选中（itemListRef + onItemListKeydown + scrollIntoView nearest）。
 
 ## 工作台看板（2026-12-05）
-- 首页 `pages/workbench/dashboard.vue` 重写：6 KPI + 项目/工作项状态环图 + 14 天堆叠柱 + 项目进度下钻 + 工具排行/分类/最近打开，保留原工具区；三个「规划中」占位卡删除，旧 workbench 统计组件保留未删。
-- 数据：`dashboard:get-overview` 单 channel 只读聚合（`main/db/repositories/dashboard.ts`），项目侧 active 视图 + 工具注册表/分类/目录历史；**不建表、不升版本、不迁移、不 seed**。渲染层 `ipc/dashboard.ts` + `composables/useDashboardOverview.ts` + `client.ts` 的 `dashboard` 分组。
-- 图表纯手写 SVG（`DonutChart` 用 stroke-dasharray、`ActivityChart` 堆叠柱）+ CSS 条形，**不引图表库**；配色走 `assets/dashboard.css` 的 `--db-series-1..6`/`--db-tone-*` dark/light 双主题变量，SVG 段色必须用 `:style` 绑定 var()（attribute 不解析）。组件在 `components/dashboard/`，类型放 `utils.ts`（`<script setup>` 不 export interface）。
-- 项目页支持 `?project=<id>` 下钻、`?tab=assets` 切 Tab；看板卡片跳 `/projects`、`/tasks`、`/tools/:id`。
+- 首页 `pages/workbench/dashboard.vue` 已按 DevDesk 参考页重写为 **12 栅格 Bento**：趋势 span8 / 项目状态环图 span4 / 4 张 stat / 最近项目 span8 / 今日动态 span4 / 今日待办 span6（可勾选+快加）/ 工具排行 span6 / 常用工具 span12（搜索+分类 chip+固定/开关）。**不再有「任务」入口**；项目页/工具管理/待办页统一用 `desk.css` 的 `.ds-*`。
+- 数据：`dashboard:get-overview` 单 channel 只读聚合（`main/db/repositories/dashboard.ts`），项目侧 active 视图 + 工具注册表/分类/目录历史 + **`todos: TodoStats` 与 `recentTodos`**（来自新 `todo_item` 表）；**不升版本、不迁移、不 seed**。渲染层 `ipc/dashboard.ts` + `useDashboardOverview.ts` + `client.ts.dashboard`。
+- 图表纯手写 SVG（`components/desk/DeskDonut.vue` stroke-dasharray、`DeskTrend.vue` 堆叠柱）+ CSS 条形，**不引图表库**；配色走 `desk.css` 的 `--ds-*` 双主题变量，SVG 段色必须用 `:style` 绑定 var()（attribute 不解析）。旧 `components/dashboard/` 与 `dashboard.css` 保留未删但未引用。
+- 项目页支持 `?project=<id>` 下钻、`?tab=assets` 切 Tab；看板卡片跳 `/projects`、`/todos`、`/tools/:id`。
 - 口径：完成率=已完成工作项/全部工作项；趋势按**本地日期**分桶（不用 SQLite date()，UTC 会错一天），工具操作=tool_dir_history 记录数；工具排行只列 openCount>0；分类 label 查 menu_categories。
+
+## DevDesk 样式与待办新表（2026-12-05）
+- 参考页 = doubao.link 的「DevDesk · 个人项目工作台」：浅色 `#f4f6f8` + 白卡 + `#4f6ef7` + 14px 圆角 + 228px 侧栏 + 细 sticky 顶栏 + 12 栅格 Bento；抓取的 CSS 落在 `assets/desk.css`（`--ds-*` 双主题、`.ds-app/.ds-card/.ds-stat/.ds-chip/.ds-proj/.ds-tool/.ds-task/.ds-feed` 等）。
+- `frame:false` 去掉系统标题栏；`index.html` title 与设置页关于文案改为「工作台」；UI 不再出现「筱筱的工具箱」。
+- **待办 = 独立 `todo_item` 新表**（GLOBAL_DDL，SCHEMA_VERSION 仍 4、无迁移/seed）：`shared/types/todo.ts`(TODO_IPC 7 channel) → `main/db/repositories/todo.ts` → `main/ipc/todo.ts`(白名单) → `renderer/src/ipc/todo.ts` + `client.ts.todo` → `stores/todoStore.ts` → `pages/todo/index.vue`。软删除 + 回收站 purge；`seedGlobal()` 幂等删 `menu_items.id='task' AND customized=0`。
+- 菜单/路由白名单 `task`→`todo`（待办 / todos）；`useToolNavigation`、WorkbenchMenuRouteName、DEFAULT 项同步；当前库已一次性改名并备份。
+- 列表页改 ds：ProjectList 用 `.ds-proj`，tools.vue 与 ToolCard/ToolGrid/ToolGroupSection/CategoryTabs/ToolSearchInput/WorkbenchConfigPanel 全换 ds；项目详情三栏与设置页只随全局配色变化。
 
 ## 环境
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（否则 Electron 被当纯 Node）。
