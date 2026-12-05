@@ -6,7 +6,7 @@
  * 实时筛选，浮层跟随光标；选中条目后把 `@搜索词` 替换为
  * `资料名称 @位置引用 `，不做自动展开、不读文件内容、不写 project_link。
  *
- * 资料数据直接来自 projectStore.projectAssets（已由现有 getAssets 按当前视图加载），
+ * 资料数据由调用方传入（项目模式用 projectAssets，未绑定项目模式用 publicAssets），
  * 因此本组件不新增 IPC、不重复查库。浮层 Teleport 到 body，避免被三栏容器裁切。
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -14,10 +14,15 @@ import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
 import type { ProjectAsset } from '../../../../shared/types/project'
 import { assetMentionText, assetRefLabel, scoreProjectAsset } from './form-utils'
 
-const props = defineProps<{
-  textarea: HTMLTextAreaElement | null
-  assets: ProjectAsset[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    textarea: HTMLTextAreaElement | null
+    assets: ProjectAsset[]
+    /** 候选资料范围：project = 当前项目私有资料；public = 公共资料库 */
+    scope?: 'project' | 'public'
+  }>(),
+  { scope: 'project' }
+)
 
 interface MentionReplacement {
   start: number
@@ -427,12 +432,12 @@ onBeforeUnmount(() => {
           placeholder="搜索名称 / 路径 / 标签…"
           @input="onPanelSearchInput"
         />
-        <span class="pf-mention-scope">仅本项目</span>
+        <span class="pf-mention-scope">{{ props.scope === 'public' ? '公共资料' : '仅本项目' }}</span>
       </div>
 
       <div ref="listRef" class="pf-mention-list">
         <div v-if="!assets.length" class="pf-mention-empty">
-          当前项目暂无资料条目，可先到「资料库」添加。
+          {{ props.scope === 'public' ? '公共资料库暂无条目，可先到「资料库」添加。' : '当前项目暂无资料条目，可先到「资料库」添加。' }}
         </div>
         <div v-else-if="!results.length" class="pf-mention-empty">
           没有匹配的资料，换个关键词试试。

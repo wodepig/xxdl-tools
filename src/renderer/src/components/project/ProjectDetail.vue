@@ -25,6 +25,8 @@ import {
   PROJECT_STATUS_LABELS
 } from '../../../../shared/types/project'
 import type {
+  Project,
+  ProjectStatus,
   ProjectTask,
   WorkItem,
   ProjectTaskDraft,
@@ -34,14 +36,57 @@ import type {
 } from '../../../../shared/types/project'
 
 const emit = defineEmits<{ back: [] }>()
+/**
+ * projectId：
+ *  - undefined（默认）= 项目页，沿用 store 当前项目；
+ *  - string = 指定项目；
+ *  - null = 「任务」页的未绑定项目模式，只呈现 projectId 为空的任务 / 工作项。
+ */
+const props = withDefaults(defineProps<{ projectId?: string | null }>(), {
+  projectId: undefined
+})
 const store = useProjectStore()
 const { notify } = useToast()
 
-const project = computed(() => store.currentProject.value)
-const tasks = computed(() => store.projectTasks.value)
-const workItems = computed(() => store.projectWorkItems.value)
-/** @ 候选只展示当前项目的资料库条目，不含公共资料 */
-const mentionAssets = computed(() => store.projectAssets.value)
+const unbound = computed(() => props.projectId === null)
+const project = computed<Project | null>(() => {
+  if (unbound.value) return null
+  if (props.projectId) return store.projects.value.find((p) => p.id === props.projectId) ?? null
+  return store.currentProject.value
+})
+const tasks = computed<ProjectTask[]>(() =>
+  unbound.value
+    ? store.tasks.value.filter((t) => t.projectId === null)
+    : props.projectId
+      ? store.tasks.value.filter((t) => t.projectId === props.projectId)
+      : store.projectTasks.value
+)
+const workItems = computed<WorkItem[]>(() =>
+  unbound.value
+    ? store.workItems.value.filter((w) => w.projectId === null)
+    : props.projectId
+      ? store.workItems.value.filter((w) => w.projectId === props.projectId)
+      : store.projectWorkItems.value
+)
+/** @ 候选：项目模式只展示本项目资料；未绑定项目模式展示公共资料 */
+const mentionAssets = computed(() =>
+  unbound.value
+    ? store.publicAssets.value
+    : props.projectId
+      ? store.assets.value.filter((a) => a.projectId === props.projectId)
+      : store.projectAssets.value
+)
+/** 未绑定项目模式没有项目对象，页头用一份非空的展示快照，避免模板取 null 字段 */
+const header = computed(() => ({
+  name: project.value?.name ?? '',
+  description: project.value?.description ?? '',
+  status: (project.value?.status ?? 'planning') as ProjectStatus,
+  startAt: project.value?.startAt ?? null,
+  endAt: project.value?.endAt ?? null
+}))
+const scopeLabel = computed(() =>
+  unbound.value ? '未绑定项目（独立任务 / 工作项）' : `所属项目：${header.value.name}`
+)
 const activeTaskId = ref<string | null>(null)
 
 // ——— 左栏任务：搜索 + 状态筛选 ———
@@ -105,11 +150,11 @@ function onItemListKeydown(e: KeyboardEvent): void {
   e.preventDefault()
   const list = filteredWorkItems.value
   if (!list.length) return
-  const idx = list.findIndex((w) => w.id === store.currentWorkItemId.value)
+  const idx = list.findIndex((w) => w.id === selected.value?.id)
   const delta = e.key === 'ArrowDown' ? 1 : -1
   const next = idx === -1 ? (delta === 1 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, idx + delta))
   const target = list[next]
-  if (!target || target.id === store.currentWorkItemId.value) return
+  if (!target || target.id === selected.value?.id) return
   void store.selectWorkItem(target.id)
   void nextTick(() => {
     itemListRef.value
@@ -177,7 +222,7 @@ function startEditTask(t: ProjectTask): void {
 
 function taskDraft(): ProjectTaskDraft {
   return {
-    projectId: project.value?.id ?? null,
+    projectId: unbound.value ? null : (project.value?.id ?? null),
     title: taskForm.title.trim(),
     description: taskForm.description,
     status: taskForm.status,
@@ -192,7 +237,7 @@ function taskDraft(): ProjectTaskDraft {
 }
 
 async function submitTask(): Promise<void> {
-  if (!taskForm.title.trim() || !project.value || taskSaving.value) return
+  if (!taskForm.title.trim() || (!unbound.value && !project.value) || taskSaving.value) return
   taskSaving.value = true
   try {
     const draft = taskDraft()
@@ -314,7 +359,7 @@ function startEditItem(w: WorkItem): void {
 
 function itemDraft(): WorkItemDraft {
   return {
-    projectId: project.value?.id ?? null,
+    projectId: unbound.value ? null : (project.value?.id ?? null),
     taskId: itemForm.taskId || null,
     title: itemForm.title.trim(),
     description: itemForm.description,
@@ -331,7 +376,7 @@ function itemDraft(): WorkItemDraft {
 }
 
 async function submitItem(): Promise<void> {
-  if (!itemForm.title.trim() || !project.value || itemSaving.value) return
+  if (!itemForm.title.trim() || (!unbound.value && !project.value) || itemSaving.value) return
   itemSaving.value = true
   try {
     const draft = itemDraft()
@@ -349,7 +394,14 @@ async function submitItem(): Promise<void> {
 
 // ——— 主提示词编辑 ———
 
-const selected = computed(() => store.currentWorkItem.value)
+/** 选中项必须属于当前作用域：避免任务页 / 项目页之间切换时串到别的项目 */
+const selected = computed<WorkItem | null>(() => {
+  const w = store.currentWorkItem.value
+  if (!w) return null
+  if (unbound.value) return w.projectId === null ? w : null
+  const pid = props.projectId ?? project.value?.id ?? null
+  return pid !== null && w.projectId === pid ? w : null
+})
 const promptText = ref('')
 const promptDirty = ref(false)
 const promptSaving = ref(false)
@@ -458,25 +510,35 @@ function taskTitle(id: string | null): string {
 </script>
 
 <template>
-  <div v-if="!project" class="pf-empty">项目不存在或已被移出当前视图。</div>
+  <div v-if="!unbound && !project" class="pf-empty">项目不存在或已被移出当前视图。</div>
 
   <div v-else class="flex h-full min-h-0 flex-col">
     <!-- 上下文条：面包屑 + 项目名 + 状态 + 描述，单行收纳（原 5 层堆叠压缩为 1 行） -->
     <div class="flex items-center gap-2.5 border-b px-7 py-2.5" :style="{ borderColor: 'var(--border)' }">
-      <button class="pf-crumb" title="返回项目列表" @click="emit('back')">
-        <UIcon name="i-heroicons-arrow-left" :size="14" />
-        项目列表
-      </button>
-      <span class="text-[12px]" :style="{ color: 'var(--text-muted)' }">/</span>
-      <h2 class="truncate text-[15px] font-bold">{{ project.name }}</h2>
-      <span class="pf-tone shrink-0" :class="projectStatusTone(project.status)">{{ PROJECT_STATUS_LABELS[project.status] }}</span>
-      <span
-        class="min-w-0 flex-1 truncate text-[12px]"
-        :style="{ color: 'var(--text-muted)' }"
-        :title="`${project.description || '暂无描述'} · 计划 ${formatDate(project.startAt)} ~ ${formatDate(project.endAt)}`"
-      >
-        {{ project.description || '暂无描述' }} · 计划 {{ formatDate(project.startAt) }} ~ {{ formatDate(project.endAt) }}
-      </span>
+      <template v-if="unbound">
+        <UIcon name="i-heroicons-clipboard-document-list" :size="15" />
+        <h2 class="shrink-0 text-[15px] font-bold">未绑定项目的工作项</h2>
+        <span class="pf-tone pf-tone-neutral shrink-0">独立内容</span>
+        <span class="min-w-0 flex-1 truncate text-[12px]" :style="{ color: 'var(--text-muted)' }">
+          只展示不属于任何项目的任务与工作项；主提示词手写，复制时原样输出。
+        </span>
+      </template>
+      <template v-else>
+        <button class="pf-crumb" title="返回项目列表" @click="emit('back')">
+          <UIcon name="i-heroicons-arrow-left" :size="14" />
+          项目列表
+        </button>
+        <span class="text-[12px]" :style="{ color: 'var(--text-muted)' }">/</span>
+        <h2 class="truncate text-[15px] font-bold">{{ header.name }}</h2>
+        <span class="pf-tone shrink-0" :class="projectStatusTone(header.status)">{{ PROJECT_STATUS_LABELS[header.status] }}</span>
+        <span
+          class="min-w-0 flex-1 truncate text-[12px]"
+          :style="{ color: 'var(--text-muted)' }"
+          :title="`${header.description || '暂无描述'} · 计划 ${formatDate(header.startAt)} ~ ${formatDate(header.endAt)}`"
+        >
+          {{ header.description || '暂无描述' }} · 计划 {{ formatDate(header.startAt) }} ~ {{ formatDate(header.endAt) }}
+        </span>
+      </template>
     </div>
 
     <!-- 三栏工作台：任务 / 工作项 / 主提示词，各自独立滚动 -->
@@ -591,7 +653,7 @@ function taskTitle(id: string | null): string {
             v-for="w in filteredWorkItems"
             :key="w.id"
             class="pf-row mb-1"
-            :class="store.currentWorkItemId.value === w.id ? 'pf-row-selected' : ''"
+            :class="selected?.id === w.id ? 'pf-row-selected' : ''"
             :data-wid="w.id"
             role="button"
             tabindex="-1"
@@ -645,10 +707,11 @@ function taskTitle(id: string | null): string {
               :key="selected.id"
               :textarea="promptRef"
               :assets="mentionAssets"
+              :scope="unbound ? 'public' : 'project'"
               @replace="applyPromptReplacement"
             />
             <div class="mt-1.5 flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
-              <span>{{ promptText.length }} 字符 · 输入 @ 检索本项目资料 · 手动编写，复制时原样输出</span>
+              <span>{{ promptText.length }} 字符 · 输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出</span>
               <div class="flex items-center gap-1">
                 <UButton color="neutral" variant="ghost" size="xs" square icon="i-heroicons-pencil-square" title="编辑信息" @click="startEditItem(selected)" />
                 <UButton color="error" variant="ghost" size="xs" square icon="i-heroicons-trash" title="删除工作项" @click="askRemoveItem(selected)" />
@@ -674,7 +737,7 @@ function taskTitle(id: string | null): string {
     <ProjectModal
       :open="taskOpen"
       :title="taskEditing ? '编辑任务' : '新建任务'"
-      :subtitle="`所属项目：${project.name}`"
+      :subtitle="scopeLabel"
       @close="taskOpen = false"
     >
       <div class="space-y-4">
@@ -744,7 +807,7 @@ function taskTitle(id: string | null): string {
     <ProjectModal
       :open="itemOpen"
       :title="itemEditing ? '编辑工作项' : '新建工作项'"
-      :subtitle="`所属项目：${project.name} · 主提示词在创建后于下方编辑区填写`"
+      :subtitle="`${scopeLabel} · 主提示词在创建后于下方编辑区填写`"
       @close="itemOpen = false"
     >
       <div class="space-y-4">

@@ -28,9 +28,9 @@ export const WORKBENCH_MENU_IPC = {
 export type WorkbenchMenuGroup = 'main' | 'future' | 'system'
 
 /**
- * 已实现页面 + 预留占位页的 route name。
- * 'task' 仅作历史占位标识（菜单项 disabled），不在主进程路由白名单内；
- * 'project' 已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
+ * 已实现页面的 route name。
+ * 'project' 项目与工作管理；'task' 独立任务（未绑定项目的工作项），
+ * 两者均已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
  */
 export type WorkbenchMenuRouteName =
   | 'dashboard'
@@ -53,7 +53,7 @@ export type WorkbenchMenuDensity = 'detailed' | 'icons' | 'text'
 
 /** 一条工作台导航菜单项 */
 export interface WorkbenchMenuItem {
-  /** 稳定标识；内置 7 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
+  /** 稳定标识；内置 9 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
   id: string
   label: string
   /** UIcon 名（i-heroicons-*，取自 @iconify-json/heroicons） */
@@ -135,18 +135,19 @@ export const WORKBENCH_MENU_GROUP_LABELS: Record<WorkbenchMenuGroup, string> = {
   system: '系统'
 }
 
-/** 主进程路由白名单：自定义菜单项只能指向这 7 个已实现页面（或 null） */
+/** 主进程路由白名单：自定义菜单项只能指向这 8 个已实现页面（或 null） */
 export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'dashboard',
   'tool-manage',
   'project',
+  'task',
   'settings',
   'settings-menu-items',
   'settings-categories',
   'settings-layout'
 ]
 
-/** 首次 seed 的 9 项内置菜单：4 个主项 + 1 个后续占位 + 设置父项 + 4 个设置子项 */
+/** 首次 seed 的 9 项内置菜单：5 个主项 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -197,13 +198,14 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     id: 'task',
     label: '任务',
     icon: 'i-heroicons-clipboard-document-list',
-    routeName: null,
+    /** 默认一级菜单：指向未绑定项目（project_id IS NULL）的任务与工作项 */
+    routeName: 'task',
     parentId: null,
-    group: 'future',
-    sortOrder: 11,
+    group: 'main',
+    sortOrder: 3,
     visible: true,
-    disabled: true,
-    badge: '后续上线',
+    disabled: false,
+    badge: null,
     accentColor: null,
     builtin: true,
     customized: false
