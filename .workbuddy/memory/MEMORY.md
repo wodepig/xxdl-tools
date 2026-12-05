@@ -44,7 +44,8 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 菜单栏四组件；顶栏 drag 区域、菜单 no-drag；收起态二级菜单 flyout；横向容器别加 overflow-x-auto；wb-menu-active/wb-submenu 在 MenuBarContent scoped 里别删。
 
 ## 项目与工作管理
-- 非 tool；菜单 project 转正、todo 删、task 占位。单路由 project；导航单轴：view(active/archived/trash) + Tab 固定 projects/assets；详情 detailActive 下钻，**2026-12-05 升级为三栏工作台**：顶部单行上下文条（面包屑+项目名+状态+描述）+ 任务 264px / 工作项 / 主提示词三栏各自 overflow-y-auto；index.vue 详情分支 overflow-hidden 提供固定高度。
+- 非 tool；菜单 project / task 均转正（**task=未绑定项目内容**）、todo 删；路由 projects(name project) + tasks(name task)。导航单轴：view(active/archived/trash) + Tab 固定 projects/assets；详情 detailActive 下钻，**2026-12-05 升级为三栏工作台**：顶部单行上下文条（面包屑+项目名+状态+描述）+ 任务 264px / 工作项 / 主提示词三栏各自 overflow-y-auto；index.vue 详情分支 overflow-hidden 提供固定高度。
+- ProjectDetail.vue 参数化：`projectId=null`→未绑定项目模式（过滤 projectId===null、@ 用公共资料、写入 projectId=null）；undefined→项目页；string→指定项目。selected 按作用域过滤防串项。新页面 pages/task/index.vue 固定 active 视图、回收站复用 RecycleBin。无新表/新 IPC/迁移。
 - 表 project_* 7 张（不加 p_ 前缀）；SCHEMA_VERSION 保持 4、不迁移不 seed；project_dict/link 只建表；枚举走 shared/types/project.ts TS 常量。
 - 契约 PROJECT_IPC 26 channel；仓储软删除级联靠查询时 EXISTS；ipc 逐字段白名单。
 - 主提示词 prompt 唯一真源**不自动组装**；输入 @ 由 PromptMention.vue 展示当前项目资料候选（本地搜索、手动插入 `名称 @路径`），不写 project_link、不读文件、不展开；跳转/反向链接仍不做；快捷短语走 QuickPhraseBridge；资料恢复 DELETE_ASSET restore:true。
