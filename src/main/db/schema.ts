@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { getDb } from './connection'
 import { withTransaction } from './transaction'
-import { TOOL_IDS, TOOL_META, prefixOf, validateToolIds } from '../../shared/tools'
+import { TOOL_IDS, TOOL_META, validateToolIds } from '../../shared/tools'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_HISTORY_RECORDS
@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
   label         TEXT NOT NULL,
   icon          TEXT NOT NULL,
   route_name    TEXT,
+  parent_id     TEXT,
   group_name    TEXT NOT NULL DEFAULT 'main'
                 CHECK (group_name IN ('main','future','system')),
   sort_order    INTEGER NOT NULL DEFAULT 0,
@@ -89,6 +90,26 @@ CREATE TABLE IF NOT EXISTS menu_categories (
 );
 CREATE INDEX IF NOT EXISTS idx_menu_categories_order
   ON menu_categories(sort_order, code);
+
+-- 工具私有配置与目录历史的统一表（v4 收敛：替代旧的每工具两张表）
+CREATE TABLE IF NOT EXISTS tool_config (
+  tool_id TEXT PRIMARY KEY,
+  data_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tool_dir_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool_id TEXT NOT NULL,
+  slot TEXT NOT NULL,
+  path TEXT NOT NULL,
+  used_at INTEGER NOT NULL,
+  meta_json TEXT,
+  UNIQUE (tool_id, slot, path)
+);
+CREATE INDEX IF NOT EXISTS idx_tool_dir_history
+  ON tool_dir_history (tool_id, slot, used_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tool_dir_history_tool
+  ON tool_dir_history (tool_id);
 `
 
 /** 带业务数据的工具的专属表 */
@@ -147,28 +168,6 @@ CREATE TABLE IF NOT EXISTS tool_quick_phrase_item_stats (
 );
 `
 
-/** 每工具两张基础表（无条件建表，不判断 configurable） */
-function toolTablesDdl(prefix: string): string {
-  return `
-CREATE TABLE IF NOT EXISTS "${prefix}_config" (
-  tool_id TEXT PRIMARY KEY,
-  data_json TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS "${prefix}_dir_history" (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  tool_id TEXT NOT NULL,
-  slot TEXT NOT NULL,
-  path TEXT NOT NULL,
-  used_at INTEGER NOT NULL,
-  meta_json TEXT,
-  UNIQUE (tool_id, slot, path)
-);
-CREATE INDEX IF NOT EXISTS "idx_${prefix}_dir_history"
-  ON "${prefix}_dir_history" (tool_id, slot, used_at DESC);
-`
-}
-
 /**
  * 工作台菜单项 / 工具分类首次 seed。
  * 全部 INSERT OR IGNORE：内置项存在即跳过，用户编辑（customized=1）、
@@ -179,9 +178,9 @@ function seedWorkbenchMenus(t: number): void {
   const db = getDb()
   const putMenu = db.prepare(
     `INSERT OR IGNORE INTO menu_items
-     (id, label, icon, route_name, group_name, sort_order, visible, disabled,
+     (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled,
       badge, accent_color, builtin, customized, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
   )
   for (const m of DEFAULT_WORKBENCH_MENU_ITEMS) {
     putMenu.run(
@@ -189,6 +188,7 @@ function seedWorkbenchMenus(t: number): void {
       m.label,
       m.icon,
       m.routeName,
+      m.parentId,
       m.group,
       m.sortOrder,
       m.visible ? 1 : 0,
@@ -298,20 +298,6 @@ function ensureColumn(table: string, column: string, definition: string): void {
   }
 }
 
-/**
- * 为单个工具幂等建两张基础表并 seed 一行空配置。
- * 导出给 repositories 用：遇到 TOOL_IDS 之外的 toolId 也能沿用旧的「任意 id 可存配置」行为。
- */
-export function createToolTables(toolId: string): void {
-  const db = getDb()
-  const prefix = prefixOf(toolId)
-  db.exec(toolTablesDdl(prefix))
-  db.prepare(
-    `INSERT OR IGNORE INTO "${prefix}_config" (tool_id, data_json, updated_at)
-     VALUES (?, '{}', ?)`
-  ).run(toolId, Date.now())
-}
-
 /** 幂等建表 + seed（每次启动、每次切换数据目录都会执行） */
 export function ensureSchema(): void {
   const db = getDb()
@@ -321,12 +307,15 @@ export function ensureSchema(): void {
   db.exec(GLOBAL_DDL)
   db.exec(EXCLUSIVE_DDL)
   // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
+  ensureColumn('menu_items', 'parent_id', 'TEXT')
+  // 索引必须晚于补列：老库的 menu_items 原本没有 parent_id
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_menu_items_parent_order
+    ON menu_items(parent_id, sort_order, id)`)
   ensureColumn('tool_registry', 'meta_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_registry', 'customized', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn('tool_quick_phrase_groups', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_items', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_item_stats', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
-  for (const id of TOOL_IDS) createToolTables(id)
   seedGlobal()
-  mlog('db', `ensureSchema 完成 · ${TOOL_IDS.length} 个工具 · ${TOOL_IDS.length * 2} 张基础表`)
+  mlog('db', `ensureSchema 完成 · ${TOOL_IDS.length} 个工具 · config/dir_history 已收敛为统一表`)
 }

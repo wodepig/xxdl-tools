@@ -1,5 +1,5 @@
 import { getDb } from '../connection'
-import { TOOL_IDS, TOOL_META, prefixOf } from '../../../shared/tools'
+import { TOOL_META } from '../../../shared/tools'
 import type { ToolId } from '../../../shared/tools'
 import type {
   WorkbenchTool,
@@ -167,12 +167,9 @@ export function getDashboardStats(): DashboardStats {
   const categoryCount = new Set(tools.map((t) => t.effectiveCategory)).size
   const totalOpenCount = tools.reduce((sum, t) => sum + t.openCount, 0)
 
-  // 表名全部来自 prefixOf(TOOL_IDS) 白名单，无外部输入，无注入风险
-  const union = TOOL_IDS.map(
-    (id) => `SELECT COUNT(*) AS c FROM "${prefixOf(id)}_dir_history"`
-  ).join(' UNION ALL ')
+  // v4 起目录历史统一存 tool_dir_history，单表一次 COUNT 即可
   const histRow = getDb()
-    .prepare(`SELECT COALESCE(SUM(c), 0) AS total FROM (${union})`)
+    .prepare('SELECT COUNT(*) AS total FROM tool_dir_history')
     .get() as unknown as { total: number } | undefined
   const dirHistoryCount = Number(histRow?.total ?? 0)
 

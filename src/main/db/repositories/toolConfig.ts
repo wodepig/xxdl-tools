@@ -1,7 +1,5 @@
 import { getDb } from '../connection'
 import { withTransaction } from '../transaction'
-import { prefixOf, TOOL_IDS } from '../../../shared/tools'
-import { createToolTables } from '../schema'
 import { isSessionTool, listSessions, replaceSessions, clearSessions } from './sessions'
 import { captureDirHistory } from './dirHistory'
 
@@ -14,17 +12,12 @@ import { captureDirHistory } from './dirHistory'
  *  - delete 之后读回 {}
  *  - 写入成功后被动采集目录历史
  * HAR / JSON 格式化两个工具额外把 sessions 拆到专属表，渲染层零感知。
+ *
+ * v4 起所有工具共用 tool_config 一张表，toolId 作为普通参数绑定（不再是动态表名），
+ * 彻底消除旧的 toolId 拼表名带来的 SQL 注入面；任意 id 仍可存配置。
  */
 
-const ensured = new Set<string>(TOOL_IDS)
-
-function ensureTable(toolId: string): string {
-  if (!ensured.has(toolId)) {
-    createToolTables(toolId)
-    ensured.add(toolId)
-  }
-  return `"${prefixOf(toolId)}_config"`
-}
+const CONFIG_TABLE = 'tool_config'
 
 type ConfigRow = { data_json: string }
 
@@ -42,7 +35,7 @@ function parseObject(json: string | undefined): Record<string, unknown> {
 
 export function getToolConfig<T = Record<string, unknown>>(toolId: string): T {
   const row = getDb()
-    .prepare(`SELECT data_json FROM ${ensureTable(toolId)} WHERE tool_id = ?`)
+    .prepare(`SELECT data_json FROM ${CONFIG_TABLE} WHERE tool_id = ?`)
     .get(toolId) as unknown as ConfigRow | undefined
   const stored = parseObject(row?.data_json)
 
@@ -56,7 +49,6 @@ export function getToolConfig<T = Record<string, unknown>>(toolId: string): T {
 }
 
 export function setToolConfig<T = Record<string, unknown>>(toolId: string, data: T): void {
-  const table = ensureTable(toolId)
   const obj: Record<string, unknown> =
     data && typeof data === 'object' && !Array.isArray(data)
       ? (data as Record<string, unknown>)
@@ -76,7 +68,7 @@ export function setToolConfig<T = Record<string, unknown>>(toolId: string, data:
     }
 
     db.prepare(
-      `INSERT INTO ${table} (tool_id, data_json, updated_at) VALUES (?, ?, ?)
+      `INSERT INTO ${CONFIG_TABLE} (tool_id, data_json, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(tool_id) DO UPDATE SET
          data_json = excluded.data_json, updated_at = excluded.updated_at`
     ).run(toolId, JSON.stringify(toStore), t)
@@ -86,10 +78,9 @@ export function setToolConfig<T = Record<string, unknown>>(toolId: string, data:
 }
 
 export function deleteToolConfig(toolId: string): void {
-  const table = ensureTable(toolId)
   withTransaction(() => {
     getDb()
-      .prepare(`UPDATE ${table} SET data_json = '{}', updated_at = ? WHERE tool_id = ?`)
+      .prepare(`UPDATE ${CONFIG_TABLE} SET data_json = '{}', updated_at = ? WHERE tool_id = ?`)
       .run(Date.now(), toolId)
     if (isSessionTool(toolId)) clearSessions(toolId)
   })
