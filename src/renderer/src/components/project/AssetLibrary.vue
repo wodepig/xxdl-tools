@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 资料库独立维护：记录项目中的字段 / 代码位置索引。
- * 本期不与 @ 关联、不解析引用、不跳转文件，只做 CRUD 清单。
+ * 支持在主提示词输入 @ 时检索并插入本项目资料；仍不解析引用、不跳转文件。
  * projectId 为空的资料是「公共资料库」，跨项目可见。
  */
 import { computed, reactive, ref } from 'vue'
@@ -9,7 +9,7 @@ import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
-import { ASSET_CATEGORY_OPTIONS } from './form-utils'
+import { ASSET_CATEGORY_OPTIONS, assetRefLabel } from './form-utils'
 import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
 import type { ProjectAsset, AssetCategory, ProjectAssetDraft } from '../../../../shared/types/project'
 
@@ -151,13 +151,6 @@ function projectName(id: string | null): string {
   return projects.value.find((p) => p.id === id)?.name ?? '未知项目'
 }
 
-function refLabel(a: ProjectAsset): string {
-  if (a.refLineStart === null) return a.refPath
-  const line = a.refLineEnd && a.refLineEnd !== a.refLineStart
-    ? `#L${a.refLineStart}-L${a.refLineEnd}`
-    : `#L${a.refLineStart}`
-  return `${a.refPath}${line}`
-}
 </script>
 
 <template>
@@ -166,7 +159,7 @@ function refLabel(a: ProjectAsset): string {
       <div>
         <h2 class="text-[16px] font-semibold">资料库</h2>
         <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
-          记录项目中字段或代码的位置索引，用于手写提示词时快速查阅。本期不做 @ 引用与文件跳转。
+          记录项目中字段或代码的位置索引；主提示词输入 @ 可检索并插入本项目资料，不做文件跳转。
         </p>
       </div>
       <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">添加资料</UButton>
@@ -210,9 +203,9 @@ function refLabel(a: ProjectAsset): string {
         <div
           class="mt-3 rounded-lg px-2.5 py-2 text-[11px] break-all"
           :style="{ backgroundColor: 'var(--bg-base)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }"
-          :title="refLabel(a)"
+          :title="assetRefLabel(a)"
         >
-          {{ refLabel(a) }}
+          {{ assetRefLabel(a) }}
         </div>
 
         <p v-if="a.note" class="mt-2 text-[12px] leading-relaxed" :style="{ color: 'var(--text-secondary)' }">

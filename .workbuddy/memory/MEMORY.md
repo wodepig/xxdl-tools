@@ -47,7 +47,7 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 非 tool；菜单 project 转正、todo 删、task 占位。单路由 project；导航单轴：view(active/archived/trash) + Tab 固定 projects/assets；详情 detailActive 下钻，**2026-12-05 升级为三栏工作台**：顶部单行上下文条（面包屑+项目名+状态+描述）+ 任务 264px / 工作项 / 主提示词三栏各自 overflow-y-auto；index.vue 详情分支 overflow-hidden 提供固定高度。
 - 表 project_* 7 张（不加 p_ 前缀）；SCHEMA_VERSION 保持 4、不迁移不 seed；project_dict/link 只建表；枚举走 shared/types/project.ts TS 常量。
 - 契约 PROJECT_IPC 26 channel；仓储软删除级联靠查询时 EXISTS；ipc 逐字段白名单。
-- 主提示词 prompt 唯一真源**不自动组装**；@ 逻辑全不做，快捷短语走 QuickPhraseBridge；资料恢复 DELETE_ASSET restore:true。
+- 主提示词 prompt 唯一真源**不自动组装**；输入 @ 由 PromptMention.vue 展示当前项目资料候选（本地搜索、手动插入 `名称 @路径`），不写 project_link、不读文件、不展开；跳转/反向链接仍不做；快捷短语走 QuickPhraseBridge；资料恢复 DELETE_ASSET restore:true。
 - UI 约定：project.css 有 --pf-tone-*/--pf-accent*（dark/light 双主题）；语义状态 .pf-tone-{neutral,info,success,warning,danger,muted}（色点+文字）；进度条 .pf-progress；紧凑行 .pf-row(-selected)、行内悬停操作 .pf-row-tools、搜索 .pf-search、筛选 .pf-filter(-active)、上下文链接 .pf-crumb、提示词填满 .pf-prompt-fill；映射函数在 form-utils.ts。**别硬编码 #6366f1/#f59e0b**。
 - 删除确认统一 ProjectConfirmDialog.vue（**不可命名 ConfirmDialog.vue**，与 workbench 同名被自动导入忽略）；purge 传 danger。
 - 派生刷新：projectStore.dataVersion 每次 refresh 自增；ProjectList loadSummaries 靠 watch(dataVersion, immediate)，**不要 setup 一次性调用**。

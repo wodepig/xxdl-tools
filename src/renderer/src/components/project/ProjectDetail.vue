@@ -10,6 +10,7 @@ import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import ChangeList from './ChangeList.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
+import PromptMention from './PromptMention.vue'
 import {
   WORK_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
@@ -39,6 +40,8 @@ const { notify } = useToast()
 const project = computed(() => store.currentProject.value)
 const tasks = computed(() => store.projectTasks.value)
 const workItems = computed(() => store.projectWorkItems.value)
+/** @ 候选只展示当前项目的资料库条目，不含公共资料 */
+const mentionAssets = computed(() => store.projectAssets.value)
 const activeTaskId = ref<string | null>(null)
 
 // ——— 左栏任务：搜索 + 状态筛选 ———
@@ -387,7 +390,7 @@ async function copyPrompt(): Promise<void> {
   notify(res.ok ? '主提示词已复制到剪贴板' : '复制失败', res.ok ? 'success' : 'error')
 }
 
-// ——— 快捷短语双向打通（工具栏按钮形式，不做 @ 候选） ———
+// ——— 快捷短语双向打通（工具栏按钮形式）；@ 资料库候选由 PromptMention 负责 ———
 
 const promptRef = ref<HTMLTextAreaElement | null>(null)
 const bridgeOpen = ref(false)
@@ -416,6 +419,30 @@ function insertPhrase(text: string): void {
     el.focus()
     const caret = start + text.length
     el.setSelectionRange(caret, caret)
+  })
+}
+
+// ——— @ 资料库提及：替换 textarea 中的 `@搜索词`，并保持光标位置 ———
+
+interface PromptReplacement {
+  start: number
+  end: number
+  text: string
+  caret?: number
+  focus?: boolean
+}
+
+function applyPromptReplacement(payload: PromptReplacement): void {
+  const len = promptText.value.length
+  const start = Math.max(0, Math.min(len, payload.start))
+  const end = Math.max(start, Math.min(len, payload.end))
+  promptText.value = promptText.value.slice(0, start) + payload.text + promptText.value.slice(end)
+  const caret = Math.max(0, Math.min(promptText.value.length, payload.caret ?? start + payload.text.length))
+  nextTick(() => {
+    const el = promptRef.value
+    if (!el) return
+    el.setSelectionRange(caret, caret)
+    if (payload.focus) el.focus()
   })
 }
 
@@ -614,8 +641,14 @@ function taskTitle(id: string | null): string {
               class="pf-prompt pf-prompt-fill"
               placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
             />
+            <PromptMention
+              :key="selected.id"
+              :textarea="promptRef"
+              :assets="mentionAssets"
+              @replace="applyPromptReplacement"
+            />
             <div class="mt-1.5 flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
-              <span>{{ promptText.length }} 字符 · 手动编写，复制时原样输出</span>
+              <span>{{ promptText.length }} 字符 · 输入 @ 检索本项目资料 · 手动编写，复制时原样输出</span>
               <div class="flex items-center gap-1">
                 <UButton color="neutral" variant="ghost" size="xs" square icon="i-heroicons-pencil-square" title="编辑信息" @click="startEditItem(selected)" />
                 <UButton color="error" variant="ghost" size="xs" square icon="i-heroicons-trash" title="删除工作项" @click="askRemoveItem(selected)" />

@@ -12,7 +12,7 @@ import {
   ASSET_CATEGORIES,
   ASSET_CATEGORY_LABELS
 } from '../../../../shared/types/project'
-import type { ProjectStatus, WorkStatus, Priority } from '../../../../shared/types/project'
+import type { ProjectAsset, ProjectStatus, WorkStatus, Priority } from '../../../../shared/types/project'
 
 /** 表单共用的常量选项与日期转换，避免在多个 .vue 里重复写映射 */
 
@@ -92,4 +92,51 @@ export function priorityTone(p: Priority): string {
     default:
       return 'pf-tone-muted'
   }
+}
+
+type AssetRefFields = Pick<ProjectAsset, 'refPath' | 'refLineStart' | 'refLineEnd'>
+
+/** 资料库条目的规范引用文本：路径 + 可选行号/行区间 */
+export function assetRefLabel(a: AssetRefFields): string {
+  // 用户可能直接把 #L1401 写进路径字段，此时不再重复拼接行号
+  if (a.refLineStart === null || /#L\d+/.test(a.refPath)) return a.refPath
+  const line = a.refLineEnd && a.refLineEnd !== a.refLineStart
+    ? `#L${a.refLineStart}-L${a.refLineEnd}`
+    : `#L${a.refLineStart}`
+  return `${a.refPath}${line}`
+}
+
+/** @ 选中条目后插入的文本：名称 + 规范引用，不加任何自动展开内容 */
+export function assetMentionText(
+  a: Pick<ProjectAsset, 'label'> & AssetRefFields
+): string {
+  return `${a.label} @${assetRefLabel(a)}`
+}
+
+/**
+ * 资料库搜索评分。返回 0 表示未命中；所有关键词都必须命中任意字段。
+ * 名称权重最高，其次是路径 / 标签 / 备注 / 类型，空关键词返回 1（展示全部）。
+ */
+export function scoreProjectAsset(a: ProjectAsset, query: string): number {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length) return 1
+  const label = a.label.toLowerCase()
+  const ref = assetRefLabel(a).toLowerCase()
+  const tags = a.tags.join(' ').toLowerCase()
+  const note = a.note.toLowerCase()
+  const category = ASSET_CATEGORY_LABELS[a.category].toLowerCase()
+  let total = 0
+  for (const term of terms) {
+    let best = 0
+    if (label === term) best = 100
+    else if (label.startsWith(term)) best = 85
+    else if (label.includes(term)) best = 70
+    if (ref.includes(term)) best = Math.max(best, 45)
+    if (tags.includes(term)) best = Math.max(best, 25)
+    if (note.includes(term)) best = Math.max(best, 20)
+    if (category.includes(term)) best = Math.max(best, 15)
+    if (!best) return 0
+    total += best
+  }
+  return total
 }
