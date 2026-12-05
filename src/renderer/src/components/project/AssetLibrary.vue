@@ -8,6 +8,7 @@ import { computed, reactive, ref } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
+import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import { ASSET_CATEGORY_OPTIONS } from './form-utils'
 import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
 import type { ProjectAsset, AssetCategory, ProjectAssetDraft } from '../../../../shared/types/project'
@@ -125,9 +126,24 @@ async function submit(): Promise<void> {
   }
 }
 
-async function remove(a: ProjectAsset): Promise<void> {
-  const res = await store.deleteAsset(a.id)
-  notify(res.ok ? '资料已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+const pendingRemove = ref<ProjectAsset | null>(null)
+const removing = ref(false)
+
+function askRemove(a: ProjectAsset): void {
+  pendingRemove.value = a
+}
+
+async function confirmRemove(): Promise<void> {
+  const a = pendingRemove.value
+  if (!a || removing.value) return
+  removing.value = true
+  try {
+    const res = await store.deleteAsset(a.id)
+    notify(res.ok ? '资料已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+    if (res.ok) pendingRemove.value = null
+  } finally {
+    removing.value = false
+  }
 }
 
 function projectName(id: string | null): string {
@@ -174,7 +190,10 @@ function refLabel(a: ProjectAsset): string {
       <span class="ml-auto text-[12px]" :style="{ color: 'var(--text-muted)' }">共 {{ list.length }} 条</span>
     </div>
 
-    <div v-if="!list.length" class="pf-empty">暂无资料。添加一条，例如「后端获取详情的逻辑」+ 文件路径与行号。</div>
+    <div v-if="!list.length" class="pf-empty !space-y-3">
+      <p class="!m-0">暂无资料。添加一条，例如「后端获取详情的逻辑」+ 文件路径与行号。</p>
+      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">添加资料</UButton>
+    </div>
 
     <div v-else class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(340px, 1fr))">
       <div v-for="a in list" :key="a.id" class="pf-card p-4">
@@ -205,7 +224,7 @@ function refLabel(a: ProjectAsset): string {
 
         <div class="mt-3 flex items-center gap-2 border-t pt-2.5" :style="{ borderColor: 'var(--border)' }">
           <UButton color="neutral" variant="ghost" size="xs" @click="startEdit(a)">编辑</UButton>
-          <UButton color="error" variant="ghost" size="xs" @click="remove(a)">删除</UButton>
+          <UButton color="error" variant="ghost" size="xs" @click="askRemove(a)">删除</UButton>
         </div>
       </div>
     </div>
@@ -275,5 +294,15 @@ function refLabel(a: ProjectAsset): string {
         </UButton>
       </template>
     </ProjectModal>
+
+    <ProjectConfirmDialog
+      :open="!!pendingRemove"
+      title="删除资料"
+      :message="`确定删除资料「${pendingRemove?.label ?? ''}」吗？会移入回收站，可恢复。`"
+      confirm-text="移入回收站"
+      :loading="removing"
+      @close="pendingRemove = null"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>

@@ -47,6 +47,8 @@ function useProjectStoreInternal() {
 
   const loading = ref(false)
   const error = ref<string | null>(null)
+  /** 每次数据 reload 成功自增，供派生视图（如项目卡片汇总）感知刷新 */
+  const dataVersion = ref(0)
 
   const currentProject = computed<Project | null>(
     () => projects.value.find((p) => p.id === currentProjectId.value) ?? null
@@ -105,6 +107,7 @@ function useProjectStoreInternal() {
         currentWorkItemId.value = null
         changes.value = []
       }
+      dataVersion.value++
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
@@ -262,6 +265,7 @@ function useProjectStoreInternal() {
     currentWorkItemId,
     loading,
     error,
+    dataVersion,
     currentProject,
     currentWorkItem,
     projectTasks,

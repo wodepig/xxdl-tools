@@ -3,7 +3,7 @@
  * 项目与工作管理 —— 一级单入口，页内 Tab 切换。
  * 项目列表 / 项目详情 / 资料库共用一个路由，不新增二级路由。
  */
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import type { ProjectView } from '../../../../shared/types/project'
@@ -13,11 +13,13 @@ import AssetLibrary from '../../components/project/AssetLibrary.vue'
 import RecycleBin from '../../components/project/RecycleBin.vue'
 import '../../assets/project.css'
 
-type TabKey = 'projects' | 'detail' | 'assets' | 'trash'
+type TabKey = 'projects' | 'assets'
 
 const store = useProjectStore()
 const { notify } = useToast()
 const tab = ref<TabKey>('projects')
+/** 详情页作为「下钻」状态，不占用 Tab，由面包屑返回 */
+const detailActive = ref(false)
 
 const viewEntries: { value: ProjectView; label: string }[] = [
   { value: 'active', label: '日常' },
@@ -30,36 +32,32 @@ onMounted(async () => {
   if (store.error.value) notify(store.error.value, 'error')
 })
 
-const tabItems = computed(() => [
-  { key: 'projects' as const, label: '项目列表', icon: 'i-heroicons-squares-2x2', show: true },
-  {
-    key: 'detail' as const,
-    label: store.currentProject.value ? `项目详情 · ${store.currentProject.value.name}` : '项目详情',
-    icon: 'i-heroicons-folder-open',
-    show: !!store.currentProject.value
-  },
-  { key: 'assets' as const, label: '资料库', icon: 'i-heroicons-bookmark-square', show: true },
-  {
-    key: 'trash' as const,
-    label: '回收站',
-    icon: 'i-heroicons-trash',
-    show: store.view.value === 'trash'
-  }
-])
+// Tab 固定两项：项目列表 / 资料库。回收站归入页头视图轴，详情改为下钻（不占位）。
+const tabItems = [
+  { key: 'projects' as const, label: '项目列表', icon: 'i-heroicons-squares-2x2' },
+  { key: 'assets' as const, label: '资料库', icon: 'i-heroicons-bookmark-square' }
+]
 
 function switchTab(key: TabKey): void {
   tab.value = key
+  detailActive.value = false
 }
 
 async function changeView(v: ProjectView): Promise<void> {
   await store.setView(v)
-  tab.value = v === 'trash' ? 'trash' : 'projects'
+  detailActive.value = false
+  tab.value = 'projects'
   if (store.error.value) notify(store.error.value, 'error')
 }
 
 async function openProject(id: string): Promise<void> {
   await store.selectProject(id)
-  tab.value = 'detail'
+  tab.value = 'projects'
+  detailActive.value = true
+}
+
+function backToList(): void {
+  detailActive.value = false
 }
 </script>
 
@@ -87,10 +85,14 @@ async function openProject(id: string): Promise<void> {
       </div>
     </div>
 
-    <!-- 页内 Tab -->
-    <div class="flex items-center gap-1 border-b px-7 py-2.5" :style="{ borderColor: 'var(--border)' }">
+    <!-- 页内 Tab：固定两项；回收站视图下隐藏 -->
+    <div
+      v-if="store.view.value !== 'trash'"
+      class="flex items-center gap-1 border-b px-7 py-2.5"
+      :style="{ borderColor: 'var(--border)' }"
+    >
       <button
-        v-for="item in tabItems.filter((i) => i.show)"
+        v-for="item in tabItems"
         :key="item.key"
         class="pf-tab flex items-center gap-1.5"
         :class="{ 'pf-tab-active': tab === item.key }"
@@ -104,15 +106,20 @@ async function openProject(id: string): Promise<void> {
       </span>
     </div>
 
-    <!-- 内容区 -->
-    <div class="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+    <!-- 面包屑已并入详情页顶部上下文条（见 ProjectDetail） -->
+
+    <!-- 内容区：详情为固定框架三栏（overflow-hidden），其余视图整页滚动 -->
+    <div
+      class="min-h-0 flex-1"
+      :class="detailActive && store.view.value !== 'trash' ? 'overflow-hidden' : 'overflow-y-auto px-7 py-6'"
+    >
       <p v-if="store.loading.value && !store.projects.value.length" class="text-[13px]" :style="{ color: 'var(--text-muted)' }">
         正在读取项目数据…
       </p>
+      <RecycleBin v-else-if="store.view.value === 'trash'" />
+      <ProjectDetail v-else-if="detailActive" @back="backToList" />
       <ProjectList v-else-if="tab === 'projects'" @open="openProject" />
-      <ProjectDetail v-else-if="tab === 'detail'" @back="switchTab('projects')" />
       <AssetLibrary v-else-if="tab === 'assets'" />
-      <RecycleBin v-else-if="tab === 'trash'" />
     </div>
   </div>
 </template>

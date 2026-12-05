@@ -7,6 +7,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
+import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import { CHANGE_TYPE_OPTIONS, formatDateTime } from './form-utils'
 import { CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
 import type { WorkItemChange, ChangeType, WorkItemChangeDraft } from '../../../../shared/types/project'
@@ -71,9 +72,24 @@ async function submit(): Promise<void> {
   }
 }
 
-async function remove(c: WorkItemChange): Promise<void> {
-  const res = await store.deleteChange(c.id)
-  notify(res.ok ? '变更已删除' : res.error ?? '删除失败', res.ok ? 'success' : 'error')
+const pendingRemove = ref<WorkItemChange | null>(null)
+const removing = ref(false)
+
+function askRemove(c: WorkItemChange): void {
+  pendingRemove.value = c
+}
+
+async function confirmRemove(): Promise<void> {
+  const c = pendingRemove.value
+  if (!c || removing.value) return
+  removing.value = true
+  try {
+    const res = await store.deleteChange(c.id)
+    notify(res.ok ? '变更已删除' : res.error ?? '删除失败', res.ok ? 'success' : 'error')
+    if (res.ok) pendingRemove.value = null
+  } finally {
+    removing.value = false
+  }
 }
 </script>
 
@@ -107,7 +123,7 @@ async function remove(c: WorkItemChange): Promise<void> {
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <UButton color="neutral" variant="ghost" size="xs" @click="startEdit(c)">编辑</UButton>
-            <UButton color="error" variant="ghost" size="xs" @click="remove(c)">删除</UButton>
+            <UButton color="error" variant="ghost" size="xs" @click="askRemove(c)">删除</UButton>
           </div>
         </div>
       </div>
@@ -146,5 +162,16 @@ async function remove(c: WorkItemChange): Promise<void> {
         </UButton>
       </template>
     </ProjectModal>
+
+    <ProjectConfirmDialog
+      :open="!!pendingRemove"
+      title="删除重要变更"
+      :message="`确定删除「${pendingRemove?.title ?? ''}」吗？此变更会被永久删除，不可恢复。`"
+      confirm-text="删除"
+      danger
+      :loading="removing"
+      @close="pendingRemove = null"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>

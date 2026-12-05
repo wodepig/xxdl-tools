@@ -12,6 +12,7 @@ import {
   ASSET_CATEGORIES,
   ASSET_CATEGORY_LABELS
 } from '../../../../shared/types/project'
+import type { ProjectStatus, WorkStatus, Priority } from '../../../../shared/types/project'
 
 /** 表单共用的常量选项与日期转换，避免在多个 .vue 里重复写映射 */
 
@@ -51,4 +52,44 @@ export function formatDateTime(ts: number): string {
   const d = new Date(ts)
   const pad = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** 语义色映射：状态 / 优先级 → pf-tone-* 类名，双编码（色点 + 文字） */
+export function projectStatusTone(s: ProjectStatus): string {
+  switch (s) {
+    case 'active':
+      return 'pf-tone-info'
+    case 'completed':
+      return 'pf-tone-success'
+    case 'paused':
+      return 'pf-tone-warning'
+    default:
+      return 'pf-tone-neutral'
+  }
+}
+
+export function workStatusTone(s: WorkStatus): string {
+  switch (s) {
+    case 'in_progress':
+      return 'pf-tone-info'
+    case 'completed':
+      return 'pf-tone-success'
+    case 'cancelled':
+      return 'pf-tone-muted'
+    default:
+      return 'pf-tone-neutral'
+  }
+}
+
+export function priorityTone(p: Priority): string {
+  switch (p) {
+    case 3:
+      return 'pf-tone-danger'
+    case 2:
+      return 'pf-tone-warning'
+    case 1:
+      return 'pf-tone-neutral'
+    default:
+      return 'pf-tone-muted'
+  }
 }

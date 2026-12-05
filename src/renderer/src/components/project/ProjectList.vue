@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /** 项目列表 + 新建 / 编辑项目弹层（两种 kind，local 走目录选择） */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
-import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from './form-utils'
+import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs, projectStatusTone } from './form-utils'
 import ProjectModal from './ProjectModal.vue'
+import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import {
   PROJECT_STATUS_LABELS,
   PROJECT_KIND_LABELS
@@ -58,6 +59,12 @@ const form = reactive<FormState>(blank())
 const summaries = ref<Record<string, { taskCount: number; workItemCount: number; completedCount: number }>>({})
 
 const list = computed(() => store.projects.value)
+
+function completionOf(p: Project): number {
+  const s = summaries.value[p.id]
+  if (!s || s.workItemCount <= 0) return 0
+  return Math.round((s.completedCount / s.workItemCount) * 100)
+}
 
 function startCreate(): void {
   editing.value = null
@@ -127,7 +134,6 @@ async function submit(): Promise<void> {
     if (res.ok) {
       notify(editing.value ? '项目已更新' : '项目已创建')
       open.value = false
-      await loadSummaries()
     } else {
       notify(res.error ?? '保存失败', 'error')
     }
@@ -143,16 +149,31 @@ async function loadSummaries(): Promise<void> {
   summaries.value = Object.fromEntries(entries)
 }
 
-async function remove(p: Project): Promise<void> {
-  const res = await store.setProjectFlags(p.id, { deleted: true })
-  notify(res.ok ? '项目已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
-  if (res.ok) await loadSummaries()
+const pendingRemove = ref<Project | null>(null)
+const removing = ref(false)
+
+function askRemove(p: Project): void {
+  pendingRemove.value = p
+}
+
+async function confirmRemove(): Promise<void> {
+  const p = pendingRemove.value
+  if (!p || removing.value) return
+  removing.value = true
+  try {
+    const res = await store.setProjectFlags(p.id, { deleted: true })
+    notify(res.ok ? '项目已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+    if (res.ok) {
+      pendingRemove.value = null
+    }
+  } finally {
+    removing.value = false
+  }
 }
 
 async function archive(p: Project): Promise<void> {
   const res = await store.setProjectFlags(p.id, { archived: true })
   notify(res.ok ? '项目已归档' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
-  if (res.ok) await loadSummaries()
 }
 
 async function restoreArchived(p: Project): Promise<void> {
@@ -160,7 +181,8 @@ async function restoreArchived(p: Project): Promise<void> {
   notify(res.ok ? '项目已恢复到日常' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
 }
 
-loadSummaries()
+// 汇总跟随 store 数据刷新（含详情页增删改后返回），避免首屏早于 refresh 拿到空列表
+watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate: true })
 </script>
 
 <template>
@@ -172,8 +194,9 @@ loadSummaries()
       <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">新建项目</UButton>
     </div>
 
-    <div v-if="!list.length" class="pf-empty">
-      暂无项目。点击右上角「新建项目」开始，默认项目无需选择本地路径。
+    <div v-if="!list.length" class="pf-empty !space-y-3">
+      <p class="!m-0">暂无项目。默认项目无需选择本地路径。</p>
+      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">新建项目</UButton>
     </div>
 
     <div v-else class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))">
@@ -188,7 +211,7 @@ loadSummaries()
             <div class="flex items-center gap-2">
               <span
                 class="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-                :style="{ backgroundColor: p.color || '#6366f1' }"
+                :style="{ backgroundColor: p.color || 'var(--pf-accent)' }"
               />
               <h3 class="truncate text-[15px] font-semibold">{{ p.name }}</h3>
             </div>
@@ -196,7 +219,7 @@ loadSummaries()
               {{ p.description || '暂无描述' }}
             </p>
           </div>
-          <span class="pf-chip shrink-0">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
+          <span class="pf-tone shrink-0" :class="projectStatusTone(p.status)">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
         </div>
 
         <div class="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
@@ -205,12 +228,20 @@ loadSummaries()
           <span v-if="p.rootPath" class="pf-chip max-w-full truncate" :title="p.rootPath">{{ p.rootPath }}</span>
         </div>
 
-        <div class="mt-3 flex items-center justify-between border-t pt-3 text-[11px]" :style="{ borderColor: 'var(--border)', color: 'var(--text-muted)' }">
-          <span>
-            任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 工作项 {{ summaries[p.id]?.workItemCount ?? 0 }}
-            · 完成 {{ summaries[p.id]?.completedCount ?? 0 }}
-          </span>
-          <span>{{ formatDateTime(p.updatedAt) }}</span>
+        <div class="mt-3 border-t pt-3" :style="{ borderColor: 'var(--border)' }">
+          <div class="flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            <span>
+              任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 工作项 {{ summaries[p.id]?.workItemCount ?? 0 }}
+              · 完成 {{ summaries[p.id]?.completedCount ?? 0 }}
+            </span>
+            <span>{{ formatDateTime(p.updatedAt) }}</span>
+          </div>
+          <div class="pf-progress mt-2" v-if="(summaries[p.id]?.workItemCount ?? 0) > 0">
+            <i
+              :class="{ 'is-done': completionOf(p) >= 100 }"
+              :style="{ width: completionOf(p) + '%' }"
+            />
+          </div>
         </div>
 
         <div class="mt-3 flex items-center gap-2" @click.stop>
@@ -221,7 +252,7 @@ loadSummaries()
           <UButton v-if="store.view.value === 'archived'" color="neutral" variant="ghost" size="xs" @click="restoreArchived(p)">
             恢复
           </UButton>
-          <UButton color="error" variant="ghost" size="xs" @click="remove(p)">删除</UButton>
+          <UButton color="error" variant="ghost" size="xs" @click="askRemove(p)">删除</UButton>
         </div>
       </div>
     </div>
@@ -277,29 +308,33 @@ loadSummaries()
           <textarea v-model="form.description" class="pf-textarea" rows="2" placeholder="项目背景与目标" />
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="pf-label">计划开始</label>
-            <input v-model="form.startAt" type="date" class="pf-input" />
+        <details class="pf-fold">
+          <summary>时间与排序（可选）</summary>
+          <div class="pf-fold-body space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="pf-label">计划开始</label>
+                <input v-model="form.startAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">计划结束</label>
+                <input v-model="form.endAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际开始</label>
+                <input v-model="form.actualStartAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际完成</label>
+                <input v-model="form.actualEndAt" type="date" class="pf-input" />
+              </div>
+            </div>
+            <div>
+              <label class="pf-label">排序值（越小越靠前）</label>
+              <input v-model.number="form.sortOrder" type="number" min="0" class="pf-input" />
+            </div>
           </div>
-          <div>
-            <label class="pf-label">计划结束</label>
-            <input v-model="form.endAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际开始</label>
-            <input v-model="form.actualStartAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际完成</label>
-            <input v-model="form.actualEndAt" type="date" class="pf-input" />
-          </div>
-        </div>
-
-        <div>
-          <label class="pf-label">排序值（越小越靠前）</label>
-          <input v-model.number="form.sortOrder" type="number" min="0" class="pf-input" />
-        </div>
+        </details>
       </div>
 
       <template #footer>
@@ -309,5 +344,15 @@ loadSummaries()
         </UButton>
       </template>
     </ProjectModal>
+
+    <ProjectConfirmDialog
+      :open="!!pendingRemove"
+      title="删除项目"
+      :message="`确定删除「${pendingRemove?.name ?? ''}」吗？项目及其下级数据会移入回收站，可在回收站恢复。`"
+      confirm-text="移入回收站"
+      :loading="removing"
+      @close="pendingRemove = null"
+      @confirm="confirmRemove"
+    />
   </div>
 </template>

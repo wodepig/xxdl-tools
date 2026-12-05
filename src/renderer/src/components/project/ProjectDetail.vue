@@ -7,6 +7,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
+import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import ChangeList from './ChangeList.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
 import {
@@ -14,11 +15,13 @@ import {
   PRIORITY_OPTIONS,
   tsToDateInput,
   dateInputToTs,
-  formatDate
+  formatDate,
+  workStatusTone,
+  projectStatusTone
 } from './form-utils'
 import {
   WORK_STATUS_LABELS,
-  PRIORITY_LABELS
+  PROJECT_STATUS_LABELS
 } from '../../../../shared/types/project'
 import type {
   ProjectTask,
@@ -38,11 +41,79 @@ const tasks = computed(() => store.projectTasks.value)
 const workItems = computed(() => store.projectWorkItems.value)
 const activeTaskId = ref<string | null>(null)
 
-const filteredWorkItems = computed(() =>
-  activeTaskId.value
+// ——— 左栏任务：搜索 + 状态筛选 ———
+
+const taskSearch = ref('')
+const taskStatusFilter = ref<'all' | WorkStatus>('all')
+
+const filteredTasks = computed(() => {
+  const kw = taskSearch.value.trim().toLowerCase()
+  return tasks.value.filter((t) => {
+    if (taskStatusFilter.value !== 'all' && t.status !== taskStatusFilter.value) return false
+    if (!kw) return true
+    return t.title.toLowerCase().includes(kw) || t.description.toLowerCase().includes(kw)
+  })
+})
+
+// ——— 中栏工作项：搜索 + 排序 ———
+
+type ItemSort = 'updated' | 'sort' | 'status'
+const itemSearch = ref('')
+const itemSort = ref<ItemSort>('updated')
+const ITEM_SORT_OPTIONS: { value: ItemSort; label: string }[] = [
+  { value: 'updated', label: '按更新时间' },
+  { value: 'sort', label: '按排序值' },
+  { value: 'status', label: '按状态' }
+]
+const STATUS_ORDER: Record<WorkStatus, number> = {
+  pending: 0,
+  in_progress: 1,
+  completed: 2,
+  cancelled: 3
+}
+
+const filteredWorkItems = computed(() => {
+  const kw = itemSearch.value.trim().toLowerCase()
+  const base = activeTaskId.value
     ? workItems.value.filter((w) => w.taskId === activeTaskId.value)
     : workItems.value
-)
+  const hit = base.filter(
+    (w) =>
+      !kw ||
+      w.title.toLowerCase().includes(kw) ||
+      (w.description ?? '').toLowerCase().includes(kw)
+  )
+  const arr = [...hit]
+  if (itemSort.value === 'updated') {
+    arr.sort((a, b) => b.updatedAt - a.updatedAt)
+  } else if (itemSort.value === 'sort') {
+    arr.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
+  } else {
+    arr.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.updatedAt - a.updatedAt)
+  }
+  return arr
+})
+
+// 键盘 ↑↓ 在工作项列表移动选中，选中项自动滚入视野
+const itemListRef = ref<HTMLDivElement | null>(null)
+
+function onItemListKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  e.preventDefault()
+  const list = filteredWorkItems.value
+  if (!list.length) return
+  const idx = list.findIndex((w) => w.id === store.currentWorkItemId.value)
+  const delta = e.key === 'ArrowDown' ? 1 : -1
+  const next = idx === -1 ? (delta === 1 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, idx + delta))
+  const target = list[next]
+  if (!target || target.id === store.currentWorkItemId.value) return
+  void store.selectWorkItem(target.id)
+  void nextTick(() => {
+    itemListRef.value
+      ?.querySelector<HTMLElement>(`[data-wid="${target.id}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  })
+}
 
 // ——— 任务弹层 ———
 
@@ -134,10 +205,48 @@ async function submitTask(): Promise<void> {
   }
 }
 
-async function removeTask(t: ProjectTask): Promise<void> {
-  const res = await store.setTaskFlags(t.id, { deleted: true })
-  notify(res.ok ? '任务已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
-  if (res.ok && activeTaskId.value === t.id) activeTaskId.value = null
+/** 删除确认状态（任务 / 工作项共用一个弹层） */
+type DeleteTarget = { kind: 'task'; item: ProjectTask } | { kind: 'item'; item: WorkItem }
+const pendingDelete = ref<DeleteTarget | null>(null)
+const deleting = ref(false)
+
+function askRemoveTask(t: ProjectTask): void {
+  pendingDelete.value = { kind: 'task', item: t }
+}
+function askRemoveItem(w: WorkItem): void {
+  pendingDelete.value = { kind: 'item', item: w }
+}
+
+const deleteDialogTitle = computed(() =>
+  pendingDelete.value?.kind === 'task' ? '删除任务' : '删除工作项'
+)
+const deleteDialogMessage = computed(() => {
+  const t = pendingDelete.value
+  if (!t) return ''
+  return t.kind === 'task'
+    ? `确定删除任务「${t.item.title}」吗？任务及其工作项会移入回收站，可恢复。`
+    : `确定删除工作项「${t.item.title}」吗？含其主提示词，会移入回收站，可恢复。`
+})
+
+async function confirmDelete(): Promise<void> {
+  const target = pendingDelete.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  try {
+    if (target.kind === 'task') {
+      const res = await store.setTaskFlags(target.item.id, { deleted: true })
+      notify(res.ok ? '任务已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+      if (res.ok && activeTaskId.value === target.item.id) activeTaskId.value = null
+      if (res.ok) pendingDelete.value = null
+    } else {
+      const res = await store.setWorkItemFlags(target.item.id, { deleted: true })
+      notify(res.ok ? '工作项已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+      if (res.ok && store.currentWorkItemId.value === target.item.id) await store.selectWorkItem(null)
+      if (res.ok) pendingDelete.value = null
+    }
+  } finally {
+    deleting.value = false
+  }
 }
 
 // ——— 工作项弹层 ———
@@ -235,12 +344,6 @@ async function submitItem(): Promise<void> {
   }
 }
 
-async function removeItem(w: WorkItem): Promise<void> {
-  const res = await store.setWorkItemFlags(w.id, { deleted: true })
-  notify(res.ok ? '工作项已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
-  if (res.ok && store.currentWorkItemId.value === w.id) await store.selectWorkItem(null)
-}
-
 // ——— 主提示词编辑 ———
 
 const selected = computed(() => store.currentWorkItem.value)
@@ -330,123 +433,208 @@ function taskTitle(id: string | null): string {
 <template>
   <div v-if="!project" class="pf-empty">项目不存在或已被移出当前视图。</div>
 
-  <div v-else class="space-y-5">
-    <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h2 class="text-[20px] font-bold">{{ project.name }}</h2>
-        <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
-          {{ project.description || '暂无描述' }} · 计划 {{ formatDate(project.startAt) }} ~ {{ formatDate(project.endAt) }}
-        </p>
-      </div>
-      <UButton color="neutral" variant="outline" size="sm" icon="i-heroicons-arrow-left" @click="emit('back')">
-        返回列表
-      </UButton>
+  <div v-else class="flex h-full min-h-0 flex-col">
+    <!-- 上下文条：面包屑 + 项目名 + 状态 + 描述，单行收纳（原 5 层堆叠压缩为 1 行） -->
+    <div class="flex items-center gap-2.5 border-b px-7 py-2.5" :style="{ borderColor: 'var(--border)' }">
+      <button class="pf-crumb" title="返回项目列表" @click="emit('back')">
+        <UIcon name="i-heroicons-arrow-left" :size="14" />
+        项目列表
+      </button>
+      <span class="text-[12px]" :style="{ color: 'var(--text-muted)' }">/</span>
+      <h2 class="truncate text-[15px] font-bold">{{ project.name }}</h2>
+      <span class="pf-tone shrink-0" :class="projectStatusTone(project.status)">{{ PROJECT_STATUS_LABELS[project.status] }}</span>
+      <span
+        class="min-w-0 flex-1 truncate text-[12px]"
+        :style="{ color: 'var(--text-muted)' }"
+        :title="`${project.description || '暂无描述'} · 计划 ${formatDate(project.startAt)} ~ ${formatDate(project.endAt)}`"
+      >
+        {{ project.description || '暂无描述' }} · 计划 {{ formatDate(project.startAt) }} ~ {{ formatDate(project.endAt) }}
+      </span>
     </div>
 
-    <div class="grid gap-5" style="grid-template-columns: 280px minmax(0, 1fr)">
-      <!-- 左：任务 -->
-      <div class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-[14px] font-semibold">任务 ({{ tasks.length }})</h3>
+    <!-- 三栏工作台：任务 / 工作项 / 主提示词，各自独立滚动 -->
+    <div class="grid min-h-0 flex-1" style="grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1.5fr)">
+      <!-- 左栏：任务 -->
+      <aside class="flex min-h-0 flex-col border-r" :style="{ borderColor: 'var(--border)' }">
+        <div class="flex items-center justify-between px-3 pb-2 pt-3">
+          <h3 class="text-[13px] font-semibold">
+            任务 <span class="font-normal" :style="{ color: 'var(--text-muted)' }">({{ tasks.length }})</span>
+          </h3>
           <UButton icon="i-heroicons-plus" size="xs" @click="startCreateTask">新建</UButton>
         </div>
-
-        <button
-          class="pf-card w-full p-3 text-left"
-          :class="activeTaskId === null ? 'pf-card-selected' : 'pf-card-hover'"
-          @click="activeTaskId = null"
-        >
-          <span class="text-[13px] font-medium">全部工作项</span>
-          <span class="mt-1 block text-[11px]" :style="{ color: 'var(--text-muted)' }">{{ workItems.length }} 项</span>
-        </button>
-
-        <div v-for="t in tasks" :key="t.id" class="pf-card p-3" :class="activeTaskId === t.id ? 'pf-card-selected' : 'pf-card-hover'">
-          <div class="cursor-pointer" @click="activeTaskId = activeTaskId === t.id ? null : t.id">
-            <div class="flex items-start justify-between gap-2">
+        <div class="space-y-2 px-3 pb-2">
+          <input v-model="taskSearch" type="search" class="pf-search" placeholder="搜索任务名称 / 描述…" />
+          <div class="flex flex-wrap gap-1">
+            <button
+              class="pf-filter"
+              :class="{ 'pf-filter-active': taskStatusFilter === 'all' }"
+              @click="taskStatusFilter = 'all'"
+            >
+              全部
+            </button>
+            <button
+              v-for="o in WORK_STATUS_OPTIONS"
+              :key="o.value"
+              class="pf-filter"
+              :class="{ 'pf-filter-active': taskStatusFilter === o.value }"
+              @click="taskStatusFilter = o.value"
+            >
+              {{ o.label }}
+            </button>
+          </div>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3" style="overscroll-behavior: contain">
+          <div
+            class="pf-row mb-1"
+            :class="activeTaskId === null ? 'pf-row-selected' : ''"
+            role="button"
+            tabindex="-1"
+            @click="activeTaskId = null"
+          >
+            <div class="flex items-center gap-1.5 pr-14">
+              <span class="truncate text-[13px] font-medium">全部工作项</span>
+              <span class="ml-auto shrink-0 text-[11px]" :style="{ color: 'var(--text-muted)' }">{{ workItems.length }} 项</span>
+            </div>
+          </div>
+          <div
+            v-for="t in filteredTasks"
+            :key="t.id"
+            class="pf-row mb-1"
+            :class="activeTaskId === t.id ? 'pf-row-selected' : ''"
+            role="button"
+            tabindex="-1"
+            @click="activeTaskId = activeTaskId === t.id ? null : t.id"
+          >
+            <div class="flex items-center gap-1.5 pr-14">
               <span class="truncate text-[13px] font-medium">{{ t.title }}</span>
-              <span class="pf-chip shrink-0">{{ WORK_STATUS_LABELS[t.status] }}</span>
+              <span class="ml-auto shrink-0 text-[11px]" :style="{ color: 'var(--text-muted)' }">
+                {{ workItems.filter((w) => w.taskId === t.id).length }} 项
+              </span>
             </div>
-            <div class="mt-1.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-              {{ PRIORITY_LABELS[t.priority] }} 优先 · 进度 {{ t.progress }}% ·
-              {{ workItems.filter((w) => w.taskId === t.id).length }} 个工作项
+            <div class="mt-1.5 flex items-center gap-1.5">
+              <span class="pf-tone !px-1.5 !py-0 !text-[10px]" :class="workStatusTone(t.status)">{{ WORK_STATUS_LABELS[t.status] }}</span>
+              <div class="pf-progress min-w-0 flex-1" style="height: 3px">
+                <i :class="{ 'is-done': t.progress >= 100 }" :style="{ width: t.progress + '%' }" />
+              </div>
+              <span class="shrink-0 text-[10px]" :style="{ color: 'var(--text-muted)' }">{{ t.progress }}%</span>
+            </div>
+            <div class="pf-row-tools">
+              <UButton color="neutral" variant="ghost" size="xs" square icon="i-heroicons-pencil" title="编辑任务" @click.stop="startEditTask(t)" />
+              <UButton color="error" variant="ghost" size="xs" square icon="i-heroicons-trash" title="删除任务" @click.stop="askRemoveTask(t)" />
             </div>
           </div>
-          <div class="mt-2 flex items-center gap-1.5">
-            <UButton color="neutral" variant="ghost" size="xs" @click="startEditTask(t)">编辑</UButton>
-            <UButton color="error" variant="ghost" size="xs" @click="removeTask(t)">删除</UButton>
+          <div v-if="!tasks.length" class="pf-empty !space-y-2 !py-6 text-[12px]">
+            <p class="!m-0">{{ taskSearch || taskStatusFilter !== 'all' ? '没有符合条件的任务' : '还没有任务' }}</p>
+            <UButton icon="i-heroicons-plus" size="xs" @click="startCreateTask">新建任务</UButton>
           </div>
         </div>
+        <div class="border-t px-3 py-1.5 text-[11px]" :style="{ borderColor: 'var(--border)', color: 'var(--text-muted)' }">
+          点击任务筛选其工作项，再次点击取消
+        </div>
+      </aside>
 
-        <div v-if="!tasks.length" class="pf-empty !py-6 text-[12px]">还没有任务</div>
-      </div>
-
-      <!-- 右：工作项 + 主提示词 -->
-      <div class="space-y-4">
-        <div class="flex items-center justify-between">
-          <h3 class="text-[14px] font-semibold">
-            工作项 ({{ filteredWorkItems.length }})
-            <span v-if="activeTaskId" class="ml-1 text-[12px] font-normal" :style="{ color: 'var(--text-muted)' }">
-              · 已按任务筛选
-            </span>
+      <!-- 中栏：工作项（紧凑行 + 搜索 + 排序 + 键盘导航） -->
+      <section class="flex min-h-0 flex-col border-r" :style="{ borderColor: 'var(--border)' }">
+        <div class="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
+          <h3 class="shrink-0 text-[13px] font-semibold">
+            工作项 <span class="font-normal" :style="{ color: 'var(--text-muted)' }">({{ filteredWorkItems.length }})</span>
           </h3>
-          <UButton icon="i-heroicons-plus" size="xs" @click="startCreateItem">新建工作项</UButton>
+          <div class="flex items-center gap-1.5">
+            <select v-model="itemSort" class="pf-select !h-7 w-auto !py-0 !text-[11px]">
+              <option v-for="o in ITEM_SORT_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+            <UButton icon="i-heroicons-plus" size="xs" @click="startCreateItem">新建</UButton>
+          </div>
         </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
+        <div class="px-3 pb-2">
+          <input v-model="itemSearch" type="search" class="pf-search" placeholder="搜索工作项名称 / 描述…" />
+          <p v-if="activeTaskId" class="mt-1.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
+            已按任务「{{ taskTitle(activeTaskId) }}」筛选 ·
+            <button class="underline" @click="activeTaskId = null">查看全部</button>
+          </p>
+        </div>
+        <div
+          ref="itemListRef"
+          class="min-h-0 flex-1 overflow-y-auto px-3 pb-3 outline-none"
+          style="overscroll-behavior: contain"
+          tabindex="0"
+          @keydown="onItemListKeydown"
+        >
+          <div
             v-for="w in filteredWorkItems"
             :key="w.id"
-            class="pf-card px-3 py-2 text-left"
-            :class="store.currentWorkItemId.value === w.id ? 'pf-card-selected' : 'pf-card-hover'"
+            class="pf-row mb-1"
+            :class="store.currentWorkItemId.value === w.id ? 'pf-row-selected' : ''"
+            :data-wid="w.id"
+            role="button"
+            tabindex="-1"
             @click="store.selectWorkItem(w.id)"
           >
-            <span class="block max-w-[220px] truncate text-[12px] font-medium">{{ w.title }}</span>
-            <span class="mt-0.5 block text-[10px]" :style="{ color: 'var(--text-muted)' }">
-              {{ WORK_STATUS_LABELS[w.status] }} · {{ taskTitle(w.taskId) }}
-            </span>
-          </button>
-          <div v-if="!filteredWorkItems.length" class="pf-empty w-full !py-6 text-[12px]">
-            还没有工作项，点击「新建工作项」开始记录一次具体工作。
+            <div class="flex items-center gap-1.5 pr-14">
+              <span class="truncate text-[13px] font-medium">{{ w.title }}</span>
+              <span class="ml-auto shrink-0 text-[10px]" :style="{ color: 'var(--text-muted)' }">{{ formatDate(w.updatedAt) }}</span>
+            </div>
+            <div class="mt-1 flex items-center gap-1.5">
+              <span class="pf-tone !px-1.5 !py-0 !text-[10px]" :class="workStatusTone(w.status)">{{ WORK_STATUS_LABELS[w.status] }}</span>
+              <span class="truncate text-[10px]" :style="{ color: 'var(--text-muted)' }">{{ taskTitle(w.taskId) }}</span>
+            </div>
+            <div class="pf-row-tools">
+              <UButton color="neutral" variant="ghost" size="xs" square icon="i-heroicons-pencil" title="编辑工作项" @click.stop="startEditItem(w)" />
+              <UButton color="error" variant="ghost" size="xs" square icon="i-heroicons-trash" title="删除工作项" @click.stop="askRemoveItem(w)" />
+            </div>
+          </div>
+          <div v-if="!filteredWorkItems.length" class="pf-empty !space-y-2 !py-6 text-[12px]">
+            <p class="!m-0">{{ itemSearch ? '没有符合条件的工作项' : '还没有工作项' }}</p>
+            <UButton icon="i-heroicons-plus" size="xs" @click="startCreateItem">新建工作项</UButton>
           </div>
         </div>
+        <div class="border-t px-3 py-1.5 text-[11px]" :style="{ borderColor: 'var(--border)', color: 'var(--text-muted)' }">
+          ↑↓ 键切换选中项
+        </div>
+      </section>
 
-        <!-- 主提示词编辑区 -->
-        <div v-if="selected" class="pf-card p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="min-w-0">
-              <h4 class="truncate text-[14px] font-semibold">主提示词 · {{ selected.title }}</h4>
-              <p class="mt-0.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-                手动编写，复制时原样输出，不做任何自动展开或组装。
-              </p>
-            </div>
-            <div class="flex items-center gap-2">
-              <span v-if="promptDirty" class="text-[11px]" style="color: #f59e0b">有未保存修改</span>
-              <UButton color="neutral" variant="outline" size="xs" @click="startEditItem(selected)">编辑信息</UButton>
-              <UButton color="error" variant="ghost" size="xs" @click="removeItem(selected)">删除</UButton>
+      <!-- 右栏：主提示词编辑器（固定可见） + 重要变更 -->
+      <section class="flex min-h-0 flex-col">
+        <template v-if="selected">
+          <div class="flex items-center justify-between gap-2 px-3 pb-2 pt-3">
+            <h3 class="min-w-0 truncate text-[13px] font-semibold">主提示词 · {{ selected.title }}</h3>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <span v-if="promptDirty" class="pf-dirty text-[11px]">有未保存修改</span>
               <UButton color="neutral" variant="ghost" size="xs" @click="openBridge('insert')">插入短语</UButton>
               <UButton color="neutral" variant="ghost" size="xs" @click="openBridge('save')">存为短语</UButton>
-              <UButton color="neutral" variant="soft" size="xs" icon="i-heroicons-clipboard" @click="copyPrompt">
-                复制提示词
-              </UButton>
+              <span class="mx-0.5 h-4 w-px" :style="{ backgroundColor: 'var(--border)' }" />
+              <UButton color="neutral" variant="soft" size="xs" icon="i-heroicons-clipboard" @click="copyPrompt">复制</UButton>
               <UButton size="xs" :loading="promptSaving" :disabled="!promptDirty" @click="savePrompt">保存</UButton>
             </div>
           </div>
-          <textarea
-            ref="promptRef"
-            v-model="promptText"
-            class="pf-prompt mt-3"
-            placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
-          />
-          <div class="mt-2 flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
-            <span>{{ promptText.length }} 字符 · 插入短语与存为短语走工具栏按钮，不做 @ 候选</span>
-            <span>复制时原样输出</span>
+          <div class="flex min-h-0 flex-1 flex-col px-3">
+            <textarea
+              ref="promptRef"
+              v-model="promptText"
+              class="pf-prompt pf-prompt-fill"
+              placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
+            />
+            <div class="mt-1.5 flex items-center justify-between text-[11px]" :style="{ color: 'var(--text-muted)' }">
+              <span>{{ promptText.length }} 字符 · 手动编写，复制时原样输出</span>
+              <div class="flex items-center gap-1">
+                <UButton color="neutral" variant="ghost" size="xs" square icon="i-heroicons-pencil-square" title="编辑信息" @click="startEditItem(selected)" />
+                <UButton color="error" variant="ghost" size="xs" square icon="i-heroicons-trash" title="删除工作项" @click="askRemoveItem(selected)" />
+              </div>
+            </div>
           </div>
+        </template>
+        <div v-else class="px-3 pt-3">
+          <div class="pf-empty">在中栏选择一个工作项，即可编辑它的主提示词。</div>
         </div>
-        <div v-else class="pf-empty">从上方选择一个工作项，即可编辑它的主提示词。</div>
-
-        <!-- 重要变更 -->
-        <ChangeList :work-item-id="selected?.id ?? null" />
-      </div>
+        <div class="shrink-0 px-3 pb-3 pt-2">
+          <details class="pf-fold">
+            <summary>重要变更</summary>
+            <div class="pf-fold-body max-h-[220px] overflow-y-auto">
+              <ChangeList :work-item-id="selected?.id ?? null" />
+            </div>
+          </details>
+        </div>
+      </section>
     </div>
 
     <!-- 任务表单 -->
@@ -483,28 +671,33 @@ function taskTitle(id: string | null): string {
             <input v-model.number="taskForm.progress" type="number" min="0" max="100" class="pf-input" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="pf-label">计划开始</label>
-            <input v-model="taskForm.startAt" type="date" class="pf-input" />
+        <details class="pf-fold">
+          <summary>时间与排序（可选）</summary>
+          <div class="pf-fold-body space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="pf-label">计划开始</label>
+                <input v-model="taskForm.startAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">计划结束</label>
+                <input v-model="taskForm.endAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际开始</label>
+                <input v-model="taskForm.actualStartAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际完成</label>
+                <input v-model="taskForm.actualEndAt" type="date" class="pf-input" />
+              </div>
+            </div>
+            <div>
+              <label class="pf-label">排序值</label>
+              <input v-model.number="taskForm.sortOrder" type="number" min="0" class="pf-input" />
+            </div>
           </div>
-          <div>
-            <label class="pf-label">计划结束</label>
-            <input v-model="taskForm.endAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际开始</label>
-            <input v-model="taskForm.actualStartAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际完成</label>
-            <input v-model="taskForm.actualEndAt" type="date" class="pf-input" />
-          </div>
-        </div>
-        <div>
-          <label class="pf-label">排序值</label>
-          <input v-model.number="taskForm.sortOrder" type="number" min="0" class="pf-input" />
-        </div>
+        </details>
       </div>
       <template #footer>
         <UButton color="neutral" variant="outline" size="sm" @click="taskOpen = false">取消</UButton>
@@ -554,28 +747,33 @@ function taskTitle(id: string | null): string {
             <input v-model.number="itemForm.progress" type="number" min="0" max="100" class="pf-input" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="pf-label">计划开始</label>
-            <input v-model="itemForm.startAt" type="date" class="pf-input" />
+        <details class="pf-fold">
+          <summary>时间与排序（可选）</summary>
+          <div class="pf-fold-body space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="pf-label">计划开始</label>
+                <input v-model="itemForm.startAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">计划结束</label>
+                <input v-model="itemForm.endAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际开始</label>
+                <input v-model="itemForm.actualStartAt" type="date" class="pf-input" />
+              </div>
+              <div>
+                <label class="pf-label">实际完成</label>
+                <input v-model="itemForm.actualEndAt" type="date" class="pf-input" />
+              </div>
+            </div>
+            <div>
+              <label class="pf-label">排序值</label>
+              <input v-model.number="itemForm.sortOrder" type="number" min="0" class="pf-input" />
+            </div>
           </div>
-          <div>
-            <label class="pf-label">计划结束</label>
-            <input v-model="itemForm.endAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际开始</label>
-            <input v-model="itemForm.actualStartAt" type="date" class="pf-input" />
-          </div>
-          <div>
-            <label class="pf-label">实际完成</label>
-            <input v-model="itemForm.actualEndAt" type="date" class="pf-input" />
-          </div>
-        </div>
-        <div>
-          <label class="pf-label">排序值</label>
-          <input v-model.number="itemForm.sortOrder" type="number" min="0" class="pf-input" />
-        </div>
+        </details>
       </div>
       <template #footer>
         <UButton color="neutral" variant="outline" size="sm" @click="itemOpen = false">取消</UButton>
@@ -591,6 +789,16 @@ function taskTitle(id: string | null): string {
       :source-text="selectedText"
       @close="bridgeOpen = false"
       @insert="insertPhrase"
+    />
+
+    <ProjectConfirmDialog
+      :open="!!pendingDelete"
+      :title="deleteDialogTitle"
+      :message="deleteDialogMessage"
+      confirm-text="移入回收站"
+      :loading="deleting"
+      @close="pendingDelete = null"
+      @confirm="confirmDelete"
     />
   </div>
 </template>
