@@ -52,6 +52,8 @@ import {
 import { pickDirectory } from '../utils/pick-directory'
 import { isObj, str } from '../utils/ipc-guard'
 import { mlog } from '../utils/logger'
+import { listProjectDicts } from '../db/repositories/lead'
+import { PROJECT_DICT_TYPES } from '../../shared/types/lead'
 
 /**
  * 项目与工作管理 IPC。
@@ -153,11 +155,14 @@ function parseProjectDraft(raw: unknown): ProjectDraft | null {
   )
   if (times.some((t) => t === undefined)) return null
   const sortOrder = optionalInt(raw.sortOrder, 0, 999999) ?? 0
+  const tags = 'tags' in raw ? optionalTags(raw.tags) : []
+  if (tags === null) return null
   return {
     name: n,
     kind,
     rootPath,
     category: str(raw.category).trim().slice(0, 60),
+    tags,
     color,
     status,
     description,
@@ -188,6 +193,11 @@ function parseProjectPatch(raw: unknown): ProjectPatch | null {
     patch.rootPath = p
   }
   if ('category' in raw) patch.category = str(raw.category).trim().slice(0, 60)
+  if ('tags' in raw) {
+    const tags = optionalTags(raw.tags)
+    if (tags === null) return null
+    patch.tags = tags
+  }
   if ('color' in raw) {
     const c = optionalColor(raw.color)
     if (c === undefined) return null
@@ -637,6 +647,18 @@ export function registerProjectHandlers(): void {
     )
     if (!patch) return fail('参数不合法')
     return setAssetFlags(id, patch) ? { ok: true } : fail('操作失败')
+  })
+
+  // 分类 / 标记字典（只读，types 走枚举白名单）
+  ipcMain.handle(PROJECT_IPC.GET_DICTS, (_e, raw?: unknown) => {
+    const o = isObj(raw) ? raw : {}
+    const types = Array.isArray(o.types)
+      ? (o.types.filter(
+          (t): t is string =>
+            typeof t === 'string' && (PROJECT_DICT_TYPES as readonly string[]).includes(t)
+        ) as (typeof PROJECT_DICT_TYPES)[number][])
+      : undefined
+    return listProjectDicts(types && types.length ? types : undefined)
   })
 
   mlog('project', '项目与工作管理 IPC 已注册')

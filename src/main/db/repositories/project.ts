@@ -53,6 +53,7 @@ type ProjectRow = BaseRow & {
   kind: string
   root_path: string | null
   category: string
+  tags_json: string
   color: string | null
   status: string
   description: string
@@ -190,6 +191,7 @@ function toProject(r: ProjectRow): Project {
     kind: r.kind as Project['kind'],
     rootPath: r.root_path,
     category: r.category,
+    tags: parseTags(r.tags_json),
     color: r.color,
     status: r.status as Project['status'],
     description: r.description,
@@ -279,6 +281,7 @@ const PROJECT_COLUMNS: Readonly<Record<keyof ProjectDraft & string, string>> = {
   kind: 'kind',
   rootPath: 'root_path',
   category: 'category',
+  tags: 'tags_json',
   color: 'color',
   status: 'status',
   description: 'description',
@@ -351,10 +354,10 @@ export function createProject(draft: ProjectDraft): Project {
   getDb()
     .prepare(
       `INSERT INTO project
-       (id, name, kind, root_path, category, color, status, description,
+       (id, name, kind, root_path, category, tags_json, color, status, description,
         start_at, end_at, actual_start_at, actual_end_at, sort_order,
         is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
@@ -362,6 +365,7 @@ export function createProject(draft: ProjectDraft): Project {
       draft.kind,
       draft.rootPath,
       draft.category,
+      JSON.stringify(draft.tags ?? []),
       draft.color,
       draft.status,
       draft.description,

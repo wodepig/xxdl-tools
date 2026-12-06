@@ -109,6 +109,7 @@ export interface Project extends ProjectTimeFields, ProjectFlags {
   kind: ProjectKind
   rootPath: string | null
   category: string
+  tags: string[]
   color: string | null
   status: ProjectStatus
   description: string
@@ -191,6 +192,7 @@ export interface ProjectDraft {
   kind: ProjectKind
   rootPath: string | null
   category: string
+  tags: string[]
   color: string | null
   status: ProjectStatus
   description: string
@@ -350,5 +352,8 @@ export const PROJECT_IPC = {
   GET_ASSETS: 'project:get-assets',
   CREATE_ASSET: 'project:create-asset',
   UPDATE_ASSET: 'project:update-asset',
-  DELETE_ASSET: 'project:delete-asset'
+  DELETE_ASSET: 'project:delete-asset',
+
+  // 分类 / 标记字典（project_dict，只读）
+  GET_DICTS: 'project:get-dicts'
 } as const

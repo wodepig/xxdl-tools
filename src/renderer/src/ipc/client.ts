@@ -3,6 +3,7 @@ import { createWorkbenchApi } from './workbench'
 import { createWorkbenchMenuApi } from './workbench-menu'
 import { createProjectApi } from './project'
 import { createTodoApi } from './todo'
+import { createLeadApi } from './lead'
 import { createDashboardApi } from './dashboard'
 import { createSystemApi } from './system'
 import { createDocumentToolsApi } from './document-tools'
@@ -49,6 +50,9 @@ export const ipcClient = {
 
   // 工作台待办（独立 todo_item 表）
   todo: createTodoApi(invokeIpc),
+
+  // 项目线索（独立 project_lead 表）+ 分类/标记字典
+  lead: createLeadApi(invokeIpc),
 
   // 工作台看板（只读聚合，单一方法）
   dashboard: createDashboardApi(invokeIpc),

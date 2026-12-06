@@ -23,6 +23,7 @@ import type {
   PickProjectDirResult
 } from '../../../shared/types/project'
 import type { InvokeIpc } from './workbench'
+import type { ProjectDictItem, ProjectDictType } from '../../../shared/types/lead'
 
 /** 项目与工作管理 IPC 分组（全部经 invokeIpc 的 toPlain 解包） */
 export function createProjectApi(invokeIpc: InvokeIpc) {
@@ -98,7 +99,11 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     deleteAsset: (id: string, purge = false): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, purge }),
     restoreAsset: (id: string): Promise<ProjectOperationResult> =>
-      invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, restore: true })
+      invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, restore: true }),
+
+    // 分类 / 标记字典（project_dict，由 seedGlobal 幂等生成）
+    getDicts: (types?: ProjectDictType[]): Promise<ProjectDictItem[]> =>
+      invokeIpc(PROJECT_IPC.GET_DICTS, types ? { types } : {})
   }
 }
 

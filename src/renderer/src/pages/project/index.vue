@@ -13,6 +13,7 @@ import ProjectDetail from '../../components/project/ProjectDetail.vue'
 import AssetLibrary from '../../components/project/AssetLibrary.vue'
 import RecycleBin from '../../components/project/RecycleBin.vue'
 import '../../assets/project.css'
+import '../../assets/detail.css'
 
 type TabKey = 'projects' | 'assets'
 

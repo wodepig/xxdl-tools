@@ -119,6 +119,8 @@ function toDraft(): ProjectDraft {
     kind: form.kind,
     rootPath: form.kind === 'local' ? form.rootPath.trim() : null,
     category: form.category.trim(),
+    // 项目标签由详情页头部标签区维护，列表弹层编辑时保留原值
+    tags: editing.value?.tags ?? [],
     color: form.color.trim() || null,
     status: form.status,
     description: form.description,

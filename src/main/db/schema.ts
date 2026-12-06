@@ -10,6 +10,7 @@ import {
   DEFAULT_WORKBENCH_MENU_ITEMS,
   DEFAULT_WORKBENCH_CATEGORIES
 } from '../../shared/types/workbench-menu'
+import { PROJECT_DICT_SEED } from '../../shared/types/lead'
 import { mlog, mwarn } from '../utils/logger'
 
 /** 工作台全局表（不带 tool_ 前缀，与工具自动建表命名空间隔离） */
@@ -273,6 +274,31 @@ CREATE TABLE IF NOT EXISTS project_link (
   created_at INTEGER NOT NULL,
   UNIQUE (from_type, from_id, to_type, to_id)
 );
+
+-- 项目线索（独立新表；project_* 命名空间已预留）
+-- 只进 GLOBAL_DDL 幂等建表，不进 migrate() / 不写迁移记录，SCHEMA_VERSION 保持 4。
+CREATE TABLE IF NOT EXISTS project_lead (
+  id TEXT PRIMARY KEY,
+  project_id TEXT,
+  title TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'idea'
+    CHECK (source IN ('social','feedback','idea','competitor','ref')),
+  status TEXT NOT NULL DEFAULT 'new'
+    CHECK (status IN ('new','following','converted','dropped')),
+  priority TEXT NOT NULL DEFAULT 'mid' CHECK (priority IN ('high','mid','low')),
+  converted_task_id TEXT,
+  converted_at INTEGER,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+  deleted_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_project_lead_project
+  ON project_lead (project_id, is_deleted, sort_order);
+CREATE INDEX IF NOT EXISTS idx_project_lead_status
+  ON project_lead (status, is_deleted);
 `
 
 /** 带业务数据的工具的专属表 */
@@ -400,6 +426,18 @@ function seedGlobal(): void {
     putConfig.run('workbench_layout', '{}', t)
 
     seedWorkbenchMenus(t)
+
+    // 分类 / 标记字典：检查 project_dict 是否已存在相关项，缺则生成。
+    // INSERT OR IGNORE 保证幂等；customized=1 的用户项与已有内置项都不会被覆盖。
+    const putDict = db.prepare(
+      `INSERT OR IGNORE INTO project_dict
+       (type, code, label, icon, sort_order, builtin, customized, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)`
+    )
+    for (const d of PROJECT_DICT_SEED) {
+      putDict.run(d.type, d.code, d.label, d.icon ?? null, d.sortOrder, t, t)
+    }
+
     // 「任务」默认菜单已由「待办」取代：清掉未自定义的历史内置行，
     // 让任何数据目录（含切换后的旧库）都收敛到新默认值，不需要迁移。
     db.prepare("DELETE FROM menu_items WHERE id = 'task' AND customized = 0").run()
@@ -474,6 +512,8 @@ export function ensureSchema(): void {
   db.exec(EXCLUSIVE_DDL)
   // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
   ensureColumn('menu_items', 'parent_id', 'TEXT')
+  // 项目标签：老库没有 tags_json，补齐后由仓储读写（无索引，直接可用）
+  ensureColumn('project', 'tags_json', "TEXT NOT NULL DEFAULT '[]'")
   // 索引必须晚于补列：老库的 menu_items 原本没有 parent_id
   db.exec(`CREATE INDEX IF NOT EXISTS idx_menu_items_parent_order
     ON menu_items(parent_id, sort_order, id)`)
