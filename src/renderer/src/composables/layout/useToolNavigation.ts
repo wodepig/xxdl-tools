@@ -67,6 +67,14 @@ export function useToolNavigation(markKeepOpen: () => void) {
   function toggleCurrentPin(): void {
     if (activeToolId.value) void settingsStore.toggleToolPinned(activeToolId.value)
   }
+  /** 侧栏「已固定任务」点击：走一级任务页下钻（跨项目 / 未绑定项目任务都能进） */
+  function openTask(taskId: string): void {
+    if (!taskId) return
+    navigate('tasks', { task: taskId })
+  }
+  function unpinTask(taskId: string): void {
+    void settingsStore.toggleTaskPinned(taskId)
+  }
 
   return {
     isToolPage,
@@ -77,6 +85,8 @@ export function useToolNavigation(markKeepOpen: () => void) {
     selectCategory,
     navigate,
     unpinTool,
-    toggleCurrentPin
+    toggleCurrentPin,
+    openTask,
+    unpinTask
   }
 }

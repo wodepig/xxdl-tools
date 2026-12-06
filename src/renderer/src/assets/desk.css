@@ -324,6 +324,35 @@
   background: var(--ds-panel-2);
   color: var(--ds-text);
 }
+/* 收起态：头像与操作区改竖排居中，避免横排挤出 68px 窄栏被 overflow 裁掉 */
+.ds-side-foot.is-mini {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0 2px;
+}
+.ds-side-foot.is-mini .ds-avatar { display: none; }
+/* 收起态明确可见的「展开」按钮（图标 + 文字，不再藏在窄栏右侧） */
+.ds-side-expand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 0;
+  border: 1px solid var(--ds-line);
+  border-radius: 9px;
+  background: var(--ds-panel);
+  color: var(--ds-text-2);
+  font-size: 10.5px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: border-color .15s, color .15s, background .15s;
+}
+.ds-side-expand:hover { border-color: var(--ds-accent); color: var(--ds-accent); background: var(--ds-accent-soft); }
 .ds-pinned-item {
   display: flex;
   align-items: center;
@@ -351,6 +380,20 @@
 .ds-pinned-item:hover .x {
   opacity: 1;
 }
+/* 固定任务：书签图标底 + 项目名小字 + 移出当前视图的弱化态 */
+.ds-pin-task-ico {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+.ds-pinned-sub { color: var(--ds-text-3); font-size: 10.5px; }
+.ds-pinned-item.missing { opacity: .55; font-style: italic; }
+.ds-pinned-item.missing .ds-pin-task-ico { background: var(--ds-panel-2); color: var(--ds-text-3); }
 
 /* ——— 顶部细栏 ——— */
 .ds-topbar {

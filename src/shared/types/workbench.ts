@@ -120,6 +120,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   /** 参考 DevDesk 工作台：浅色为默认，深色仍可切换 */
   theme: 'light',
   pinnedTools: [],
+  pinnedTasks: [],
   sidebarCollapsed: false,
   sidebarPinned: false,
   menuPosition: 'left',

@@ -3,6 +3,8 @@ import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from './workbench-me
 export interface AppSettings {
   theme: 'dark' | 'light' | 'system'
   pinnedTools: string[]
+  /** 已固定的任务 id 列表（按固定顺序排列，新固定的追加到末尾），显示在左侧「任务」菜单下 */
+  pinnedTasks: string[]
   /** 兼容字段：仅作 menuDensity 的双向映射，真源是 menuDensity */
   sidebarCollapsed: boolean
   sidebarPinned: boolean

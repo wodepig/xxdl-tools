@@ -12,6 +12,7 @@ interface Props {
   isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
+  pinnedTaskIds?: string[]
   activeToolId?: string
   pinned?: boolean
 }
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<Props>(), {
   isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
+  pinnedTaskIds: () => [],
   activeToolId: '',
   pinned: false
 })
@@ -29,6 +31,8 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
+  openTask: [taskId: string]
+  unpinTask: [taskId: string]
   toggleCurrentPin: []
   back: []
   toggleCollapse: []
@@ -55,12 +59,15 @@ const collapsed = computed(() => props.density === 'icons')
       :is-tool-page="isToolPage"
       :active-category="activeCategory"
       :pinned-tool-ids="pinnedToolIds"
+      :pinned-task-ids="pinnedTaskIds"
       :active-tool-id="activeToolId"
       :pinned="pinned"
       @navigate="(n, q) => emit('navigate', n, q)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"
+      @open-task="emit('openTask', $event)"
+      @unpin-task="emit('unpinTask', $event)"
       @toggle-current-pin="emit('toggleCurrentPin')"
       @back="emit('back')"
       @toggle-collapse="emit('toggleCollapse')"

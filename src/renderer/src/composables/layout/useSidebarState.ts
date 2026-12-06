@@ -14,14 +14,21 @@ export function useSidebarState() {
   const router = useRouter()
 
   const narrow = ref(false)
+  /** 用户主动点「展开」后置位，优先于窄屏 / 工具页的临时收窄，直到再次主动收起 */
+  const userExpanded = ref(false)
   const pinned = settingsStore.sidebarPinned
 
-  const collapsed = computed(
-    () => settingsStore.menuDensity.value === 'icons' || narrow.value
-  )
-  const density = computed(() =>
-    collapsed.value ? ('icons' as const) : settingsStore.menuDensity.value
-  )
+  const collapsed = computed(() => {
+    if (userExpanded.value) return false
+    return settingsStore.menuDensity.value === 'icons' || narrow.value
+  })
+  /** 展开态绝不能是 icons：setMenuDensity 写库是异步的，这里兜住短暂窗口 */
+  const density = computed(() => {
+    if (collapsed.value) return 'icons' as const
+    return settingsStore.menuDensity.value === 'icons'
+      ? ('detailed' as const)
+      : settingsStore.menuDensity.value
+  })
 
   function checkWidth(): void {
     narrow.value = window.innerWidth < 1100
@@ -45,15 +52,30 @@ export function useSidebarState() {
       keepSidebarOnNextNavigation = false
       return
     }
+    if (userExpanded.value) return
     // 工具页临时收窄；不写库，回到工作台后按用户配置恢复
     if (to.name === 'tool' && !pinned.value) narrow.value = true
     else narrow.value = window.innerWidth < 1100
   })
   onUnmounted(() => offAfterEach())
 
-  /** 收起/展开 = 密度 detailed↔icons 的快捷切换（写库） */
+  /**
+   * 收起/展开：
+   *  - 展开时清掉临时收窄态并置 userExpanded，保证窄屏/工具页也能真正展开；
+   *    若配置密度仍是 icons（用户此前手动收起过），一并写回 detailed。
+   *  - 收起时清 userExpanded，并写 icons 密度（沿用 detailed↔icons 快捷切换）。
+   */
   function toggleCollapse(): void {
-    void settingsStore.toggleMenuCollapsed()
+    if (collapsed.value) {
+      narrow.value = false
+      userExpanded.value = true
+      if (settingsStore.menuDensity.value === 'icons') {
+        void settingsStore.setMenuDensity('detailed')
+      }
+    } else {
+      userExpanded.value = false
+      void settingsStore.setMenuDensity('icons')
+    }
   }
   function togglePin(): void {
     settingsStore.toggleSidebarPin()

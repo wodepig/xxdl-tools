@@ -38,6 +38,12 @@ function sanitize(partial: unknown): Partial<AppSettings> | null {
     }
     out.pinnedTools = p.pinnedTools as string[]
   }
+  if (p.pinnedTasks !== undefined) {
+    if (!Array.isArray(p.pinnedTasks) || p.pinnedTasks.some((v) => typeof v !== 'string')) {
+      return null
+    }
+    out.pinnedTasks = p.pinnedTasks as string[]
+  }
   if (p.menuPosition !== undefined) {
     if (typeof p.menuPosition !== 'string' || !MENU_POSITIONS.includes(p.menuPosition)) return null
     out.menuPosition = p.menuPosition as AppSettings['menuPosition']

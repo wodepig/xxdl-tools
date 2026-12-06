@@ -9,9 +9,10 @@
  * - 菜单 / 分类 / 固定工具的数据真源不变（workbenchStore + settingsStore）。
  * - 顶栏面包屑按当前目录生成（useBreadcrumbs），消息通知统一在右下角。
  */
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useProjectStore } from '../../stores/projectStore'
 import { useAppTheme } from '../../composables/layout/useAppTheme'
 import { useSidebarState } from '../../composables/layout/useSidebarState'
 import { useDataDirSetup } from '../../composables/layout/useDataDirSetup'
@@ -29,8 +30,9 @@ import '../../assets/desk.css'
 
 const route = useRoute()
 const settingsStore = useSettingsStore()
+const projectStore = useProjectStore()
 const { toggleTheme } = useAppTheme()
-const { collapsed, pinned, toggleCollapse, togglePin, markKeepOpen } = useSidebarState()
+const { density, pinned, toggleCollapse, togglePin, markKeepOpen } = useSidebarState()
 const {
   visible: showDataSetup,
   defaultDir: defaultDataDir,
@@ -45,16 +47,32 @@ const activeCategory = computed(() =>
   typeof route.query.category === 'string' ? route.query.category : 'all'
 )
 const position = computed(() => settingsStore.menuPosition.value)
-const density = computed(() => (collapsed.value ? 'icons' : settingsStore.menuDensity.value))
 const leftSidebar = computed(() => position.value === 'left')
 const topNav = computed(() => position.value === 'top')
 const floating = computed(() => position.value === 'floating')
+
+/**
+ * 侧栏「固定任务」标题从 projectStore 派生。应用刚启动且用户还没进过项目/任务页时，
+ * 单例 store 是空的，这里按需加载一次（幂等、不覆盖 view；各页面自己也会 refresh）。
+ */
+let pinnedTasksLoaded = false
+watch(
+  () => settingsStore.pinnedTasks.value.length,
+  (n) => {
+    if (!pinnedTasksLoaded && n > 0 && projectStore.tasks.value.length === 0) {
+      pinnedTasksLoaded = true
+      void projectStore.refresh()
+    }
+  },
+  { immediate: true }
+)
 
 const menuProps = computed(() => ({
   density: density.value,
   isToolPage: isToolPage.value,
   activeCategory: activeCategory.value,
   pinnedToolIds: settingsStore.pinnedTools.value,
+  pinnedTaskIds: settingsStore.pinnedTasks.value,
   activeToolId: activeToolId.value,
   pinned: pinned.value
 }))
@@ -77,6 +95,8 @@ const barProps = computed(() => ({
       @select-category="nav.selectCategory"
       @open-tool="nav.openTool"
       @unpin-tool="nav.unpinTool"
+      @open-task="nav.openTask"
+      @unpin-task="nav.unpinTask"
       @toggle-current-pin="nav.toggleCurrentPin"
       @back="nav.back"
       @toggle-collapse="toggleCollapse"

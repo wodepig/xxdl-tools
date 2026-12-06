@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useProjectStore } from '../../stores/projectStore'
 import { WORKBENCH_MENU_GROUP_LABELS } from '../../../../shared/types/workbench-menu'
 import type { WorkbenchMenuItem, WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
 import type { WorkbenchTool } from '../../../../shared/types/workbench'
@@ -20,6 +21,8 @@ interface Props {
   isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
+  /** 已固定任务 id；任务标题 / 所属项目名从 projectStore 派生，不落菜单表 */
+  pinnedTaskIds?: string[]
   activeToolId?: string
   showPinned?: boolean
   pinned?: boolean
@@ -31,6 +34,7 @@ const props = withDefaults(defineProps<Props>(), {
   isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
+  pinnedTaskIds: () => [],
   activeToolId: '',
   showPinned: true,
   pinned: false
@@ -42,6 +46,9 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
+  /** 侧栏「已固定任务」：下钻任务详情 / 取消固定 */
+  openTask: [taskId: string]
+  unpinTask: [taskId: string]
   toggleCurrentPin: []
   back: []
   toggleCollapse: []
@@ -52,6 +59,7 @@ const emit = defineEmits<{
 const route = useRoute()
 const workbench = useWorkbenchStore()
 const settingsStore = useSettingsStore()
+const projectStore = useProjectStore()
 
 const vertical = computed(() => props.orientation === 'vertical')
 const iconsOnly = computed(() => props.density === 'icons')
@@ -91,6 +99,36 @@ const pinnedTools = computed<WorkbenchTool[]>(() =>
 )
 const isCurrentPinned = computed(
   () => Boolean(props.activeToolId) && props.pinnedToolIds.includes(props.activeToolId)
+)
+
+interface PinnedTaskRow {
+  id: string
+  title: string
+  projectName: string
+  /** 任务已不在当前视图（归档/回收站/已删除）：仍展示，供用户取消固定 */
+  missing: boolean
+}
+/** 已固定任务只存 id，标题 / 项目名从单例 store 派生，避免与菜单表耦合 */
+const pinnedTaskRows = computed<PinnedTaskRow[]>(() =>
+  props.pinnedTaskIds.map((id) => {
+    const t = projectStore.tasks.value.find((x) => x.id === id)
+    if (!t) return { id, title: '任务已移出当前视图', projectName: '', missing: true }
+    const p = t.projectId
+      ? projectStore.projects.value.find((x) => x.id === t.projectId)
+      : null
+    return {
+      id,
+      title: t.title,
+      projectName: p?.name ?? (t.projectId ? '未知项目' : '未绑定项目'),
+      missing: false
+    }
+  })
+)
+/** 任务下钻在 tasks（?task=id）与 project（?project=pid&task=id）两种路由下都要高亮 */
+const activeTaskId = computed(() =>
+  (route.name === 'tasks' || route.name === 'project') && typeof route.query.task === 'string'
+    ? route.query.task
+    : ''
 )
 
 /** 项目页 URL 真源：view=active|archived|trash，tab=projects|assets */
@@ -379,8 +417,47 @@ function itemClass(m: WorkbenchMenuItem): string {
       </button>
     </template>
 
+    <!-- 已固定任务（仅竖栏）：与「已固定」工具同构，点击下钻任务详情、x 取消固定 -->
+    <template v-if="vertical && pinnedTaskRows.length && showLabel">
+      <div class="ds-nav-divider" />
+      <div class="ds-nav-label">固定任务</div>
+      <div class="flex flex-col gap-0.5">
+        <div
+          v-for="r in pinnedTaskRows"
+          :key="r.id"
+          class="ds-pinned-item"
+          :class="{ active: activeTaskId === r.id, missing: r.missing }"
+          :title="r.projectName ? `${r.title} · ${r.projectName}` : r.title"
+          @click="emit('openTask', r.id)"
+        >
+          <span class="ds-pin-task-ico">
+            <UIcon name="i-heroicons-bookmark" :size="13" />
+          </span>
+          <span class="min-w-0 flex-1 truncate">
+            {{ r.title }}<span v-if="r.projectName" class="ds-pinned-sub"> · {{ r.projectName }}</span>
+          </span>
+          <button class="x ds-no-drag" title="取消固定" @click.stop="emit('unpinTask', r.id)">
+            <UIcon name="i-heroicons-x-mark" :size="13" />
+          </button>
+        </div>
+      </div>
+    </template>
+    <template v-else-if="vertical && pinnedTaskRows.length && !showLabel">
+      <div class="ds-nav-divider" />
+      <button
+        v-for="r in pinnedTaskRows"
+        :key="r.id"
+        class="ds-nav-item !w-full !justify-center !px-0"
+        :class="{ active: activeTaskId === r.id }"
+        :title="r.title"
+        @click="emit('openTask', r.id)"
+      >
+        <UIcon name="i-heroicons-bookmark" class="ds-nav-ico" :size="16" />
+      </button>
+    </template>
+
     <!-- 竖栏底部：账号块 + 收起 / 固定 / 主题 -->
-    <div v-if="vertical" class="ds-side-foot">
+    <div v-if="vertical" class="ds-side-foot" :class="{ 'is-mini': iconsOnly }">
       <div class="ds-avatar">W</div>
       <div v-if="showLabel" class="ds-side-meta min-w-0">
         <div class="n">本地工作台</div>
@@ -393,21 +470,14 @@ function itemClass(m: WorkbenchMenuItem): string {
         <button :title="pinned ? '已固定，点击工具不自动收起' : '点击工具自动收起'" @click="emit('togglePin')">
           <UIcon :name="pinned ? 'i-heroicons-lock-closed' : 'i-heroicons-lock-open'" :size="15" />
         </button>
-        <button :title="iconsOnly ? '展开菜单栏' : '收起菜单栏'" @click="emit('toggleCollapse')">
-          <UIcon
-            :name="iconsOnly ? 'i-heroicons-chevron-double-right' : 'i-heroicons-chevron-double-left'"
-            :size="15"
-          />
+        <button title="收起菜单栏" @click="emit('toggleCollapse')">
+          <UIcon name="i-heroicons-chevron-double-left" :size="15" />
         </button>
       </div>
-      <div v-else class="ds-side-actions !ml-0 flex-col">
-        <button :title="iconsOnly ? '展开菜单栏' : '收起菜单栏'" @click="emit('toggleCollapse')">
-          <UIcon
-            :name="iconsOnly ? 'i-heroicons-chevron-double-right' : 'i-heroicons-chevron-double-left'"
-            :size="15"
-          />
-        </button>
-      </div>
+      <button v-else class="ds-side-expand" title="展开菜单栏" @click="emit('toggleCollapse')">
+        <UIcon name="i-heroicons-chevron-double-right" :size="16" />
+        <span>展开</span>
+      </button>
     </div>
   </div>
 </template>

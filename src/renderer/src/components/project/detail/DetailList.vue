@@ -16,6 +16,7 @@ import type {
 } from '../../../../../shared/types/project'
 import { ipcClient } from '../../../ipc/client'
 import { useProjectStore } from '../../../stores/projectStore'
+import { useSettingsStore } from '../../../stores/settingsStore'
 import { useToast } from '../../../composables/useToast'
 
 const props = defineProps<{
@@ -26,7 +27,15 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [id: string] }>()
 
 const store = useProjectStore()
+const settingsStore = useSettingsStore()
 const { notify } = useToast()
+
+/** 固定到左侧「任务」菜单；写 app_settings.pinnedTasks，与工具固定同构 */
+async function togglePin(id: string): Promise<void> {
+  const willPin = !settingsStore.isTaskPinned(id)
+  await settingsStore.toggleTaskPinned(id)
+  notify(willPin ? '已固定到左侧任务菜单' : '已取消固定', 'success')
+}
 
 const STATUS_CLASS: Record<WorkStatus, string> = {
   pending: 's-plan',
@@ -154,9 +163,22 @@ async function submit(): Promise<void> {
         <span>状态</span>
       </div>
       <div v-for="r in rows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
-        <div style="min-width: 0">
-          <div class="pd-lt-title">{{ r.task.title }}</div>
-          <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
+        <div class="pd-lt-first">
+          <div style="min-width: 0">
+            <div class="pd-lt-title">{{ r.task.title }}</div>
+            <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
+          </div>
+          <button
+            class="pd-pin"
+            :class="{ on: settingsStore.isTaskPinned(r.task.id) }"
+            :title="settingsStore.isTaskPinned(r.task.id) ? '取消固定（从左侧任务菜单移除）' : '固定到左侧任务菜单'"
+            @click.stop="togglePin(r.task.id)"
+          >
+            <UIcon
+              :name="settingsStore.isTaskPinned(r.task.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+              :size="14"
+            />
+          </button>
         </div>
         <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
         <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>

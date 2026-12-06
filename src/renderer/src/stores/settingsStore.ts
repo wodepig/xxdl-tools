@@ -22,6 +22,8 @@ function useSettingsStoreInternal() {
   const showToolCategories = ref(true)
   /** 已固定的工具 id 列表（按固定顺序排列，新固定的追加到末尾） */
   const pinnedTools = ref<string[]>([])
+  /** 已固定的任务 id 列表（左侧「任务」菜单下的快捷入口） */
+  const pinnedTasks = ref<string[]>([])
   const loaded = ref(false)
 
   let loadPromise: Promise<void> | null = null
@@ -42,6 +44,7 @@ function useSettingsStoreInternal() {
         sidebarPinned.value = settings.sidebarPinned ?? false
         showToolCategories.value = settings.showToolCategories !== false
         pinnedTools.value = Array.isArray(settings.pinnedTools) ? [...settings.pinnedTools] : []
+        pinnedTasks.value = Array.isArray(settings.pinnedTasks) ? [...settings.pinnedTasks] : []
         loaded.value = true
         console.log('[settingsStore] Settings applied, theme:', theme.value)
       } catch (err) {
@@ -71,7 +74,8 @@ function useSettingsStoreInternal() {
         menuPosition: menuPosition.value,
         menuDensity: menuDensity.value,
         showToolCategories: showToolCategories.value,
-        pinnedTools: [...pinnedTools.value]
+        pinnedTools: [...pinnedTools.value],
+        pinnedTasks: [...pinnedTasks.value]
       })
     } catch (err) {
       console.error('[settingsStore] Failed to save settings:', err)
@@ -88,6 +92,19 @@ function useSettingsStoreInternal() {
     const idx = pinnedTools.value.indexOf(toolId)
     if (idx >= 0) pinnedTools.value.splice(idx, 1)
     else pinnedTools.value.push(toolId)
+    await saveSettings()
+  }
+
+  function isTaskPinned(taskId: string): boolean {
+    return pinnedTasks.value.includes(taskId)
+  }
+
+  /** 固定/取消固定单个任务；同样按固定顺序追加，供左侧「任务」菜单展示 */
+  async function toggleTaskPinned(taskId: string): Promise<void> {
+    if (!taskId) return
+    const idx = pinnedTasks.value.indexOf(taskId)
+    if (idx >= 0) pinnedTasks.value.splice(idx, 1)
+    else pinnedTasks.value.push(taskId)
     await saveSettings()
   }
 
@@ -149,6 +166,7 @@ function useSettingsStoreInternal() {
     sidebarCollapsed.value = false
     showToolCategories.value = true
     pinnedTools.value = []
+    pinnedTasks.value = []
     await saveSettings()
   }
 
@@ -160,6 +178,7 @@ function useSettingsStoreInternal() {
     menuDensity,
     showToolCategories,
     pinnedTools,
+    pinnedTasks,
     loaded,
     loadSettings,
     reloadSettings,
@@ -172,6 +191,8 @@ function useSettingsStoreInternal() {
     toggleMenuCollapsed,
     isToolPinned,
     toggleToolPinned,
+    isTaskPinned,
+    toggleTaskPinned,
     reset
   }
 }
