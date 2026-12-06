@@ -58,10 +58,17 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 派生刷新：projectStore.dataVersion 每次 refresh 自增；ProjectList loadSummaries 靠 watch(dataVersion, immediate)，**不要 setup 一次性调用**。详情工作项：搜索+排序+键盘 ↑↓（scrollIntoView nearest）。
 
 ## 项目详情页 6 Tab / 线索（2026-12-06）
-- 详情页不再是三栏：`ProjectDetail.vue` = 头部（DetailHead：刷新 + 编辑 ProjectModal + 归档/恢复）+ 概览环图/4 指标/3 分布卡 + **6 Tab** + 300px 侧栏；旧 900 行三栏整体复制为 `TaskWorkbench.vue`，点任务下钻，主提示词手写 / @ 提及 / 重要变更 / 快捷短语全不变。
+- 详情页不再是三栏：`ProjectDetail.vue` = 头部（DetailHead：刷新 + 编辑 ProjectModal + 归档/恢复）+ 概览环图/4 指标/3 分布卡 + **6 Tab** + 300px 侧栏；点任务下钻到 `TaskWorkbench.vue`（已由三栏改为两栏，见下节），主提示词手写 / @ 提及 / 重要变更 / 快捷短语全不变。
 - 6 Tab：**看板 / 任务 / 线索 / 提示词汇总 / 资料库 / 动态**（原「列表」改名「任务」，`TabKey` 用 `task`）。`DetailList.vue`（任务 Tab）自带行内「新建任务」表单（`project:create-task` + store.refresh()）；**`DetailBoard.vue` 看板只读分组、无新增按钮**；父组件不再持有任何任务表单状态。新增 `assets/detail.css`（`--pd-*` 双主题 + `pd-*` 类名）与 `components/project/detail/` 9 组件；SVG 段色走 CSS class / `:style` var()。
 - 线索：新表 `project_lead`（GLOBAL_DDL，仍 v4 不迁移）；`shared/types/lead.ts`（LEAD_IPC 8 channel + 枚举 + PROJECT_DICT_SEED）→ repositories/lead.ts → ipc/lead.ts（白名单）→ renderer/ipc/lead.ts + client.lead → leadStore.ts（含字典）→ DetailLeads.vue。`convertLead()` 事务内真实 createTask() 并回写 converted，high/mid/low→3/2/1，重复转化与回收站线索拒绝。
 - 动态 Tab 从任务/工作项/资料/线索/变更时间戳派生，不建日志表。新增表单统一原生控件 + UButton/UIcon（禁用 UInput/UCheckbox 等）。
+
+## 一级「任务」菜单与工作项界面（2026-12-06 下午）
+- 新增一级菜单 `tasks`（id/routeName/path 同名，main 组 sortOrder=3，排在「项目」后「待办」前；两个路由白名单同步，seedWorkbenchMenus INSERT OR IGNORE 生成，v4 不变）。`todo_item` 待办完全独立。
+- `pages/tasks/index.vue`：跨项目任务列表（active 项目任务 + 未绑定项目任务，排除归档/回收站项目）；页头新建 + 5 chip + 项目下拉 + 搜索；行展示描述/项目/优先级/截止/工作项数/提示词记录数/状态；`?task=<id>` 下钻（面包屑可显示任务名）。
+- **`TaskWorkbench.vue` 由三栏改为两栏**（页面内下钻、不新增路由，props 仅 `taskId`）：任务信息头 + 左工作项（搜索/排序/↑↓/CRUD）+ 右提示词记录时间线（v1=`WorkItem.prompt` 手写编辑/复制/@/快捷短语，v2+=`WorkItemChange` 重要迭代 CRUD，虚线「记录下一版重要迭代」）。项目详情看板/任务 Tab 与任务页共用。
+- 提示词统计**零新表**：`PROJECT_IPC.GET_CHANGE_COUNTS` 只读聚合（`project_change` GROUP BY work_item_id）→ `projectStore.changeCounts`（refresh 重载）；记录数 = 有 prompt 的工作项数 + 变更数。
+- 样式 `.tk-*` 追加在 `desk.css`（用 `--ds-*` 双主题，别混用 --pd-*/--pf-*）；任务页显式 import `desk.css` + `project.css`（弹层 pf-*）。
 
 ## 环境
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（否则 Electron 被当纯 Node）。
