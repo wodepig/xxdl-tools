@@ -686,17 +686,32 @@ async function confirmRemoveItem(): Promise<void> {
           <!-- 就地展开的输入表单：不是弹窗，向下撑开；下方提示词列表保持原样 -->
           <div v-if="createFormOpen" class="tk-pv tk-inline-form">
             <div class="tk-form">
-              <div class="tk-field">
-                <label>标题（可留空）</label>
-                <input
-                  v-model="changeForm.title"
-                  class="tk-input"
-                  placeholder="可留空，例如：增加用户状态筛选"
-                  maxlength="200"
-                  @keydown.enter.prevent="submitChange"
+              <!-- 主输入区：强调（展开即聚焦，视觉重心） -->
+              <div class="tk-field tk-inline-main">
+                <label><UIcon name="i-heroicons-document-text" :size="13" />内容 / 优化记录</label>
+                <textarea
+                  ref="createContentRef"
+                  v-model="changeForm.content"
+                  class="tk-textarea"
+                  rows="7"
+                  placeholder="记录结论、原因或最终确认的方案……"
                 />
+                <span class="tk-inline-count">{{ changeForm.content.length }} 字符</span>
               </div>
-              <div class="tk-form-row">
+
+              <!-- 元信息：弱化（可留空，不影响主输入） -->
+              <div class="tk-inline-meta">
+                <div class="tk-inline-meta-title">可选信息 · 均可留空</div>
+                <div class="tk-field">
+                  <label>标题</label>
+                  <input
+                    v-model="changeForm.title"
+                    class="tk-input"
+                    placeholder="可留空"
+                    maxlength="200"
+                    @keydown.enter.prevent="submitChange"
+                  />
+                </div>
                 <div class="tk-field">
                   <label>分类</label>
                   <select v-model="changeForm.type" class="tk-select">
@@ -707,16 +722,6 @@ async function confirmRemoveItem(): Promise<void> {
                   <label>排序值</label>
                   <input v-model.number="changeForm.sortOrder" type="number" min="0" class="tk-input" />
                 </div>
-              </div>
-              <div class="tk-field">
-                <label>内容 / 优化记录</label>
-                <textarea
-                  ref="createContentRef"
-                  v-model="changeForm.content"
-                  class="tk-textarea"
-                  rows="5"
-                  placeholder="记录结论、原因或最终确认的方案"
-                />
               </div>
             </div>
             <div class="tk-inline-form-actions">
