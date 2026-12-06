@@ -9,6 +9,7 @@
  *   - v1  = WorkItem.prompt（手写主提示词，唯一真源，可编辑 / 复制 / @ 提及 / 快捷短语）
  *   - v2+ = WorkItemChange 重要变更（值得长期保留的补充，不记录普通试错）
  * 时间线倒序：新增入口置顶、最新迭代在上、v1 初始化提示词沉底；迭代标题可留空。
+ * 「记录下一版重要迭代」入口点击后就地向下展开输入表单（非弹窗），下方列表保持不动；编辑仍走弹窗。
  * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担；右上角只保留状态快捷切换。
  * 工作项卡片右上角状态标签即下拉触发器（切换即保存），已完成卡片灰度弱化；
  * 提示词操作栏一律「复制内容」在前，删除走强调不可恢复的二次确认。
@@ -443,6 +444,9 @@ const orderedChanges = computed(() =>
   store.changes.value.map((c, i) => ({ change: c, version: i + 2 })).reverse()
 )
 
+/** 新建迭代：点击时间线顶部入口就地向下展开输入表单（非弹窗）；编辑仍走 ProjectModal */
+const createFormOpen = ref(false)
+const createContentRef = ref<HTMLTextAreaElement | null>(null)
 const changeOpen = ref(false)
 const changeEditing = ref<WorkItemChange | null>(null)
 const changeSaving = ref(false)
@@ -457,16 +461,24 @@ function startCreateChange(): void {
     notify('请先选中左侧工作项', 'info')
     return
   }
+  // 再次点击同一个入口即收起表单
+  if (createFormOpen.value) {
+    createFormOpen.value = false
+    return
+  }
   changeEditing.value = null
+  changeOpen.value = false
   Object.assign(changeForm, {
     title: '',
     content: '',
     type: 'other',
     sortOrder: store.changes.value.length
   })
-  changeOpen.value = true
+  createFormOpen.value = true
+  void nextTick(() => createContentRef.value?.focus())
 }
 function startEditChange(c: WorkItemChange): void {
+  createFormOpen.value = false
   changeEditing.value = c
   Object.assign(changeForm, {
     title: c.title,
@@ -476,6 +488,14 @@ function startEditChange(c: WorkItemChange): void {
   })
   changeOpen.value = true
 }
+/** 切换工作项时收起新建/编辑表单，避免把迭代记到别的工作项上 */
+watch(
+  () => selected.value?.id,
+  () => {
+    createFormOpen.value = false
+    changeOpen.value = false
+  }
+)
 async function submitChange(): Promise<void> {
   // 标题可留空：只记录内容也是一条有效的重要迭代
   if (!selected.value || changeSaving.value) return
@@ -492,7 +512,8 @@ async function submitChange(): Promise<void> {
       : await store.createChange(selected.value.id, draft)
     if (res.ok) {
       notify(changeEditing.value ? '迭代已更新' : '已记录重要迭代')
-      changeOpen.value = false
+      if (changeEditing.value) changeOpen.value = false
+      else createFormOpen.value = false
     } else notify(res.error ?? '保存失败', 'error')
   } finally {
     changeSaving.value = false
@@ -646,21 +667,65 @@ async function confirmRemoveItem(): Promise<void> {
       <section class="tk-pane">
         <div class="tk-pane-head">
           <h3>提示词记录</h3>
-          <div class="tk-pane-head-right">
-            <span>仅保存首条与重要迭代</span>
-            <button class="tk-btn primary sm" @click="startCreateChange">
-              <UIcon name="i-heroicons-plus" :size="12" />记录提示词
-            </button>
-          </div>
+          <span>仅保存首条与重要迭代</span>
         </div>
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
           选中左侧工作项后，在此查看提示词版本记录。
         </div>
         <div v-else class="tk-timeline">
-          <!-- 新增入口置顶：倒序时间线，新记录追加在顶部 -->
-          <div class="tk-pv dashed" @click="startCreateChange">
-            <UIcon name="i-heroicons-plus" :size="15" />
-            记录下一版重要迭代（普通试错不入库）
+          <!-- 新增入口置顶：点击就地向下展开输入表单（非弹窗），下方列表不动 -->
+          <div
+            class="tk-pv dashed"
+            :class="{ 'is-open': createFormOpen }"
+            @click="startCreateChange"
+          >
+            <UIcon :name="createFormOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-plus'" :size="15" />
+            {{ createFormOpen ? '收起输入表单' : '记录下一版重要迭代（普通试错不入库）' }}
+          </div>
+
+          <!-- 就地展开的输入表单：不是弹窗，向下撑开；下方提示词列表保持原样 -->
+          <div v-if="createFormOpen" class="tk-pv tk-inline-form">
+            <div class="tk-form">
+              <div class="tk-field">
+                <label>标题（可留空）</label>
+                <input
+                  v-model="changeForm.title"
+                  class="tk-input"
+                  placeholder="可留空，例如：增加用户状态筛选"
+                  maxlength="200"
+                  @keydown.enter.prevent="submitChange"
+                />
+              </div>
+              <div class="tk-form-row">
+                <div class="tk-field">
+                  <label>分类</label>
+                  <select v-model="changeForm.type" class="tk-select">
+                    <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+                  </select>
+                </div>
+                <div class="tk-field">
+                  <label>排序值</label>
+                  <input v-model.number="changeForm.sortOrder" type="number" min="0" class="tk-input" />
+                </div>
+              </div>
+              <div class="tk-field">
+                <label>内容 / 优化记录</label>
+                <textarea
+                  ref="createContentRef"
+                  v-model="changeForm.content"
+                  class="tk-textarea"
+                  rows="5"
+                  placeholder="记录结论、原因或最终确认的方案"
+                />
+              </div>
+            </div>
+            <div class="tk-inline-form-actions">
+              <span>工作项：{{ selected?.title }} · 仅记录值得长期保留的补充</span>
+              <div class="tk-inline-form-btns">
+                <button class="tk-btn sm" @click="createFormOpen = false">取消</button>
+                <button class="tk-btn primary sm" :disabled="changeSaving" @click="submitChange">记录迭代</button>
+              </div>
+            </div>
           </div>
 
           <!-- v2+：重要迭代倒序展示，最新版本在最上 -->
@@ -797,11 +862,11 @@ async function confirmRemoveItem(): Promise<void> {
       </template>
     </ProjectModal>
 
-    <!-- 重要迭代表单 -->
+    <!-- 编辑重要迭代（保留弹窗；新建已改为时间线顶部就地展开表单） -->
     <ProjectModal
       :open="changeOpen"
-      :title="changeEditing ? '编辑重要迭代' : '记录下一版重要迭代'"
-      :subtitle="selected ? `工作项：${selected.title} · 仅记录值得长期保留的补充` : ''"
+      title="编辑重要迭代"
+      :subtitle="selected ? `工作项：${selected.title}` : ''"
       @close="changeOpen = false"
     >
       <div class="tk-form">
@@ -826,9 +891,7 @@ async function confirmRemoveItem(): Promise<void> {
       </div>
       <template #footer>
         <button class="tk-btn" @click="changeOpen = false">取消</button>
-        <button class="tk-btn primary" :disabled="changeSaving" @click="submitChange">
-          {{ changeEditing ? '保存修改' : '记录迭代' }}
-        </button>
+        <button class="tk-btn primary" :disabled="changeSaving" @click="submitChange">保存修改</button>
       </template>
     </ProjectModal>
 
