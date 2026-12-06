@@ -73,3 +73,10 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - build:win 不带镜像变量直接跑；偶发 ETIMEDOUT 直接 `pnpm exec electron-builder --win` 重试（缓存 %LOCALAPPDATA%\electron-builder\Cache）。
 - Defender esbuild 抢锁已加 %LOCALAPPDATA%\Temp 排除。
 - GPU disk cache 报错已用 disk-cache-size=0 + disable-gpu-cache 规避（main/index.ts，勿删）；自动更新 VITE_UPD_URL/SLUG 未配置自动禁用。
+
+## 项目详情 6 Tab 与线索（2026-12-06）
+- 详情页**不再是三栏**：`ProjectDetail.vue` 重写为参考页形态（头部 + 概览环图/4 指标/3 分布卡 + 6 Tab + 300px 侧栏）；旧 900 行三栏整体复制为 `TaskWorkbench.vue`，看板/列表点任务下钻，主提示词手写 / @ 提及 / 重要变更 / 快捷短语全部不变。
+- 6 Tab：看板 / 列表 / 线索 / 提示词汇总 / 资料库 / 动态；新增 `assets/detail.css`（独立 `--pd-*` 双主题语义色 + `pd-*` 类名，**别混用 --ds-* 与全局 9 变量**）与 `components/project/detail/` 9 组件。SVG 段色走 CSS class / `:style` 的 `var()`（attribute 不解析）。
+- 线索：新表 `project_lead`（GLOBAL_DDL，仍 `SCHEMA_VERSION=4`、不迁移不升级记录）；`shared/types/lead.ts`（`LEAD_IPC` 8 channel + 枚举 + `PROJECT_DICT_SEED`）→ `repositories/lead.ts` → `ipc/lead.ts`（白名单）→ `renderer/ipc/lead.ts` + `client.ts.lead` → `stores/leadStore.ts`（含字典读取）→ `DetailLeads.vue`。`convertLead()` 事务内真实 `createTask()` 并回写 converted，优先级 high/mid/low→3/2/1，重复转化与回收站线索拒绝。
+- **`project_dict` 已启用并 seed 31 项**（6 类：lead_source/lead_status/lead_priority/project_tag/asset_category/asset_tag），`seedGlobal()` 用 `INSERT OR IGNORE`、`builtin=1 customized=0` 不覆盖用户项；`PROJECT_IPC.GET_DICTS` 只读。`project` 表用 `ensureColumn()` 幂等补 `tags_json`，`Project`/`ProjectDraft` 加 `tags: string[]`，详情页头部标签可增删。
+- 动态 Tab 从任务/工作项/资料/线索/变更时间戳派生，不建日志表。新增表单统一原生控件 + UButton/UIcon（禁用 UInput/UCheckbox 等）。
