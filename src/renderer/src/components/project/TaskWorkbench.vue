@@ -8,8 +8,11 @@
  * 「提示词记录」复用既有数据、零新表，对应参考页「仅保存首条与重要迭代」：
  *   - v1  = WorkItem.prompt（手写主提示词，唯一真源，可编辑 / 复制 / @ 提及 / 快捷短语）
  *   - v2+ = WorkItemChange 重要变更（值得长期保留的补充，不记录普通试错）
+ * 时间线倒序：新增入口置顶、最新迭代在上、v1 初始化提示词沉底；迭代标题可留空。
+ * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担；右上角只保留状态快捷切换。
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
@@ -48,6 +51,14 @@ const props = defineProps<{ taskId: string }>()
 
 const store = useProjectStore()
 const { notify } = useToast()
+const router = useRouter()
+
+/** 点击项目名 → 返回该项目详情界面（未绑定项目时无跳转入口） */
+function openProject(): void {
+  const pid = task.value?.projectId
+  if (!pid) return
+  void router.push({ name: 'project', query: { view: 'active', tab: 'projects', project: pid } })
+}
 
 const task = computed<ProjectTask | null>(
   () => store.tasks.value.find((t) => t.id === props.taskId) ?? null
@@ -77,6 +88,42 @@ const taskStats = computed(() => ({
   itemCount: workItems.value.length,
   recordCount: workItems.value.reduce((n, w) => n + recordCountOf(w), 0)
 }))
+
+// ——— 任务状态快捷切换（右上角，取代原来两个新建按钮） ———
+
+const statusSaving = ref(false)
+function onTaskStatusChange(e: Event): void {
+  const el = e.target as HTMLSelectElement
+  void changeTaskStatus(el.value as WorkStatus, el)
+}
+async function changeTaskStatus(next: WorkStatus, el?: HTMLSelectElement): Promise<void> {
+  const t = task.value
+  if (!t || next === t.status || statusSaving.value) return
+  statusSaving.value = true
+  try {
+    const draft: ProjectTaskDraft = {
+      projectId: t.projectId,
+      title: t.title,
+      description: t.description,
+      status: next,
+      priority: t.priority,
+      progress: t.progress,
+      startAt: t.startAt,
+      endAt: t.endAt,
+      actualStartAt: t.actualStartAt,
+      actualEndAt: t.actualEndAt,
+      sortOrder: t.sortOrder
+    }
+    const res = await store.updateTask(t.id, draft)
+    if (!res.ok && el) el.value = t.status
+    notify(
+      res.ok ? `任务状态已切换为「${WORK_STATUS_LABELS[next]}」` : res.error ?? '操作失败',
+      res.ok ? 'success' : 'error'
+    )
+  } finally {
+    statusSaving.value = false
+  }
+}
 
 // ——— 左栏工作项：搜索 + 排序 + 键盘 ↑↓ ———
 
@@ -356,6 +403,15 @@ async function submitTask(): Promise<void> {
 
 // ——— v2+ 重要迭代（变更） ———
 
+/**
+ * 时间线倒序：最新迭代在最上，v1 初始化提示词固定在最下面。
+ * store.changes 已按 sort_order / id 正序返回，版本号按正序索引 +2 计算后再反转，
+ * 保证最新一条仍显示最大的版本号。
+ */
+const orderedChanges = computed(() =>
+  store.changes.value.map((c, i) => ({ change: c, version: i + 2 })).reverse()
+)
+
 const changeOpen = ref(false)
 const changeEditing = ref<WorkItemChange | null>(null)
 const changeSaving = ref(false)
@@ -390,7 +446,8 @@ function startEditChange(c: WorkItemChange): void {
   changeOpen.value = true
 }
 async function submitChange(): Promise<void> {
-  if (!selected.value || !changeForm.title.trim() || changeSaving.value) return
+  // 标题可留空：只记录内容也是一条有效的重要迭代
+  if (!selected.value || changeSaving.value) return
   changeSaving.value = true
   try {
     const draft: WorkItemChangeDraft = {
@@ -451,15 +508,12 @@ async function confirmRemoveItem(): Promise<void> {
 <template>
   <div v-if="!task" class="tk-empty" style="padding-top: 80px">
     任务不存在或已被移出当前视图。
-    <div style="margin-top: 12px"><button class="tk-btn sm" @click="emit('back')">返回任务列表</button></div>
+    <div style="margin-top: 12px"><button class="tk-btn sm" @click="emit('back')">返回上一页</button></div>
   </div>
 
   <div v-else class="tk-detail">
-    <!-- 任务信息头 -->
+    <!-- 任务信息头：返回改由顶栏面包屑 / 可点击项目名承担 -->
     <div class="tk-head">
-      <button class="tk-btn ghost sm" title="返回" @click="emit('back')">
-        <UIcon name="i-heroicons-arrow-left" :size="14" />返回
-      </button>
       <div class="tk-head-icon">{{ task.title.slice(0, 2) }}</div>
       <div class="tk-head-main">
         <div class="tk-head-title-row">
@@ -467,7 +521,10 @@ async function confirmRemoveItem(): Promise<void> {
           <span class="tk-badge" :class="'tk-s-' + task.status">{{ WORK_STATUS_LABELS[task.status] }}</span>
         </div>
         <div class="tk-head-meta">
-          <span><UIcon name="i-heroicons-folder" :size="13" />{{ scopeLabel }}</span>
+          <button v-if="!unbound" class="tk-project-link" title="返回项目详情" @click="openProject">
+            <UIcon name="i-heroicons-folder" :size="13" />{{ project?.name ?? '未知项目' }}
+          </button>
+          <span v-else><UIcon name="i-heroicons-folder" :size="13" />未绑定项目</span>
           <span><UIcon name="i-heroicons-flag" :size="13" />优先级 {{ PRIORITY_LABELS[task.priority] }}</span>
           <span><UIcon name="i-heroicons-clock" :size="13" />截止 {{ formatDate(task.endAt) }}</span>
           <span><UIcon name="i-heroicons-document-text" :size="13" />{{ taskStats.itemCount }} 工作项 · {{ taskStats.recordCount }} 提示词记录</span>
@@ -476,8 +533,12 @@ async function confirmRemoveItem(): Promise<void> {
       </div>
       <div class="tk-head-actions">
         <button class="tk-btn" @click="startEditTask">编辑任务</button>
-        <button class="tk-btn" @click="startCreateItem"><UIcon name="i-heroicons-plus" :size="13" />新建工作项</button>
-        <button class="tk-btn primary" @click="startCreateChange"><UIcon name="i-heroicons-plus" :size="13" />记录提示词</button>
+        <div class="tk-status-switch">
+          <label>状态</label>
+          <select class="tk-select" :value="task.status" :disabled="statusSaving" @change="onTaskStatusChange">
+            <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -486,7 +547,12 @@ async function confirmRemoveItem(): Promise<void> {
       <section class="tk-pane">
         <div class="tk-pane-head">
           <h3>工作项</h3>
-          <span>按推进顺序管理 · {{ filteredWorkItems.length }} 项</span>
+          <div class="tk-pane-head-right">
+            <span>按推进顺序管理 · {{ filteredWorkItems.length }} 项</span>
+            <button class="tk-btn primary sm" @click="startCreateItem">
+              <UIcon name="i-heroicons-plus" :size="12" />新建工作项
+            </button>
+          </div>
         </div>
         <div class="tk-pane-tools">
           <input v-model="itemSearch" class="tk-input" placeholder="搜索工作项名称 / 描述…" />
@@ -529,13 +595,45 @@ async function confirmRemoveItem(): Promise<void> {
       <section class="tk-pane">
         <div class="tk-pane-head">
           <h3>提示词记录</h3>
-          <span>仅保存首条与重要迭代</span>
+          <div class="tk-pane-head-right">
+            <span>仅保存首条与重要迭代</span>
+            <button class="tk-btn primary sm" @click="startCreateChange">
+              <UIcon name="i-heroicons-plus" :size="12" />记录提示词
+            </button>
+          </div>
         </div>
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
           选中左侧工作项后，在此查看提示词版本记录。
         </div>
         <div v-else class="tk-timeline">
-          <!-- v1：初始化提示词（手写主提示词，可编辑 / 复制 / 短语 / @ 提及） -->
+          <!-- 新增入口置顶：倒序时间线，新记录追加在顶部 -->
+          <div class="tk-pv dashed" @click="startCreateChange">
+            <UIcon name="i-heroicons-plus" :size="15" />
+            记录下一版重要迭代（普通试错不入库）
+          </div>
+
+          <!-- v2+：重要迭代倒序展示，最新版本在最上 -->
+          <div v-for="entry in orderedChanges" :key="entry.change.id" class="tk-pv">
+            <div class="tk-pv-head">
+              <span class="tk-pv-ver">v{{ entry.version }}</span>
+              <span class="tk-pv-badge iter">重要迭代</span>
+              <span class="tk-pv-time">{{ formatDateTime(entry.change.createdAt) }}</span>
+            </div>
+            <div class="tk-pv-title">
+              <span :class="{ 'tk-pv-untitled': !entry.change.title }">
+                {{ entry.change.title || '未命名迭代' }}
+              </span>
+              <span class="tk-chip">{{ CHANGE_TYPE_LABELS[entry.change.type] }}</span>
+            </div>
+            <div v-if="entry.change.content" class="tk-pv-content">{{ entry.change.content }}</div>
+            <div class="tk-pv-actions">
+              <button class="tk-btn ghost sm" @click="startEditChange(entry.change)">编辑</button>
+              <button class="tk-btn ghost sm" @click="copyText(entry.change.content)">复制内容</button>
+              <button class="tk-btn ghost sm danger" @click="pendingRemove = entry.change">删除</button>
+            </div>
+          </div>
+
+          <!-- v1：初始化提示词固定在最下面（手写主提示词，可编辑 / 复制 / 短语 / @ 提及） -->
           <div class="tk-pv">
             <div class="tk-pv-head">
               <span class="tk-pv-ver">v1</span>
@@ -566,31 +664,6 @@ async function confirmRemoveItem(): Promise<void> {
               <button class="tk-btn ghost sm" @click="copyPrompt">复制提示词</button>
               <button class="tk-btn primary sm" :disabled="promptSaving || !promptDirty" @click="savePrompt">保存</button>
             </div>
-          </div>
-
-          <!-- v2+：重要迭代 -->
-          <div v-for="(c, i) in store.changes.value" :key="c.id" class="tk-pv">
-            <div class="tk-pv-head">
-              <span class="tk-pv-ver">v{{ i + 2 }}</span>
-              <span class="tk-pv-badge iter">重要迭代</span>
-              <span class="tk-pv-time">{{ formatDateTime(c.createdAt) }}</span>
-            </div>
-            <div class="tk-pv-title">
-              {{ c.title }}
-              <span class="tk-chip">{{ CHANGE_TYPE_LABELS[c.type] }}</span>
-            </div>
-            <div v-if="c.content" class="tk-pv-content">{{ c.content }}</div>
-            <div class="tk-pv-actions">
-              <button class="tk-btn ghost sm" @click="startEditChange(c)">编辑</button>
-              <button class="tk-btn ghost sm" @click="copyText(c.content)">复制内容</button>
-              <button class="tk-btn ghost sm danger" @click="pendingRemove = c">删除</button>
-            </div>
-          </div>
-
-          <!-- 记录下一版重要迭代 -->
-          <div class="tk-pv dashed" @click="startCreateChange">
-            <UIcon name="i-heroicons-plus" :size="15" />
-            记录下一版重要迭代（普通试错不入库）
           </div>
         </div>
       </section>
@@ -679,8 +752,8 @@ async function confirmRemoveItem(): Promise<void> {
     >
       <div class="tk-form">
         <div class="tk-field">
-          <label>标题 *</label>
-          <input v-model="changeForm.title" class="tk-input" placeholder="例如：增加用户状态筛选" maxlength="200" />
+          <label>标题（可留空）</label>
+          <input v-model="changeForm.title" class="tk-input" placeholder="可留空，例如：增加用户状态筛选" maxlength="200" />
         </div>
         <div class="tk-field">
           <label>分类</label>
@@ -699,7 +772,7 @@ async function confirmRemoveItem(): Promise<void> {
       </div>
       <template #footer>
         <button class="tk-btn" @click="changeOpen = false">取消</button>
-        <button class="tk-btn primary" :disabled="changeSaving || !changeForm.title.trim()" @click="submitChange">
+        <button class="tk-btn primary" :disabled="changeSaving" @click="submitChange">
           {{ changeEditing ? '保存修改' : '记录迭代' }}
         </button>
       </template>
@@ -715,7 +788,7 @@ async function confirmRemoveItem(): Promise<void> {
     <ProjectConfirmDialog
       :open="!!pendingRemove"
       title="删除重要迭代"
-      :message="`确定删除「${pendingRemove?.title ?? ''}」吗？此记录会被永久删除，不可恢复。`"
+      :message="`确定删除「${pendingRemove?.title || '未命名迭代'}」吗？此记录会被永久删除，不可恢复。`"
       confirm-text="删除"
       danger
       :loading="removing"

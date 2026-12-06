@@ -46,6 +46,15 @@ export function useBreadcrumbs() {
       if (tid) {
         out.push({ label: '任务', routeName: 'tasks' })
         const t = projectStore.tasks.value.find((x) => x.id === tid)
+        // 任务详情里补一级可点击项目名：点击直接返回该项目详情界面
+        if (t?.projectId) {
+          const p = projectStore.projects.value.find((x) => x.id === t.projectId)
+          out.push({
+            label: p?.name ?? '项目详情',
+            routeName: 'project',
+            query: { view: 'active', tab: 'projects', project: t.projectId }
+          })
+        }
         out.push({ label: t?.title ?? '工作项' })
       } else {
         out.push({ label: '任务列表' })
@@ -60,6 +69,7 @@ export function useBreadcrumbs() {
           : 'active'
       const tab = route.query.tab === 'assets' ? 'assets' : 'projects'
       const pid = typeof route.query.project === 'string' ? route.query.project : ''
+      const tid = typeof route.query.task === 'string' ? route.query.task : ''
 
       out.push({
         label: '项目',
@@ -68,7 +78,18 @@ export function useBreadcrumbs() {
       })
       if (pid) {
         const p = projectStore.projects.value.find((x) => x.id === pid)
-        out.push({ label: p?.name ?? '项目详情' })
+        if (tid) {
+          // 下钻到任务详情：项目名保持可点击，返回项目详情 6 Tab 界面
+          out.push({
+            label: p?.name ?? '项目详情',
+            routeName: 'project',
+            query: { view: 'active', tab: 'projects', project: pid }
+          })
+          const t = projectStore.tasks.value.find((x) => x.id === tid)
+          out.push({ label: t?.title ?? '任务详情' })
+        } else {
+          out.push({ label: p?.name ?? '项目详情' })
+        }
       } else if (view === 'archived') {
         out.push({ label: '归档', routeName: 'project', query: { view: 'archived', tab: 'projects' } })
       } else if (view === 'trash') {

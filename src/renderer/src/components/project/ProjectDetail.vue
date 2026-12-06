@@ -8,6 +8,8 @@
  * 分类与标记字典来自 project_dict，线索来自独立 project_lead 表。
  */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useLeadStore } from '../../stores/leadStore'
 import type { LeadStatus } from '../../../../shared/types/lead'
@@ -29,10 +31,24 @@ const props = withDefaults(defineProps<{ projectId?: string | null }>(), {
 
 const store = useProjectStore()
 const leadStore = useLeadStore()
+const route = useRoute()
+const router = useRouter()
 
 type TabKey = 'board' | 'task' | 'leads' | 'prompts' | 'docs' | 'activity'
 const projView = ref<TabKey>('board')
-const activeTaskId = ref<string | null>(null)
+/** 任务下钻以 URL query 为真源：顶栏面包屑可据此把项目名渲染为可点击的返回入口 */
+const activeTaskId = computed<string | null>(() => {
+  const t = route.query.task
+  return typeof t === 'string' && t ? t : null
+})
+function openTask(id: string): void {
+  void router.push({ name: 'project', query: { ...route.query, task: id } })
+}
+function closeTask(): void {
+  const q: LocationQueryRaw = { ...route.query }
+  delete q.task
+  void router.push({ name: 'project', query: q })
+}
 
 const pid = computed<string | null>(() =>
   props.projectId !== undefined ? props.projectId : store.currentProjectId.value
@@ -95,7 +111,12 @@ onMounted(async () => {
 })
 
 watch(pid, async (id) => {
-  activeTaskId.value = null
+  // 切换项目时退出任务下钻，避免新项目详情里残留上一个项目的任务
+  if (route.query.task) {
+    const q: LocationQueryRaw = { ...route.query }
+    delete q.task
+    await router.replace({ name: 'project', query: q })
+  }
   await leadStore.setProject(id)
 })
 </script>
@@ -110,7 +131,7 @@ watch(pid, async (id) => {
   <TaskWorkbench
     v-else-if="activeTaskId"
     :task-id="activeTaskId || ''"
-    @back="activeTaskId = null"
+    @back="closeTask"
   />
 
   <div v-else class="pd-detail">
@@ -155,14 +176,14 @@ watch(pid, async (id) => {
           v-if="projView === 'board'"
           :tasks="tasks"
           :work-items="workItems"
-          @open="activeTaskId = $event"
+          @open="openTask"
         />
         <DetailList
           v-else-if="projView === 'task'"
           :tasks="tasks"
           :work-items="workItems"
           :project-id="pid"
-          @open="activeTaskId = $event"
+          @open="openTask"
         />
         <DetailLeads
           v-else-if="projView === 'leads'"
@@ -175,7 +196,7 @@ watch(pid, async (id) => {
           v-else-if="projView === 'prompts'"
           :tasks="tasks"
           :work-items="workItems"
-          @open="activeTaskId = $event"
+          @open="openTask"
         />
         <DetailDocs
           v-else-if="projView === 'docs'"

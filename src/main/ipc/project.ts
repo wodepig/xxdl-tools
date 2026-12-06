@@ -337,8 +337,9 @@ function parseWorkItemPatch(raw: unknown): WorkItemPatch | null {
 
 function parseChangeDraft(raw: unknown): WorkItemChangeDraft | null {
   if (!isObj(raw)) return null
-  const title = name(raw.title, TITLE_MAX)
-  if (!title) return null
+  // 提示词记录支持不输入标题：空串合法，仅限制长度上限
+  const title = str(raw.title).trim()
+  if (title.length > TITLE_MAX) return null
   const content = text(raw.content)
   if (content === null) return null
   if (!oneOf(raw.type, CHANGE_TYPES)) return null
@@ -354,9 +355,10 @@ function parseChangePatch(raw: unknown): WorkItemChangePatch | null {
   if (!isObj(raw)) return null
   const patch: WorkItemChangePatch = {}
   if ('title' in raw) {
-    const n = name(raw.title, TITLE_MAX)
-    if (!n) return null
-    patch.title = n
+    // 与 draft 一致：允许清空标题，只校验长度上限
+    const t = str(raw.title).trim()
+    if (t.length > TITLE_MAX) return null
+    patch.title = t
   }
   if ('content' in raw) {
     const t = text(raw.content)

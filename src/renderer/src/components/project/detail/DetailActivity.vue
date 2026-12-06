@@ -63,7 +63,12 @@ const all = computed<Act[]>(() => {
     }
   }
   for (const c of props.changes) {
-    out.push({ id: `c-${c.id}`, type: 'prompt', text: `重要变更「${c.title}」`, time: c.createdAt })
+    out.push({
+      id: `c-${c.id}`,
+      type: 'prompt',
+      text: c.title ? `重要变更「${c.title}」` : '记录一条重要变更',
+      time: c.createdAt
+    })
   }
   for (const a of props.assets) {
     out.push({ id: `a-${a.id}`, type: 'doc', text: `登记资料「${a.label}」`, time: a.createdAt })
