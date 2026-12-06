@@ -28,6 +28,7 @@ type MenuItemRow = {
   label: string
   icon: string
   route_name: string | null
+  route_query: string | null
   parent_id: string | null
   group_name: string
   sort_order: number
@@ -77,12 +78,29 @@ export interface CategoryInput {
   showInMenu: boolean
 }
 
+/** route_query 是内置元数据 JSON；坏数据一律按「无 query」处理，不影响菜单可用性 */
+function parseRouteQuery(raw: string | null): Record<string, string> | null {
+  if (!raw) return null
+  try {
+    const o: unknown = JSON.parse(raw)
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (typeof v === 'string' && k.length <= 32 && v.length <= 64) out[k] = v
+    }
+    return Object.keys(out).length ? out : null
+  } catch {
+    return null
+  }
+}
+
 function toMenuItem(row: MenuItemRow): WorkbenchMenuItem {
   return {
     id: row.id,
     label: row.label,
     icon: row.icon,
     routeName: (row.route_name ?? null) as WorkbenchMenuRouteName | null,
+    routeQuery: parseRouteQuery(row.route_query ?? null),
     parentId: row.parent_id ?? null,
     group: row.group_name as WorkbenchMenuGroup,
     sortOrder: row.sort_order,
@@ -285,12 +303,13 @@ export function resetMenuItems(): WorkbenchMenuItem[] {
     db.prepare('DELETE FROM menu_items WHERE builtin = 0').run()
     const put = db.prepare(
       `INSERT INTO menu_items
-       (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled,
+       (id, label, icon, route_name, route_query, parent_id, group_name, sort_order, visible, disabled,
         badge, accent_color, builtin, customized, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          label = excluded.label, icon = excluded.icon,
-         route_name = excluded.route_name, parent_id = excluded.parent_id,
+         route_name = excluded.route_name, route_query = excluded.route_query,
+         parent_id = excluded.parent_id,
          group_name = excluded.group_name,
          sort_order = excluded.sort_order, visible = excluded.visible,
          disabled = excluded.disabled, badge = excluded.badge,
@@ -303,6 +322,7 @@ export function resetMenuItems(): WorkbenchMenuItem[] {
         m.label,
         m.icon,
         m.routeName,
+        m.routeQuery ? JSON.stringify(m.routeQuery) : null,
         m.parentId,
         m.group,
         m.sortOrder,

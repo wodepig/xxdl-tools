@@ -367,9 +367,9 @@ function seedWorkbenchMenus(t: number): void {
   const db = getDb()
   const putMenu = db.prepare(
     `INSERT OR IGNORE INTO menu_items
-     (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled,
+     (id, label, icon, route_name, route_query, parent_id, group_name, sort_order, visible, disabled,
       badge, accent_color, builtin, customized, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)`
   )
   for (const m of DEFAULT_WORKBENCH_MENU_ITEMS) {
     putMenu.run(
@@ -377,6 +377,7 @@ function seedWorkbenchMenus(t: number): void {
       m.label,
       m.icon,
       m.routeName,
+      m.routeQuery ? JSON.stringify(m.routeQuery) : null,
       m.parentId,
       m.group,
       m.sortOrder,
@@ -512,6 +513,8 @@ export function ensureSchema(): void {
   db.exec(EXCLUSIVE_DDL)
   // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
   ensureColumn('menu_items', 'parent_id', 'TEXT')
+  // 项目二级菜单的导航 query（JSON 字符串）；内置项元数据，客户端不可写
+  ensureColumn('menu_items', 'route_query', 'TEXT')
   // 项目标签：老库没有 tags_json，补齐后由仓储读写（无索引，直接可用）
   ensureColumn('project', 'tags_json', "TEXT NOT NULL DEFAULT '[]'")
   // 索引必须晚于补列：老库的 menu_items 原本没有 parent_id

@@ -162,16 +162,7 @@ watch(pid, async (id) => {
   <TaskWorkbench v-else-if="activeTaskId" :project-id="pid" @back="activeTaskId = null" />
 
   <div v-else class="pd-detail">
-    <!-- 面包屑 -->
-    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 12.5px">
-      <button class="pd-btn ghost sm" @click="emit('back')">
-        <UIcon name="i-heroicons-arrow-left" :size="14" />项目列表
-      </button>
-      <span style="color: var(--ds-text-3)">/</span>
-      <span style="color: var(--ds-text-2)">项目详情</span>
-      <span v-if="projView === 'leads'" style="color: var(--ds-text-3)">/ 线索</span>
-    </div>
-
+    <!-- 面包屑已取消：导航改由顶栏可点击面包屑 + 侧栏项目二级菜单承担 -->
     <DetailHead
       :project="project"
       :task-count="tasks.length"
@@ -179,6 +170,7 @@ watch(pid, async (id) => {
       :lead-count="leadTotal"
       :tag-options="tagOptions"
       @updated="refreshAll"
+      @archived="emit('back')"
     />
 
     <DetailOverview

@@ -1,10 +1,19 @@
 <script setup lang="ts">
 /**
- * 项目与工作管理 —— 一级单入口，页内 Tab 切换。
- * 项目列表 / 项目详情 / 资料库共用一个路由，不新增二级路由。
+ * 项目与工作管理 —— 一级单入口。
+ *
+ * 页头筛选区（视图 chip + 项目列表/资料库 Tab）已取消，导航改由
+ * 侧栏「项目」二级菜单（menu_items 表内置项）与顶栏面包屑承担。
+ *
+ * 页面状态全部以 URL query 为唯一真源，便于面包屑按当前目录生成、菜单高亮
+ * 与浏览器前进后退一致：
+ *   view = active | archived | trash   查询哪一类项目数据
+ *   tab  = projects | assets          日常视图下的内容页
+ *   project = <id>                    下钻到项目详情（清掉即返回列表）
  */
-import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { LocationQueryRaw } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import type { ProjectView } from '../../../../shared/types/project'
@@ -18,126 +27,80 @@ import '../../assets/detail.css'
 type TabKey = 'projects' | 'assets'
 
 const route = useRoute()
+const router = useRouter()
 const store = useProjectStore()
 const { notify } = useToast()
-const tab = ref<TabKey>('projects')
-/** 详情页作为「下钻」状态，不占用 Tab，由面包屑返回 */
-const detailActive = ref(false)
 
-const viewEntries: { value: ProjectView; label: string }[] = [
-  { value: 'active', label: '日常' },
-  { value: 'archived', label: '归档' },
-  { value: 'trash', label: '回收站' }
-]
+const view = computed<ProjectView>(() => {
+  const v = route.query.view
+  return v === 'archived' || v === 'trash' ? v : 'active'
+})
+const tab = computed<TabKey>(() => (route.query.tab === 'assets' ? 'assets' : 'projects'))
+const projectId = computed<string | null>(() => {
+  const p = route.query.project
+  return typeof p === 'string' && p ? p : null
+})
+/** 回收站视图下不进入详情（列表本身已是回收站内容） */
+const detailActive = computed(() => !!projectId.value && view.value !== 'trash')
+
+let initialized = false
 
 /**
- * 看板下钻：/projects?project=<id> 直接打开项目详情，?tab=assets 切到资料库。
- * 只在带 project 参数时强制回「日常」视图，避免影响用户手动保留的归档/回收站视图。
+ * 路由变化时同步 store：视图切换走 setView（内部按 view 重新查询），
+ * 其余只同步选中项目。首次挂载必定 refresh 一次。
  */
-onMounted(async () => {
-  const pid = typeof route.query.project === 'string' ? route.query.project : null
-  const tabQuery = typeof route.query.tab === 'string' ? route.query.tab : null
-  if (pid && store.view.value !== 'active') await store.setView('active')
-  await store.refresh()
-  if (store.error.value) {
-    notify(store.error.value, 'error')
-    return
-  }
-  if (pid && store.projects.value.some((p) => p.id === pid)) {
-    await openProject(pid)
-  } else if (!pid && tabQuery === 'assets') {
-    switchTab('assets')
-  }
-})
+watch(
+  () => route.fullPath,
+  async () => {
+    if (store.view.value !== view.value) await store.setView(view.value)
+    else if (!initialized) await store.refresh()
+    initialized = true
 
-// Tab 固定两项：项目列表 / 资料库。回收站归入页头视图轴，详情改为下钻（不占位）。
-const tabItems = [
-  { key: 'projects' as const, label: '项目列表', icon: 'i-heroicons-squares-2x2' },
-  { key: 'assets' as const, label: '资料库', icon: 'i-heroicons-bookmark-square' }
-]
+    if (store.error.value) {
+      notify(store.error.value, 'error')
+      return
+    }
 
-function switchTab(key: TabKey): void {
-  tab.value = key
-  detailActive.value = false
-}
+    const pid = projectId.value
+    // 项目不在当前视图（例如已归档 / 已删除）：清掉 query，避免详情页一直空态
+    if (pid && !store.projects.value.some((p) => p.id === pid)) {
+      const q: LocationQueryRaw = { ...route.query }
+      delete q.project
+      await router.replace({ name: 'project', query: q })
+      return
+    }
+    if (store.currentProjectId.value !== pid) await store.selectProject(pid)
+  },
+  { immediate: true }
+)
 
-async function changeView(v: ProjectView): Promise<void> {
-  await store.setView(v)
-  detailActive.value = false
-  tab.value = 'projects'
-  if (store.error.value) notify(store.error.value, 'error')
-}
-
-async function openProject(id: string): Promise<void> {
-  await store.selectProject(id)
-  tab.value = 'projects'
-  detailActive.value = true
+function openProject(id: string): void {
+  const q: LocationQueryRaw = { ...route.query, project: id }
+  delete q.tab
+  void router.push({ name: 'project', query: q })
 }
 
 function backToList(): void {
-  detailActive.value = false
+  const q: LocationQueryRaw = { ...route.query }
+  delete q.project
+  void router.push({ name: 'project', query: q })
 }
 </script>
 
 <template>
   <div class="flex h-full flex-col" :style="{ color: 'var(--ds-text)' }">
-    <!-- 页头 -->
-    <div class="ds-page-head !mb-3 px-7 pt-6">
-      <div>
-        <h1 class="ds-page-title">项目与工作管理</h1>
-        <p class="ds-page-desc">
-          项目组织、任务归类、工作项承载手写的主提示词。数据保存在工作台数据库，不自动生成任何内容。
-        </p>
-      </div>
-      <div class="ds-chip-row !mb-0">
-        <span class="self-center text-[12px] ds-muted">视图</span>
-        <button
-          v-for="v in viewEntries"
-          :key="v.value"
-          class="ds-chip !py-1.5 !text-[12px]"
-          :class="{ active: store.view.value === v.value }"
-          @click="changeView(v.value)"
-        >
-          {{ v.label }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 页内 Tab：固定两项；回收站视图下隐藏 -->
-    <div
-      v-if="store.view.value !== 'trash'"
-      class="ds-chip-row !mb-0 items-center border-b px-7 pb-4"
-      :style="{ borderColor: 'var(--ds-line-soft)' }"
-    >
-      <button
-        v-for="item in tabItems"
-        :key="item.key"
-        class="ds-chip flex items-center gap-1.5 !py-1.5 !text-[12px]"
-        :class="{ active: tab === item.key }"
-        @click="switchTab(item.key)"
-      >
-        <UIcon :name="item.icon" :size="14" />
-        {{ item.label }}
-      </button>
-      <span class="ml-auto self-center text-[12px] ds-muted">
-        {{ store.projects.value.length }} 个项目 · {{ store.workItems.value.length }} 个工作项
-      </span>
-    </div>
-
-    <!-- 面包屑已并入详情页顶部上下文条（见 ProjectDetail） -->
-
-    <!-- 内容区：详情为固定框架三栏（overflow-hidden），其余视图整页滚动 -->
+    <!-- 无页头：视图 / 内容页切换全部由侧栏二级菜单与顶栏可点击面包屑驱动 -->
     <div
       class="min-h-0 flex-1"
-      :class="detailActive && store.view.value !== 'trash' ? 'overflow-hidden' : 'overflow-y-auto px-7 pb-6 pt-2'"
+      :class="detailActive ? 'overflow-hidden' : 'overflow-y-auto px-7 pb-6 pt-5'"
     >
       <p v-if="store.loading.value && !store.projects.value.length" class="text-[13px] ds-muted">
         正在读取项目数据…
       </p>
-      <RecycleBin v-else-if="store.view.value === 'trash'" />
-      <ProjectDetail v-else-if="detailActive" @back="backToList" />
+      <RecycleBin v-else-if="view === 'trash'" />
+      <ProjectDetail v-else-if="detailActive" :project-id="projectId" @back="backToList" />
       <ProjectList v-else-if="tab === 'projects'" @open="openProject" />
-      <AssetLibrary v-else-if="tab === 'assets'" />
+      <AssetLibrary v-else />
     </div>
   </div>
 </template>

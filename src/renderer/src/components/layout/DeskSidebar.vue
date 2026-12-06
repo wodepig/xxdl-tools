@@ -25,7 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  navigate: [routeName: string]
+  navigate: [routeName: string, query?: Record<string, string>]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
@@ -57,7 +57,7 @@ const collapsed = computed(() => props.density === 'icons')
       :pinned-tool-ids="pinnedToolIds"
       :active-tool-id="activeToolId"
       :pinned="pinned"
-      @navigate="emit('navigate', $event)"
+      @navigate="(n, q) => emit('navigate', n, q)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"

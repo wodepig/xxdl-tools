@@ -1,17 +1,20 @@
 <script setup lang="ts">
 /**
- * 工作台细顶栏：面包屑 + 全局搜索 + 主题 / 设置 / 窗口控制。
+ * 工作台细顶栏：可点击面包屑 + 全局搜索 + 消息 / 窗口控制。
  * 整行是窗口拖拽区（frame:false 后由它承载），交互元素单独 no-drag。
  * position=top 时由本组件承载横向导航，取代左侧栏。
+ * 主题与设置按钮已取消：主题仍在侧栏底部，设置仍从侧栏「设置」子菜单进入。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
+import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
+import type { Crumb } from '../../composables/layout/useBreadcrumbs'
 import DeskMenuContent from './DeskMenuContent.vue'
 import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
 
 interface Props {
-  crumb?: string
+  crumbs?: Crumb[]
   showNav?: boolean
   density?: WorkbenchMenuDensity
   isToolPage?: boolean
@@ -20,7 +23,10 @@ interface Props {
   activeToolId?: string
 }
 const props = withDefaults(defineProps<Props>(), {
-  crumb: '首页总览',
+  crumbs: () => [
+    { label: '工作台', routeName: 'dashboard' },
+    { label: '首页总览' }
+  ],
   showNav: false,
   density: 'detailed',
   isToolPage: false,
@@ -30,17 +36,19 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  navigate: [routeName: string]
+  navigate: [routeName: string, query?: Record<string, string>]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
   toggleCurrentPin: []
   back: []
   toggleTheme: []
-  openSettings: []
+  toggleMessages: []
 }>()
 
 const workbench = useWorkbenchStore()
+const { history } = useToast()
+const hasMessages = computed(() => history.value.length > 0)
 const keyword = ref('')
 const searchRef = ref<HTMLInputElement | null>(null)
 const searchFocused = ref(false)
@@ -116,9 +124,17 @@ onBeforeUnmount(() => {
 <template>
   <header class="ds-topbar">
     <div class="ds-crumb">
-      <span>工作台</span>
-      <span class="sep">/</span>
-      <b>{{ crumb }}</b>
+      <template v-for="(c, i) in crumbs" :key="i">
+        <span v-if="i" class="sep">/</span>
+        <button
+          v-if="c.routeName && i < crumbs.length - 1"
+          class="ds-crumb-link ds-no-drag"
+          @click="emit('navigate', c.routeName, c.query)"
+        >
+          {{ c.label }}
+        </button>
+        <b v-else>{{ c.label }}</b>
+      </template>
     </div>
 
     <!-- position=top：横向导航占满中间区域 -->
@@ -132,7 +148,7 @@ onBeforeUnmount(() => {
       :active-tool-id="activeToolId"
       :show-pinned="false"
       class="min-w-0 flex-1"
-      @navigate="emit('navigate', $event)"
+      @navigate="(n, q) => emit('navigate', n, q)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"
@@ -165,11 +181,9 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="ds-topbar-actions">
-      <button class="ds-icon-btn" title="切换主题" @click="emit('toggleTheme')">
-        <UIcon name="i-heroicons-sun" :size="17" />
-      </button>
-      <button class="ds-icon-btn" title="设置" @click="emit('openSettings')">
-        <UIcon name="i-heroicons-cog-6-tooth" :size="17" />
+      <button class="ds-icon-btn ds-msg-btn" title="消息" @click="emit('toggleMessages')">
+        <UIcon name="i-heroicons-bell" :size="17" />
+        <span v-if="hasMessages" class="ds-msg-dot" />
       </button>
       <button class="ds-icon-btn" title="最小化" @click="ipcClient.minimize()">
         <UIcon name="i-heroicons-minus" :size="16" />

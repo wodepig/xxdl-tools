@@ -53,13 +53,19 @@ export type WorkbenchMenuDensity = 'detailed' | 'icons' | 'text'
 
 /** 一条工作台导航菜单项 */
 export interface WorkbenchMenuItem {
-  /** 稳定标识；内置 9 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
+  /** 稳定标识；内置 13 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
   id: string
   label: string
   /** UIcon 名（i-heroicons-*，取自 @iconify-json/heroicons） */
   icon: string
   /** 已实现页面的 route name；future / 自定义占位为 null */
   routeName: WorkbenchMenuRouteName | null
+  /**
+   * 导航时附带的 query（仅内置项使用，DB 列 menu_items.route_query）。
+   * 项目二级菜单用 view / tab 区分同一路由下的不同视图；
+   * 属内置元数据，不接受客户端写入，菜单项管理页也不暴露编辑入口。
+   */
+  routeQuery?: Record<string, string> | null
   /** 父菜单 id；null 表示一级菜单，非空表示二级子菜单（当前只支持两级） */
   parentId: string | null
   group: WorkbenchMenuGroup
@@ -106,8 +112,8 @@ export interface WorkbenchMenuConfig {
   version: number
 }
 
-/** 契约版本（与 DB 的 schema 版本无关）；v2 增加 parentId 与设置子菜单 */
-export const WORKBENCH_MENU_CONFIG_VERSION = 2
+/** 契约版本（与 DB 的 schema 版本无关）；v3 增加 routeQuery 与项目二级菜单 */
+export const WORKBENCH_MENU_CONFIG_VERSION = 3
 
 /** 写操作统一返回：ok + 回传全量；分类删除额外回传工具清单供 store 覆盖 */
 export interface WorkbenchMenuResult {
@@ -147,7 +153,7 @@ export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'settings-layout'
 ]
 
-/** 首次 seed 的 9 项内置菜单：4 个主项 + 设置父项 + 4 个设置子项 */
+/** 首次 seed 的 13 项内置菜单：4 个主项 + 项目 4 个二级项 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -191,6 +197,73 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     disabled: false,
     badge: null,
     accentColor: '#8b5cf6',
+    builtin: true,
+    customized: false
+  },
+  // ——— 「项目」二级菜单：取代项目页页头的视图筛选区，同一路由用 view / tab 区分 ———
+  // routeQuery 里的键与 pages/project/index.vue 的 URL 真源严格对应：
+  //   view = active | archived | trash；tab = projects | assets。
+  {
+    id: 'project-list',
+    label: '项目列表',
+    icon: 'i-heroicons-squares-2x2',
+    routeName: 'project',
+    routeQuery: { view: 'active', tab: 'projects' },
+    parentId: 'project',
+    group: 'main',
+    sortOrder: 0,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'project-assets',
+    label: '资料库',
+    icon: 'i-heroicons-bookmark-square',
+    routeName: 'project',
+    routeQuery: { view: 'active', tab: 'assets' },
+    parentId: 'project',
+    group: 'main',
+    sortOrder: 1,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'project-archived',
+    label: '归档',
+    icon: 'i-heroicons-archive-box',
+    routeName: 'project',
+    routeQuery: { view: 'archived', tab: 'projects' },
+    parentId: 'project',
+    group: 'main',
+    sortOrder: 2,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'project-trash',
+    label: '回收站',
+    icon: 'i-heroicons-trash',
+    routeName: 'project',
+    routeQuery: { view: 'trash', tab: 'projects' },
+    parentId: 'project',
+    group: 'main',
+    sortOrder: 3,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: null,
     builtin: true,
     customized: false
   },

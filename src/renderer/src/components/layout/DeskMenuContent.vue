@@ -37,7 +37,8 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  navigate: [routeName: string]
+  /** query 供项目二级菜单区分同一 project 路由下的 view / tab */
+  navigate: [routeName: string, query?: Record<string, string>]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
@@ -92,8 +93,29 @@ const isCurrentPinned = computed(
   () => Boolean(props.activeToolId) && props.pinnedToolIds.includes(props.activeToolId)
 )
 
+/** 项目页 URL 真源：view=active|archived|trash，tab=projects|assets */
+const currentView = computed(() => String(route.query.view ?? 'active'))
+const currentTab = computed(() => String(route.query.tab ?? 'projects'))
+const inProjectDetail = computed(() => route.name === 'project' && !!route.query.project)
+
+/**
+ * 项目 4 个二级项共用 project 路由，必须按 routeQuery 比对 URL，
+ * 否则 4 个会同时点亮；详情页下钻时不点亮任何二级项。
+ */
 function isActive(m: WorkbenchMenuItem): boolean {
-  return !!m.routeName && m.routeName === route.name
+  if (!m.routeName || m.routeName !== route.name) return false
+  const q = m.routeQuery
+  if (!q || !Object.keys(q).length) return true
+  if (inProjectDetail.value) return false
+  return Object.entries(q).every(([k, v]) => {
+    const cur =
+      k === 'view'
+        ? currentView.value
+        : k === 'tab'
+          ? currentTab.value
+          : String(route.query[k] ?? '')
+    return cur === String(v)
+  })
 }
 function isGroupActive(m: WorkbenchMenuItem): boolean {
   return isActive(m) || childrenOf(m.id).some((c) => isActive(c))
@@ -143,15 +165,19 @@ function onMenuClick(m: WorkbenchMenuItem): void {
     } else {
       openDropdown.value = openDropdown.value === m.id ? null : m.id
     }
+    // 带 routeName 的分组父项（「项目」）：从其它页面或详情页点击时顺带回到默认列表页
+    if (m.routeName && (route.name !== m.routeName || inProjectDetail.value)) {
+      emit('navigate', m.routeName, m.routeQuery ?? undefined)
+    }
     return
   }
   openDropdown.value = null
-  if (m.routeName) emit('navigate', m.routeName)
+  if (m.routeName) emit('navigate', m.routeName, m.routeQuery ?? undefined)
 }
 function onChildClick(child: WorkbenchMenuItem): void {
   if (child.disabled || !child.routeName) return
   openDropdown.value = null
-  emit('navigate', child.routeName)
+  emit('navigate', child.routeName, child.routeQuery ?? undefined)
 }
 function itemClass(m: WorkbenchMenuItem): string {
   return isGroupActive(m) ? 'ds-nav-item active' : 'ds-nav-item'

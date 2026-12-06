@@ -144,6 +144,8 @@
   display: flex;
   gap: 8px;
   flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 /* ——— 状态 / 优先级 / 来源 徽标 ——— */

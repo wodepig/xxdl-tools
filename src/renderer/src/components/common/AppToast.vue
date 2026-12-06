@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useToast } from '../../composables/useToast'
 
-const { toasts, dismiss } = useToast()
+const { toasts, dismiss, panelOpen } = useToast()
+/** 消息面板打开时即时通知左移，避免与面板重叠；两者统一在右下角 */
+const right = computed(() => (panelOpen.value ? '372px' : '20px'))
 </script>
 
 <template>
-  <div class="pointer-events-none fixed z-[9999] flex flex-col gap-2" style="right: 20px; top: 20px">
+  <div
+    class="pointer-events-none fixed z-[9999] flex flex-col gap-2"
+    :style="{ right, bottom: '20px' }"
+  >
     <div
       v-for="t in toasts"
       :key="t.id"

@@ -7,6 +7,7 @@
  * - 菜单位置仍以 app_settings.menuPosition 为唯一真源：
  *   left = 侧栏 + 细顶栏；top = 细顶栏内横向导航；floating = 悬浮玻璃条。
  * - 菜单 / 分类 / 固定工具的数据真源不变（workbenchStore + settingsStore）。
+ * - 顶栏面包屑按当前目录生成（useBreadcrumbs），消息通知统一在右下角。
  */
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
@@ -15,12 +16,15 @@ import { useAppTheme } from '../../composables/layout/useAppTheme'
 import { useSidebarState } from '../../composables/layout/useSidebarState'
 import { useDataDirSetup } from '../../composables/layout/useDataDirSetup'
 import { useToolNavigation } from '../../composables/layout/useToolNavigation'
+import { useBreadcrumbs } from '../../composables/layout/useBreadcrumbs'
+import { useToast } from '../../composables/useToast'
 import DeskSidebar from './DeskSidebar.vue'
 import DeskTopBar from './DeskTopBar.vue'
 import DeskFloatingBar from './DeskFloatingBar.vue'
 import UpdateDialog from './UpdateDialog.vue'
 import DataDirSetupDialog from './DataDirSetupDialog.vue'
 import AppToast from '../common/AppToast.vue'
+import MessagePanel from '../common/MessagePanel.vue'
 import '../../assets/desk.css'
 
 const route = useRoute()
@@ -34,6 +38,8 @@ const {
 } = useDataDirSetup()
 const nav = useToolNavigation(markKeepOpen)
 const { isToolPage, activeToolId } = nav
+const { crumbs } = useBreadcrumbs()
+const { toggleMessages } = useToast()
 
 const activeCategory = computed(() =>
   typeof route.query.category === 'string' ? route.query.category : 'all'
@@ -43,19 +49,6 @@ const density = computed(() => (collapsed.value ? 'icons' : settingsStore.menuDe
 const leftSidebar = computed(() => position.value === 'left')
 const topNav = computed(() => position.value === 'top')
 const floating = computed(() => position.value === 'floating')
-
-const CRUMB_LABELS: Record<string, string> = {
-  dashboard: '首页总览',
-  'tool-manage': '工具管理',
-  tool: '工具',
-  project: '项目',
-  todo: '待办',
-  settings: '应用设置',
-  'settings-menu-items': '菜单项管理',
-  'settings-categories': '工具分类维护',
-  'settings-layout': '菜单栏显示'
-}
-const crumb = computed(() => CRUMB_LABELS[String(route.name ?? '')] ?? '工作台')
 
 const menuProps = computed(() => ({
   density: density.value,
@@ -80,7 +73,7 @@ const barProps = computed(() => ({
     <DeskSidebar
       v-if="leftSidebar"
       v-bind="menuProps"
-      @navigate="nav.navigate"
+      @navigate="(n, q) => nav.navigate(n, q)"
       @select-category="nav.selectCategory"
       @open-tool="nav.openTool"
       @unpin-tool="nav.unpinTool"
@@ -94,29 +87,30 @@ const barProps = computed(() => ({
     <div class="ds-main">
       <DeskTopBar
         v-if="!floating"
-        :crumb="crumb"
+        :crumbs="crumbs"
         :show-nav="topNav"
         v-bind="barProps"
-        @navigate="nav.navigate"
+        @navigate="(n, q) => nav.navigate(n, q)"
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
         @toggle-current-pin="nav.toggleCurrentPin"
         @back="nav.back"
         @toggle-theme="toggleTheme"
-        @open-settings="nav.openSettings"
+        @toggle-messages="toggleMessages"
       />
 
       <DeskFloatingBar
         v-if="floating"
         v-bind="barProps"
-        @navigate="nav.navigate"
+        @navigate="(n, q) => nav.navigate(n, q)"
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
         @toggle-current-pin="nav.toggleCurrentPin"
         @back="nav.back"
         @toggle-theme="toggleTheme"
+        @toggle-messages="toggleMessages"
       />
 
       <main class="ds-scroll" :class="{ floating }">
@@ -132,5 +126,6 @@ const barProps = computed(() => ({
       @configured="closeDataSetup"
     />
     <AppToast />
+    <MessagePanel />
   </div>
 </template>
