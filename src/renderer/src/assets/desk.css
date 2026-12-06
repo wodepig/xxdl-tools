@@ -1726,6 +1726,54 @@
 .tk-wi-tools { position: absolute; right: 8px; bottom: 8px; display: none; gap: 4px; }
 .tk-wi:hover .tk-wi-tools { display: flex; }
 
+/* 已完成：整体弱化灰度 + 淡完成图标，与「待开始」拉开层级 */
+.tk-wi.is-done { opacity: .6; filter: grayscale(.5); }
+.tk-wi.is-done:hover { opacity: .8; filter: grayscale(.2); }
+.tk-wi.is-done.active { opacity: .9; filter: grayscale(.12); }
+.tk-wi.is-done .tk-wi-name { color: var(--ds-text-2); font-weight: 500; }
+.tk-wi-done-icon { flex: none; color: var(--ds-text-3); opacity: .75; }
+/* 空描述不抢视线 */
+.tk-wi-desc.is-empty { color: var(--ds-text-3); opacity: .55; font-size: 11px; }
+
+/* 卡片右上角状态标签 = 下拉触发器 */
+.tk-wi-status-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 2px 18px 2px 9px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tk-wi-status-wrap::after {
+  content: '▾';
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  opacity: .75;
+  pointer-events: none;
+}
+.tk-wi-status {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+.tk-wi-status option { color: var(--ds-text); background: var(--ds-panel); }
+/* 已完成状态标签同样弱化，不用醒目的绿色 */
+.tk-wi-status-wrap.tk-s-completed { color: var(--ds-text-3); background: var(--ds-panel-2); }
+
 /* 右栏提示词记录时间线 */
 .tk-pv {
   padding: 14px;
@@ -1763,11 +1811,12 @@
 .tk-pv-title { margin-top: 10px; font-size: 13px; font-weight: 600; }
 .tk-pv-untitled { color: var(--ds-text-3); font-weight: 500; font-style: italic; }
 .tk-pv-content { margin-top: 8px; font-size: 12.5px; line-height: 1.65; color: var(--ds-text-2); white-space: pre-wrap; word-break: break-word; }
+.tk-prompt-wrap { position: relative; margin-top: 10px; }
 .tk-prompt {
   width: 100%;
   min-height: 170px;
-  margin-top: 10px;
-  padding: 11px;
+  margin-top: 0;
+  padding: 11px 11px 30px;
   border: 1px solid var(--ds-line);
   border-radius: 9px;
   background: var(--ds-panel-2);
@@ -1779,6 +1828,19 @@
   outline: none;
 }
 .tk-prompt:focus { border-color: var(--ds-accent); }
+/* 字数统计浮在输入框右下角 */
+.tk-prompt-count {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ds-panel-2);
+  color: var(--ds-text-3);
+  font-size: 10.5px;
+  font-family: var(--ds-mono);
+  pointer-events: none;
+}
 .tk-prompt-hint { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 10.5px; color: var(--ds-text-3); }
 .tk-dirty { color: var(--ds-amber); }
 .tk-pv-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 11px; }

@@ -10,6 +10,8 @@
  *   - v2+ = WorkItemChange 重要变更（值得长期保留的补充，不记录普通试错）
  * 时间线倒序：新增入口置顶、最新迭代在上、v1 初始化提示词沉底；迭代标题可留空。
  * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担；右上角只保留状态快捷切换。
+ * 工作项卡片右上角状态标签即下拉触发器（切换即保存），已完成卡片灰度弱化；
+ * 提示词操作栏一律「复制内容」在前，删除走强调不可恢复的二次确认。
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -127,9 +129,10 @@ async function changeTaskStatus(next: WorkStatus, el?: HTMLSelectElement): Promi
 
 // ——— 左栏工作项：搜索 + 排序 + 键盘 ↑↓ ———
 
-type ItemSort = 'sort' | 'updated' | 'status'
+type ItemSort = 'sort' | 'created' | 'updated' | 'status'
 const ITEM_SORT_OPTIONS: { value: ItemSort; label: string }[] = [
   { value: 'sort', label: '按推进顺序' },
+  { value: 'created', label: '按创建时间' },
   { value: 'updated', label: '按更新时间' },
   { value: 'status', label: '按状态' }
 ]
@@ -146,7 +149,8 @@ const filteredWorkItems = computed(() => {
   const arr = workItems.value.filter(
     (w) => !kw || w.title.toLowerCase().includes(kw) || (w.description ?? '').toLowerCase().includes(kw)
   )
-  if (itemSort.value === 'updated') arr.sort((a, b) => b.updatedAt - a.updatedAt)
+  if (itemSort.value === 'created') arr.sort((a, b) => b.createdAt - a.createdAt)
+  else if (itemSort.value === 'updated') arr.sort((a, b) => b.updatedAt - a.updatedAt)
   else if (itemSort.value === 'status')
     arr.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.sortOrder - b.sortOrder)
   else arr.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAt - a.updatedAt)
@@ -169,6 +173,33 @@ function onItemListKeydown(e: KeyboardEvent): void {
       ?.querySelector<HTMLElement>(`[data-wid="${target.id}"]`)
       ?.scrollIntoView({ block: 'nearest' })
   })
+}
+
+// ——— 卡片右上角：状态标签本身就是下拉触发器 ———
+
+/** 仅用于防止同一卡片并发保存，无需响应式 */
+const wiStatusSaving = new Set<string>()
+function onWorkItemStatusChange(w: WorkItem, e: Event): void {
+  const el = e.target as HTMLSelectElement
+  void changeWorkItemStatus(w, el.value as WorkStatus, el)
+}
+async function changeWorkItemStatus(
+  w: WorkItem,
+  next: WorkStatus,
+  el?: HTMLSelectElement
+): Promise<void> {
+  if (next === w.status || wiStatusSaving.has(w.id)) return
+  wiStatusSaving.add(w.id)
+  try {
+    const res = await store.updateWorkItem(w.id, { status: next })
+    if (!res.ok && el) el.value = w.status
+    notify(
+      res.ok ? `工作项状态已切换为「${WORK_STATUS_LABELS[next]}」` : res.error ?? '操作失败',
+      res.ok ? 'success' : 'error'
+    )
+  } finally {
+    wiStatusSaving.delete(w.id)
+  }
 }
 
 /** 选中的工作项必须属于当前任务，避免跨页面串项 */
@@ -565,18 +596,38 @@ async function confirmRemoveItem(): Promise<void> {
             v-for="w in filteredWorkItems"
             :key="w.id"
             class="tk-wi"
-            :class="{ active: selected?.id === w.id }"
+            :class="{ active: selected?.id === w.id, 'is-done': w.status === 'completed' }"
             :data-wid="w.id"
             @click="store.selectWorkItem(w.id)"
           >
             <div class="tk-wi-top">
+              <UIcon
+                v-if="w.status === 'completed'"
+                name="i-heroicons-check-circle"
+                :size="14"
+                class="tk-wi-done-icon"
+              />
               <span class="tk-wi-name">{{ w.title }}</span>
-              <span class="tk-wi-count">{{ recordCountOf(w) }} 条</span>
+              <span class="tk-wi-status-wrap" :class="'tk-s-' + w.status" @click.stop>
+                <select
+                  class="tk-wi-status"
+                  :value="w.status"
+                  :aria-label="`工作项状态：${WORK_STATUS_LABELS[w.status]}`"
+                  @click.stop
+                  @keydown.stop
+                  @change="onWorkItemStatusChange(w, $event)"
+                >
+                  <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">
+                    {{ o.label }}
+                  </option>
+                </select>
+              </span>
             </div>
-            <div class="tk-wi-desc">{{ w.description || '暂无描述' }}</div>
+            <div class="tk-wi-desc" :class="{ 'is-empty': !w.description }">
+              {{ w.description || '暂无描述' }}
+            </div>
             <div class="tk-wi-meta">
-              <span class="tk-badge sm" :class="'tk-s-' + w.status">{{ WORK_STATUS_LABELS[w.status] }}</span>
-              <span>{{ recordCountOf(w) }} 个提示词版本</span>
+              <span>{{ recordCountOf(w) }} 条提示词</span>
               <span>{{ formatDate(w.updatedAt) }}</span>
             </div>
             <div class="tk-wi-tools">
@@ -627,8 +678,8 @@ async function confirmRemoveItem(): Promise<void> {
             </div>
             <div v-if="entry.change.content" class="tk-pv-content">{{ entry.change.content }}</div>
             <div class="tk-pv-actions">
-              <button class="tk-btn ghost sm" @click="startEditChange(entry.change)">编辑</button>
               <button class="tk-btn ghost sm" @click="copyText(entry.change.content)">复制内容</button>
+              <button class="tk-btn ghost sm" @click="startEditChange(entry.change)">编辑</button>
               <button class="tk-btn ghost sm danger" @click="pendingRemove = entry.change">删除</button>
             </div>
           </div>
@@ -641,12 +692,15 @@ async function confirmRemoveItem(): Promise<void> {
               <span class="tk-pv-time">{{ formatDateTime(selected.updatedAt) }}</span>
             </div>
             <div class="tk-pv-title">{{ selected.title }}</div>
-            <textarea
-              ref="promptRef"
-              v-model="promptText"
-              class="tk-prompt"
-              placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
-            />
+            <div class="tk-prompt-wrap">
+              <textarea
+                ref="promptRef"
+                v-model="promptText"
+                class="tk-prompt"
+                placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
+              />
+              <span class="tk-prompt-count">{{ promptText.length }} 字符</span>
+            </div>
             <PromptMention
               :key="selected.id"
               :textarea="promptRef"
@@ -655,13 +709,13 @@ async function confirmRemoveItem(): Promise<void> {
               @replace="applyPromptReplacement"
             />
             <div class="tk-prompt-hint">
-              {{ promptText.length }} 字符 · 输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出
+              输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出
               <span v-if="promptDirty" class="tk-dirty">有未保存修改</span>
             </div>
             <div class="tk-pv-actions">
+              <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>
               <button class="tk-btn ghost sm" @click="openBridge('insert')">插入短语</button>
               <button class="tk-btn ghost sm" @click="openBridge('save')">存为短语</button>
-              <button class="tk-btn ghost sm" @click="copyPrompt">复制提示词</button>
               <button class="tk-btn primary sm" :disabled="promptSaving || !promptDirty" @click="savePrompt">保存</button>
             </div>
           </div>
@@ -787,9 +841,9 @@ async function confirmRemoveItem(): Promise<void> {
     />
     <ProjectConfirmDialog
       :open="!!pendingRemove"
-      title="删除重要迭代"
-      :message="`确定删除「${pendingRemove?.title || '未命名迭代'}」吗？此记录会被永久删除，不可恢复。`"
-      confirm-text="删除"
+      title="删除提示词记录"
+      :message="`「${pendingRemove?.title || '未命名迭代'}」是核心提示词资产，删除后会永久移除、不可恢复。确定继续吗？`"
+      confirm-text="确认删除"
       danger
       :loading="removing"
       @close="pendingRemove = null"
@@ -798,7 +852,7 @@ async function confirmRemoveItem(): Promise<void> {
     <ProjectConfirmDialog
       :open="!!pendingItem"
       title="删除工作项"
-      :message="`确定删除工作项「${pendingItem?.title ?? ''}」吗？含其主提示词，会移入回收站，可恢复。`"
+      :message="`确定删除工作项「${pendingItem?.title ?? ''}」吗？主提示词是核心资产，此操作会连同全部提示词记录一起移入回收站，可在回收站恢复。`"
       confirm-text="移入回收站"
       :loading="removingItem"
       @close="pendingItem = null"
