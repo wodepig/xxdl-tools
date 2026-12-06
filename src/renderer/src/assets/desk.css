@@ -2024,3 +2024,103 @@
   .tk-pane { min-height: 320px; }
   .tk-form-row { grid-template-columns: 1fr; }
 }
+
+/* ——— 待办：常驻快捷创建 / 行信息标签 / 常显文字操作 ——— */
+.ds-quick-add {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--ds-line-soft);
+  border-radius: var(--ds-radius);
+  background: var(--ds-panel);
+  box-shadow: var(--ds-shadow);
+}
+.ds-quick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ds-quick-row > .ds-input { flex: 1; min-width: 200px; }
+.ds-quick-select { flex: none; width: 132px; }
+.ds-quick-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--ds-line);
+}
+.ds-quick-more-top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.ds-quick-field { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ds-text-3); }
+.ds-quick-field .ds-input { width: 160px; flex: none; }
+.ds-quick-hint { font-size: 11.5px; color: var(--ds-text-3); }
+.ds-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.ds-field > label { font-size: 12px; font-weight: 500; color: var(--ds-text-3); }
+.ds-convert-meta {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ds-panel-2);
+  color: var(--ds-text-3);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.ds-task-note {
+  margin-top: 3px;
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--ds-text-3);
+}
+.ds-created {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--ds-mono);
+  font-size: 11.5px;
+}
+.ds-due { display: inline-flex; align-items: center; gap: 4px; }
+.ds-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--ds-accent);
+  background: var(--ds-accent-soft);
+  font-size: 11px;
+  font-weight: 500;
+}
+.ds-project.none { color: var(--ds-text-3); background: var(--ds-panel-2); }
+.ds-task-actions.always { opacity: 1; }
+.ds-task-actions button.ds-text-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--ds-text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.ds-task-actions button.ds-text-action.convert { color: var(--ds-accent); }
+.ds-task-actions button.ds-text-action:hover { background: var(--ds-panel-2); color: var(--ds-text); }
+.ds-task-actions button.ds-text-action.danger:hover { color: var(--ds-rose); }
+
+/* ——— 任务列表：收藏到左侧菜单的书签按钮 ——— */
+.tk-pin {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text-3);
+  opacity: .45;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: opacity .15s, color .15s, background .15s;
+}
+.tk-task:hover .tk-pin { opacity: .9; }
+.tk-pin:hover { color: var(--ds-accent); background: var(--ds-accent-soft); opacity: 1; }
+.tk-pin.on { color: var(--ds-accent); opacity: 1; }

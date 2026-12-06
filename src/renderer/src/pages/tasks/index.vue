@@ -12,6 +12,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from '../../components/project/ProjectModal.vue'
 import TaskWorkbench from '../../components/project/TaskWorkbench.vue'
@@ -37,6 +38,7 @@ import '../../assets/project.css'
 const route = useRoute()
 const router = useRouter()
 const store = useProjectStore()
+const settingsStore = useSettingsStore()
 const { notify } = useToast()
 
 const activeTaskId = computed<string | null>(() => {
@@ -122,6 +124,13 @@ function back(): void {
   const q = { ...route.query }
   delete q.task
   void router.push({ name: 'tasks', query: q })
+}
+
+/** 收藏到左侧「任务」菜单：与项目详情任务列表、工具固定共用 app_settings.pinnedTasks */
+async function toggleFav(id: string): Promise<void> {
+  const willFav = !settingsStore.isTaskPinned(id)
+  await settingsStore.toggleTaskPinned(id)
+  notify(willFav ? '已收藏到左侧任务菜单' : '已取消收藏', willFav ? 'success' : 'info')
 }
 
 async function toggleDone(t: ProjectTask): Promise<void> {
@@ -252,6 +261,17 @@ async function submit(): Promise<void> {
             <span><UIcon name="i-heroicons-squares-2x2" :size="12" />{{ itemCount(t) }} 工作项 · {{ recordCount(t) }} 提示词</span>
           </div>
         </div>
+        <button
+          class="tk-pin"
+          :class="{ on: settingsStore.isTaskPinned(t.id) }"
+          :title="settingsStore.isTaskPinned(t.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
+          @click.stop="toggleFav(t.id)"
+        >
+          <UIcon
+            :name="settingsStore.isTaskPinned(t.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+            :size="15"
+          />
+        </button>
         <span class="tk-badge" :class="'tk-s-' + t.status">{{ WORK_STATUS_LABELS[t.status] }}</span>
       </div>
       <div v-if="!rows.length" class="tk-empty" style="padding: 40px 14px">

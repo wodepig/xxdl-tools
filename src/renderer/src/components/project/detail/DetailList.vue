@@ -30,11 +30,11 @@ const store = useProjectStore()
 const settingsStore = useSettingsStore()
 const { notify } = useToast()
 
-/** 固定到左侧「任务」菜单；写 app_settings.pinnedTasks，与工具固定同构 */
+/** 收藏到左侧「任务」菜单；写 app_settings.pinnedTasks，与工具收藏同构 */
 async function togglePin(id: string): Promise<void> {
   const willPin = !settingsStore.isTaskPinned(id)
   await settingsStore.toggleTaskPinned(id)
-  notify(willPin ? '已固定到左侧任务菜单' : '已取消固定', 'success')
+  notify(willPin ? '已收藏到左侧任务菜单' : '已取消收藏', 'success')
 }
 
 const STATUS_CLASS: Record<WorkStatus, string> = {
@@ -171,7 +171,7 @@ async function submit(): Promise<void> {
           <button
             class="pd-pin"
             :class="{ on: settingsStore.isTaskPinned(r.task.id) }"
-            :title="settingsStore.isTaskPinned(r.task.id) ? '取消固定（从左侧任务菜单移除）' : '固定到左侧任务菜单'"
+            :title="settingsStore.isTaskPinned(r.task.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
             @click.stop="togglePin(r.task.id)"
           >
             <UIcon

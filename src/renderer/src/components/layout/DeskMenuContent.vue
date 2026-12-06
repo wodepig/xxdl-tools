@@ -21,7 +21,7 @@ interface Props {
   isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
-  /** 已固定任务 id；任务标题 / 所属项目名从 projectStore 派生，不落菜单表 */
+  /** 已收藏任务 id；任务标题 / 所属项目名从 projectStore 派生，不落菜单表 */
   pinnedTaskIds?: string[]
   activeToolId?: string
   showPinned?: boolean
@@ -46,7 +46,7 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
-  /** 侧栏「已固定任务」：下钻任务详情 / 取消固定 */
+  /** 侧栏「已收藏任务」：下钻任务详情 / 取消收藏 */
   openTask: [taskId: string]
   unpinTask: [taskId: string]
   toggleCurrentPin: []
@@ -105,10 +105,10 @@ interface PinnedTaskRow {
   id: string
   title: string
   projectName: string
-  /** 任务已不在当前视图（归档/回收站/已删除）：仍展示，供用户取消固定 */
+  /** 任务已不在当前视图（归档/回收站/已删除）：仍展示，供用户取消收藏 */
   missing: boolean
 }
-/** 已固定任务只存 id，标题 / 项目名从单例 store 派生，避免与菜单表耦合 */
+/** 已收藏任务只存 id，标题 / 项目名从单例 store 派生，避免与菜单表耦合 */
 const pinnedTaskRows = computed<PinnedTaskRow[]>(() =>
   props.pinnedTaskIds.map((id) => {
     const t = projectStore.tasks.value.find((x) => x.id === id)
@@ -417,10 +417,10 @@ function itemClass(m: WorkbenchMenuItem): string {
       </button>
     </template>
 
-    <!-- 已固定任务（仅竖栏）：与「已固定」工具同构，点击下钻任务详情、x 取消固定 -->
+    <!-- 已收藏任务（仅竖栏）：与「已固定」工具同构，点击下钻任务详情、x 取消收藏 -->
     <template v-if="vertical && pinnedTaskRows.length && showLabel">
       <div class="ds-nav-divider" />
-      <div class="ds-nav-label">固定任务</div>
+      <div class="ds-nav-label">收藏任务</div>
       <div class="flex flex-col gap-0.5">
         <div
           v-for="r in pinnedTaskRows"
@@ -436,7 +436,7 @@ function itemClass(m: WorkbenchMenuItem): string {
           <span class="min-w-0 flex-1 truncate">
             {{ r.title }}<span v-if="r.projectName" class="ds-pinned-sub"> · {{ r.projectName }}</span>
           </span>
-          <button class="x ds-no-drag" title="取消固定" @click.stop="emit('unpinTask', r.id)">
+          <button class="x ds-no-drag" title="取消收藏" @click.stop="emit('unpinTask', r.id)">
             <UIcon name="i-heroicons-x-mark" :size="13" />
           </button>
         </div>
