@@ -2,17 +2,14 @@
 /**
  * 项目详情页（DevDesk 参考页 6 Tab 形态）。
  *
- * 头部信息 + 概览环图/统计 + 看板 / 列表 / 线索 / 提示词汇总 / 资料库 / 动态 六个 Tab。
- * 点看板或列表中的任务会下钻到 TaskWorkbench（保留原来的任务 / 工作项 / 主提示词三栏编辑能力）。
+ * 头部信息 + 概览环图/统计 + 看板 / 任务 / 线索 / 提示词汇总 / 资料库 / 动态 六个 Tab。
+ * 点看板或任务列表中的任务会下钻到 TaskWorkbench（保留原来的任务 / 工作项 / 主提示词三栏编辑能力）。
+ * 「任务」Tab 自带行内新建（project:create-task），看板只做状态分组展示、不提供新增入口。
  * 分类与标记字典来自 project_dict，线索来自独立 project_lead 表。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useLeadStore } from '../../stores/leadStore'
-import { useToast } from '../../composables/useToast'
-import { ipcClient } from '../../ipc/client'
-import { WORK_STATUS_OPTIONS, PRIORITY_OPTIONS } from './form-utils'
-import type { ProjectTaskDraft, WorkStatus, Priority } from '../../../../shared/types/project'
 import type { LeadStatus } from '../../../../shared/types/lead'
 import TaskWorkbench from './TaskWorkbench.vue'
 import DetailHead from './detail/DetailHead.vue'
@@ -32,9 +29,8 @@ const props = withDefaults(defineProps<{ projectId?: string | null }>(), {
 
 const store = useProjectStore()
 const leadStore = useLeadStore()
-const { notify } = useToast()
 
-type TabKey = 'board' | 'list' | 'leads' | 'prompts' | 'docs' | 'activity'
+type TabKey = 'board' | 'task' | 'leads' | 'prompts' | 'docs' | 'activity'
 const projView = ref<TabKey>('board')
 const activeTaskId = ref<string | null>(null)
 
@@ -69,7 +65,7 @@ const leadConverted = computed(() => leadStore.stats.value.converted)
 
 const tabs = computed<{ key: TabKey; label: string; cnt: number }[]>(() => [
   { key: 'board', label: '看板', cnt: tasks.value.length },
-  { key: 'list', label: '列表', cnt: tasks.value.length },
+  { key: 'task', label: '任务', cnt: tasks.value.length },
   { key: 'leads', label: '线索', cnt: leadTotal.value },
   { key: 'prompts', label: '提示词汇总', cnt: promptTotal.value },
   { key: 'docs', label: '资料库', cnt: assets.value.length },
@@ -79,54 +75,6 @@ const tabs = computed<{ key: TabKey; label: string; cnt: number }[]>(() => [
 const tagOptions = computed(() =>
   dicts.value.filter((d) => d.type === 'project_tag').map((d) => d.code)
 )
-
-// ——— 快速新建任务（看板 Tab 底部按钮） ———
-
-const taskFormOpen = ref(false)
-const taskSaving = ref(false)
-const taskForm = reactive({
-  title: '',
-  status: 'pending' as WorkStatus,
-  priority: 2 as Priority
-})
-
-function openTaskForm(): void {
-  taskForm.title = ''
-  taskForm.status = 'pending'
-  taskForm.priority = 2
-  taskFormOpen.value = true
-}
-
-async function submitTask(): Promise<void> {
-  const title = taskForm.title.trim()
-  if (!title || taskSaving.value || !pid.value) return
-  taskSaving.value = true
-  try {
-    const draft: ProjectTaskDraft = {
-      projectId: pid.value,
-      title,
-      description: '',
-      status: taskForm.status,
-      priority: taskForm.priority,
-      progress: 0,
-      startAt: null,
-      endAt: null,
-      actualStartAt: null,
-      actualEndAt: null,
-      sortOrder: tasks.value.length
-    }
-    const res = await ipcClient.project.createTask(draft)
-    if (res.ok) {
-      notify('任务已创建')
-      taskFormOpen.value = false
-      await store.refresh()
-    } else {
-      notify(res.error ?? '创建失败', 'error')
-    }
-  } finally {
-    taskSaving.value = false
-  }
-}
 
 async function refreshAll(): Promise<void> {
   await Promise.all([store.refresh(), leadStore.refresh()])
@@ -204,12 +152,12 @@ watch(pid, async (id) => {
           :tasks="tasks"
           :work-items="workItems"
           @open="activeTaskId = $event"
-          @create="openTaskForm"
         />
         <DetailList
-          v-else-if="projView === 'list'"
+          v-else-if="projView === 'task'"
           :tasks="tasks"
           :work-items="workItems"
+          :project-id="pid"
           @open="activeTaskId = $event"
         />
         <DetailLeads
@@ -250,38 +198,6 @@ watch(pid, async (id) => {
         :lead-count="leadTotal"
         :progress="progress"
       />
-    </div>
-
-    <!-- 快速新建任务弹层 -->
-    <div v-if="taskFormOpen" class="pd-card pd-form-card" style="margin-top: 18px">
-      <div class="pd-card-head">
-        <h3>新建任务</h3>
-        <button class="pd-btn ghost sm" @click="taskFormOpen = false">取消</button>
-      </div>
-      <div class="pd-card-body">
-        <div class="pd-field" style="margin-bottom: 12px">
-          <label>任务标题 *</label>
-          <input v-model="taskForm.title" class="pd-input" placeholder="任务标题" @keydown.enter.prevent="submitTask" />
-        </div>
-        <div class="pd-form-row">
-          <div class="pd-field">
-            <label>状态</label>
-            <select v-model="taskForm.status" class="pd-select">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-          </div>
-          <div class="pd-field">
-            <label>优先级</label>
-            <select v-model="taskForm.priority" class="pd-select">
-              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-          </div>
-        </div>
-        <div class="pd-form-actions">
-          <button class="pd-btn" @click="taskFormOpen = false">取消</button>
-          <button class="pd-btn primary" :disabled="taskSaving || !taskForm.title.trim()" @click="submitTask">创建</button>
-        </div>
-      </div>
     </div>
   </div>
 </template>

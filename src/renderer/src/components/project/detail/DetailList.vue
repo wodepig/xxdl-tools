@@ -1,15 +1,32 @@
 <script setup lang="ts">
-/** 项目详情「列表」Tab：任务表格，点击行下钻到任务工作台 */
-import { computed } from 'vue'
-import { formatDate } from '../form-utils'
+/**
+ * 项目详情「任务」Tab：任务表格 + 行内新建。
+ * 点击行下钻到任务工作台；新建走 project:create-task，成功后刷新单例 store，
+ * 父组件的概览 / 看板 / 侧栏计数会随之自动更新。
+ */
+import { computed, reactive, ref } from 'vue'
+import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_OPTIONS } from '../form-utils'
 import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
-import type { ProjectTask, WorkItem, WorkStatus } from '../../../../../shared/types/project'
+import type {
+  ProjectTask,
+  WorkItem,
+  WorkStatus,
+  ProjectTaskDraft,
+  Priority
+} from '../../../../../shared/types/project'
+import { ipcClient } from '../../../ipc/client'
+import { useProjectStore } from '../../../stores/projectStore'
+import { useToast } from '../../../composables/useToast'
 
 const props = defineProps<{
   tasks: ProjectTask[]
   workItems: WorkItem[]
+  projectId: string | null
 }>()
 const emit = defineEmits<{ open: [id: string] }>()
+
+const store = useProjectStore()
+const { notify } = useToast()
 
 const STATUS_CLASS: Record<WorkStatus, string> = {
   pending: 's-plan',
@@ -29,29 +46,125 @@ const rows = computed(() =>
     }
   })
 )
+
+// ——— 行内新建任务 ———
+
+const formOpen = ref(false)
+const saving = ref(false)
+const form = reactive({
+  title: '',
+  status: 'pending' as WorkStatus,
+  priority: 2 as Priority
+})
+
+function openForm(): void {
+  form.title = ''
+  form.status = 'pending'
+  form.priority = 2
+  formOpen.value = true
+}
+
+function toggleForm(): void {
+  if (formOpen.value) {
+    formOpen.value = false
+    return
+  }
+  openForm()
+}
+
+async function submit(): Promise<void> {
+  const title = form.title.trim()
+  if (!title || saving.value || !props.projectId) return
+  saving.value = true
+  try {
+    const draft: ProjectTaskDraft = {
+      projectId: props.projectId,
+      title,
+      description: '',
+      status: form.status,
+      priority: form.priority,
+      progress: 0,
+      startAt: null,
+      endAt: null,
+      actualStartAt: null,
+      actualEndAt: null,
+      sortOrder: props.tasks.length
+    }
+    const res = await ipcClient.project.createTask(draft)
+    if (res.ok) {
+      notify('任务已创建')
+      formOpen.value = false
+      await store.refresh()
+    } else {
+      notify(res.error ?? '创建失败', 'error')
+    }
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
-  <div class="pd-list">
-    <div class="pd-lt-row head">
-      <span>任务</span>
-      <span>优先级</span>
-      <span>截止</span>
-      <span>工作项</span>
-      <span>提示词</span>
-      <span>状态</span>
+  <div>
+    <div style="display: flex; justify-content: flex-end; margin-bottom: 12px">
+      <button class="pd-btn" @click="toggleForm">
+        <UIcon :name="formOpen ? 'i-heroicons-x-mark' : 'i-heroicons-plus'" :size="14" />
+        {{ formOpen ? '收起' : '新建任务' }}
+      </button>
     </div>
-    <div v-for="r in rows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
-      <div style="min-width: 0">
-        <div class="pd-lt-title">{{ r.task.title }}</div>
-        <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
+
+    <div v-if="formOpen" class="pd-card pd-form-card">
+      <div class="pd-card-head">
+        <h3>新建任务</h3>
+        <button class="pd-btn ghost sm" @click="formOpen = false">取消</button>
       </div>
-      <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
-      <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>
-      <span class="pd-due">{{ r.itemCount }} 项</span>
-      <span class="pd-due">{{ r.promptCount }} 条</span>
-      <span class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">{{ WORK_STATUS_LABELS[r.task.status] }}</span>
+      <div class="pd-card-body">
+        <div class="pd-field" style="margin-bottom: 12px">
+          <label>任务标题 *</label>
+          <input v-model="form.title" class="pd-input" placeholder="任务标题" @keydown.enter.prevent="submit" />
+        </div>
+        <div class="pd-form-row">
+          <div class="pd-field">
+            <label>状态</label>
+            <select v-model="form.status" class="pd-select">
+              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </div>
+          <div class="pd-field">
+            <label>优先级</label>
+            <select v-model="form.priority" class="pd-select">
+              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="Number(o.value)">{{ o.label }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="pd-form-actions">
+          <button class="pd-btn" @click="formOpen = false">取消</button>
+          <button class="pd-btn primary" :disabled="saving || !form.title.trim()" @click="submit">创建</button>
+        </div>
+      </div>
     </div>
-    <div v-if="!rows.length" class="pd-empty">暂无任务</div>
+
+    <div class="pd-list">
+      <div class="pd-lt-row head">
+        <span>任务</span>
+        <span>优先级</span>
+        <span>截止</span>
+        <span>工作项</span>
+        <span>提示词</span>
+        <span>状态</span>
+      </div>
+      <div v-for="r in rows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
+        <div style="min-width: 0">
+          <div class="pd-lt-title">{{ r.task.title }}</div>
+          <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
+        </div>
+        <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
+        <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>
+        <span class="pd-due">{{ r.itemCount }} 项</span>
+        <span class="pd-due">{{ r.promptCount }} 条</span>
+        <span class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">{{ WORK_STATUS_LABELS[r.task.status] }}</span>
+      </div>
+      <div v-if="!rows.length" class="pd-empty">暂无任务</div>
+    </div>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 项目详情「看板」Tab：待办 / 进行中 / 已完成 三列任务卡 */
+/** 项目详情「看板」Tab：待办 / 进行中 / 已完成 三列任务卡（只读分组，无新增入口） */
 import { computed } from 'vue'
 import { formatDate } from '../form-utils'
 import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
@@ -9,7 +9,7 @@ const props = defineProps<{
   tasks: ProjectTask[]
   workItems: WorkItem[]
 }>()
-const emit = defineEmits<{ open: [id: string]; create: [] }>()
+const emit = defineEmits<{ open: [id: string] }>()
 
 const STATUS_CLASS: Record<WorkStatus, string> = {
   pending: 's-plan',
@@ -59,8 +59,5 @@ function itemCount(taskId: string): number {
       </div>
       <div v-if="!c.list.length" class="pd-empty" style="padding: 18px">暂无任务</div>
     </div>
-  </div>
-  <div style="margin-top: 14px">
-    <button class="pd-btn" @click="emit('create')"><UIcon name="i-heroicons-plus" :size="14" />新建任务</button>
   </div>
 </template>
