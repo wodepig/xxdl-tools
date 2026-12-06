@@ -40,6 +40,7 @@ import {
   updateWorkItem,
   setWorkItemFlags,
   listChanges,
+  getChangeCounts,
   createChange,
   updateChange,
   deleteChange,
@@ -597,6 +598,14 @@ export function registerProjectHandlers(): void {
   ipcMain.handle(PROJECT_IPC.GET_CHANGES, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.workItemId : undefined)
     return id ? listChanges(id) : []
+  })
+  // 任务列表提示词统计：无参只读聚合，失败时返回空对象而非抛错
+  ipcMain.handle(PROJECT_IPC.GET_CHANGE_COUNTS, () => {
+    try {
+      return getChangeCounts()
+    } catch {
+      return {} as Record<string, number>
+    }
   })
   ipcMain.handle(PROJECT_IPC.CREATE_CHANGE, (_e, raw: unknown) => {
     const workItemId = idOf(isObj(raw) ? raw.workItemId : undefined)

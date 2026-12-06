@@ -19,6 +19,7 @@ const PAGE_LABELS: Record<string, string> = {
   tool: '工具',
   project: '项目',
   todo: '待办',
+  tasks: '任务',
   settings: '应用设置',
   'settings-menu-items': '菜单项管理',
   'settings-categories': '工具分类维护',
@@ -39,6 +40,18 @@ export function useBreadcrumbs() {
   const crumbs = computed<Crumb[]>(() => {
     const name = String(route.name ?? '')
     const out: Crumb[] = [{ label: '工作台', routeName: 'dashboard' }]
+
+    if (name === 'tasks') {
+      const tid = typeof route.query.task === 'string' ? route.query.task : ''
+      if (tid) {
+        out.push({ label: '任务', routeName: 'tasks' })
+        const t = projectStore.tasks.value.find((x) => x.id === tid)
+        out.push({ label: t?.title ?? '工作项' })
+      } else {
+        out.push({ label: '任务列表' })
+      }
+      return out
+    }
 
     if (name === 'project') {
       const view =

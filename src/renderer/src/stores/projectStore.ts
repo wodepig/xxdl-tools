@@ -39,6 +39,8 @@ function useProjectStoreInternal() {
   const tasks = ref<ProjectTask[]>([])
   const workItems = ref<WorkItem[]>([])
   const changes = ref<WorkItemChange[]>([])
+  /** 按工作项聚合的重要变更条数，供任务列表统计提示词记录数 */
+  const changeCounts = ref<Record<string, number>>({})
   const assets = ref<ProjectAsset[]>([])
 
   const view = ref<ProjectView>('active')
@@ -95,11 +97,15 @@ function useProjectStoreInternal() {
     changes.value = workItemId ? await ipcClient.project.getChanges(workItemId) : []
   }
 
+  async function loadChangeCounts(): Promise<void> {
+    changeCounts.value = await ipcClient.project.getChangeCounts()
+  }
+
   async function refresh(): Promise<void> {
     loading.value = true
     error.value = null
     try {
-      await Promise.all([loadProjects(), loadTasks(), loadWorkItems(), loadAssets()])
+      await Promise.all([loadProjects(), loadTasks(), loadWorkItems(), loadAssets(), loadChangeCounts()])
       await loadChanges(currentWorkItemId.value)
       // 当前选中项若已不在列表（被归档/删除），清空选中
       if (currentProjectId.value && !currentProject.value) currentProjectId.value = null
@@ -259,6 +265,7 @@ function useProjectStoreInternal() {
     tasks,
     workItems,
     changes,
+    changeCounts,
     assets,
     view,
     currentProjectId,

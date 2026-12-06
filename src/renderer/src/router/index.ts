@@ -46,6 +46,12 @@ const router = createRouter({
           component: () => import('../pages/todo/index.vue')
         },
         {
+          // 跨项目任务列表：project_task 表，页面内用 ?task=<id> 下钻工作项界面
+          path: 'tasks',
+          name: 'tasks',
+          component: () => import('../pages/tasks/index.vue')
+        },
+        {
           // 设置类页面：入口统一由 menu_items 表的 settings 父子项驱动
           path: 'settings',
           name: 'settings',

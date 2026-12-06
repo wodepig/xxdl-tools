@@ -29,7 +29,8 @@ export type WorkbenchMenuGroup = 'main' | 'future' | 'system'
 
 /**
  * 已实现页面的 route name。
- * 'project' 项目与工作管理；'todo' 工作台待办（独立 todo_item 表），
+ * 'project' 项目与工作管理；'todo' 工作台待办（独立 todo_item 表）；
+ * 'tasks' 跨项目任务列表（project_task 表，含未绑定项目任务），
  * 均已转正，见 WORKBENCH_MENU_ROUTE_WHITELIST。
  */
 export type WorkbenchMenuRouteName =
@@ -40,6 +41,7 @@ export type WorkbenchMenuRouteName =
   | 'settings-categories'
   | 'settings-layout'
   | 'todo'
+  | 'tasks'
   | 'project'
 
 /** 「设置」父菜单的稳定 id；其下挂 4 个二级子菜单 */
@@ -53,7 +55,7 @@ export type WorkbenchMenuDensity = 'detailed' | 'icons' | 'text'
 
 /** 一条工作台导航菜单项 */
 export interface WorkbenchMenuItem {
-  /** 稳定标识；内置 13 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
+  /** 稳定标识；内置 14 项见 DEFAULT_WORKBENCH_MENU_ITEMS，自定义由主进程生成 */
   id: string
   label: string
   /** UIcon 名（i-heroicons-*，取自 @iconify-json/heroicons） */
@@ -141,19 +143,20 @@ export const WORKBENCH_MENU_GROUP_LABELS: Record<WorkbenchMenuGroup, string> = {
   system: '系统'
 }
 
-/** 主进程路由白名单：自定义菜单项只能指向这 8 个已实现页面（或 null） */
+/** 主进程路由白名单：自定义菜单项只能指向这 9 个已实现页面（或 null） */
 export const WORKBENCH_MENU_ROUTE_WHITELIST: WorkbenchMenuRouteName[] = [
   'dashboard',
   'tool-manage',
   'project',
   'todo',
+  'tasks',
   'settings',
   'settings-menu-items',
   'settings-categories',
   'settings-layout'
 ]
 
-/** 首次 seed 的 13 项内置菜单：4 个主项 + 项目 4 个二级项 + 设置父项 + 4 个设置子项 */
+/** 首次 seed 的 14 项内置菜单：5 个主项 + 项目 4 个二级项 + 设置父项 + 4 个设置子项 */
 export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
   {
     id: 'dashboard',
@@ -264,6 +267,22 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     disabled: false,
     badge: null,
     accentColor: null,
+    builtin: true,
+    customized: false
+  },
+  {
+    id: 'tasks',
+    label: '任务',
+    icon: 'i-heroicons-clipboard-document-list',
+    /** 跨项目任务列表：project_task 表，含未绑定项目任务；待办(todo_item)独立保留 */
+    routeName: 'tasks',
+    parentId: null,
+    group: 'main',
+    sortOrder: 3,
+    visible: true,
+    disabled: false,
+    badge: null,
+    accentColor: '#4f6ef7',
     builtin: true,
     customized: false
   },

@@ -670,6 +670,16 @@ export function listChanges(workItemId: string): WorkItemChange[] {
   return rows.map(toChange)
 }
 
+/** 任务列表「提示词统计」用：按工作项聚合重要变更条数，只读、不建表 */
+export function getChangeCounts(): Record<string, number> {
+  const rows = getDb()
+    .prepare('SELECT work_item_id, COUNT(*) AS n FROM project_change GROUP BY work_item_id')
+    .all() as unknown as { work_item_id: string; n: number }[]
+  const out: Record<string, number> = {}
+  for (const r of rows) out[r.work_item_id] = Number(r.n) || 0
+  return out
+}
+
 export function createChange(workItemId: string, draft: WorkItemChangeDraft): WorkItemChange | null {
   if (!getWorkItem(workItemId)) return null
   const t = now()

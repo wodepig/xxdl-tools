@@ -355,5 +355,8 @@ export const PROJECT_IPC = {
   DELETE_ASSET: 'project:delete-asset',
 
   // 分类 / 标记字典（project_dict，只读）
-  GET_DICTS: 'project:get-dicts'
+  GET_DICTS: 'project:get-dicts',
+
+  // 任务列表提示词统计：按工作项聚合的重要变更条数（只读）
+  GET_CHANGE_COUNTS: 'project:get-change-counts'
 } as const

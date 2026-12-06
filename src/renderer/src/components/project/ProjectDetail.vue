@@ -3,7 +3,7 @@
  * 项目详情页（DevDesk 参考页 6 Tab 形态）。
  *
  * 头部信息 + 概览环图/统计 + 看板 / 任务 / 线索 / 提示词汇总 / 资料库 / 动态 六个 Tab。
- * 点看板或任务列表中的任务会下钻到 TaskWorkbench（保留原来的任务 / 工作项 / 主提示词三栏编辑能力）。
+ * 点看板或任务 Tab 中的任务会下钻到 TaskWorkbench 两栏界面（左工作项 / 右提示词记录）。
  * 「任务」Tab 自带行内新建（project:create-task），看板只做状态分组展示、不提供新增入口。
  * 分类与标记字典来自 project_dict，线索来自独立 project_lead 表。
  */
@@ -107,7 +107,11 @@ watch(pid, async (id) => {
   </div>
 
   <!-- 点击任务后的下钻：保留原三栏任务 / 工作项 / 主提示词工作台 -->
-  <TaskWorkbench v-else-if="activeTaskId" :project-id="pid" @back="activeTaskId = null" />
+  <TaskWorkbench
+    v-else-if="activeTaskId"
+    :task-id="activeTaskId || ''"
+    @back="activeTaskId = null"
+  />
 
   <div v-else class="pd-detail">
     <!-- 面包屑已取消：导航改由顶栏可点击面包屑 + 侧栏项目二级菜单承担 -->

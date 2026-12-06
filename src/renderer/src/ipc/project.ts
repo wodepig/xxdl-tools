@@ -72,6 +72,9 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     // 重要变更
     getChanges: (workItemId: string): Promise<WorkItemChange[]> =>
       invokeIpc(PROJECT_IPC.GET_CHANGES, { workItemId }),
+    /** 任务列表提示词统计：{ workItemId: 变更条数 }，只读聚合 */
+    getChangeCounts: (): Promise<Record<string, number>> =>
+      invokeIpc(PROJECT_IPC.GET_CHANGE_COUNTS),
     createChange: (
       workItemId: string,
       draft: WorkItemChangeDraft
