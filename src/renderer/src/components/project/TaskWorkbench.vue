@@ -20,8 +20,12 @@
  *
  * 工作项卡片右上角状态标签即下拉触发器（切换即保存），已完成卡片灰度弱化；
  * 提示词操作栏一律「复制内容」在前，删除走强调不可恢复的二次确认。
+ *
+ * 两个提示词编辑器统一支持 Ctrl/⌘ + 滚轮缩放字号（localStorage 记忆）、Markdown 编辑/预览
+ * 切换（零依赖安全渲染，落库内容仍是纯文本）。v1 主提示词防抖自动写库、迭代表单草稿按工作项
+ * 存 localStorage，切换工作项 / 页面均不丢失。
  */
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
@@ -164,6 +168,144 @@ function toggleMeta(): void {
   metaOpen.value = !metaOpen.value
   persistLayoutPref()
 }
+
+// ——— 提示词编辑器：字号缩放（Ctrl / ⌘ + 滚轮）与偏好记忆 ———
+
+const EDITOR_FONT_KEY = 'xxdl-tools:prompt-editor-font'
+const EDITOR_FONT_DEFAULT = 13
+const EDITOR_FONT_MIN = 10
+const EDITOR_FONT_MAX = 28
+function readEditorFont(): number {
+  try {
+    const raw = window.localStorage.getItem(EDITOR_FONT_KEY)
+    const n = raw ? Number(raw) : NaN
+    if (Number.isFinite(n)) {
+      return Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, Math.round(n)))
+    }
+  } catch {
+    // 存储不可用或内容损坏时回退默认字号
+  }
+  return EDITOR_FONT_DEFAULT
+}
+/** 纯 UI 偏好：只写 localStorage，不进 app_settings、不动 DB 契约 */
+const editorFontSize = ref(readEditorFont())
+function persistEditorFont(): void {
+  try {
+    window.localStorage.setItem(EDITOR_FONT_KEY, String(editorFontSize.value))
+  } catch {
+    // 忽略写入失败
+  }
+}
+function stepFontSize(delta: number): void {
+  const next = Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, editorFontSize.value + delta))
+  if (next === editorFontSize.value) return
+  editorFontSize.value = next
+  persistEditorFont()
+}
+function resetFontSize(): void {
+  editorFontSize.value = EDITOR_FONT_DEFAULT
+  persistEditorFont()
+}
+/** 仅 Ctrl / ⌘ + 滚轮缩放字号；阻止 Chromium 默认的页面缩放 */
+function onEditorWheel(e: WheelEvent): void {
+  if (!e.ctrlKey && !e.metaKey) return
+  e.preventDefault()
+  stepFontSize(e.deltaY < 0 ? 1 : -1)
+}
+
+// ——— 提示词编辑器：零依赖 Markdown 预览 ———
+/** 先整体转义再逐块套标签，杜绝 XSS；不引第三方库，存储内容仍是纯文本（即 Markdown 源文） */
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+function inlineMd(escaped: string): string {
+  let s = escaped.replace(/`([^`]+)`/g, (_m, c: string) => `<code class="tk-md-code">${c}</code>`)
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+  // 链接只允许 http/https，其余（含 javascript:）原样降级为文本
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => {
+    const decoded = url.replace(/&amp;/g, '&')
+    return /^https?:\/\//i.test(decoded)
+      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
+      : m
+  })
+  return s
+}
+function renderMarkdown(src: string): string {
+  const lines = escapeHtml(src).split(/\r?\n/)
+  const out: string[] = []
+  let inCode = false
+  let codeBuf: string[] = []
+  let listType: 'ul' | 'ol' | '' = ''
+  const closeList = (): void => {
+    if (listType) {
+      out.push(`</${listType}>`)
+      listType = ''
+    }
+  }
+  const flushCode = (): void => {
+    if (codeBuf.length) out.push(`<pre class="tk-md-pre"><code>${codeBuf.join('\n')}</code></pre>`)
+    codeBuf = []
+  }
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      closeList()
+      if (inCode) {
+        flushCode()
+        inCode = false
+      } else inCode = true
+      continue
+    }
+    if (inCode) {
+      codeBuf.push(line)
+      continue
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/)
+    if (heading) {
+      closeList()
+      out.push(`<h${heading[1].length} class="tk-md-h">${inlineMd(heading[2])}</h${heading[1].length}>`)
+      continue
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      closeList()
+      out.push('<hr class="tk-md-hr" />')
+      continue
+    }
+    // > 已被 escapeHtml 转成 &gt;
+    const quote = line.match(/^&gt;\s?(.*)$/)
+    if (quote) {
+      closeList()
+      out.push(`<blockquote class="tk-md-quote">${inlineMd(quote[1])}</blockquote>`)
+      continue
+    }
+    const ul = line.match(/^\s*[-*+]\s+(.*)$/)
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/)
+    if (ul || ol) {
+      const type = ul ? 'ul' : 'ol'
+      if (listType !== type) {
+        closeList()
+        out.push(`<${type} class="tk-md-list">`)
+        listType = type
+      }
+      out.push(`<li>${inlineMd(ul ? ul[1] : (ol as RegExpMatchArray)[1])}</li>`)
+      continue
+    }
+    closeList()
+    out.push(line.trim() ? `<p class="tk-md-p">${inlineMd(line)}</p>` : '<div class="tk-md-gap"></div>')
+  }
+  closeList()
+  if (inCode) flushCode() // 围栏未闭合时也把已输入内容渲染出来
+  return out.join('')
+}
+/** 两个编辑器各自的「编辑 / 预览」视图状态（临时视图，不持久化） */
+const inlinePreview = ref(false)
+const v1Preview = ref(false)
+
 /** 聚焦模式头部的工作项下拉：与左栏点卡片走同一选中入口 */
 function onFocusItemChange(e: Event): void {
   const id = (e.target as HTMLSelectElement).value
@@ -310,43 +452,100 @@ watch(
   { immediate: true }
 )
 
-// ——— v1：主提示词编辑 ———
+// ——— v1：主提示词编辑（防抖自动保存，切换工作项 / 页面不丢失） ———
 
 const promptText = ref('')
 const promptDirty = ref(false)
 const promptSaving = ref(false)
+const v1PreviewHtml = computed(() => renderMarkdown(promptText.value))
+let promptSaveTimer: ReturnType<typeof setTimeout> | null = null
+/** 待落库的修改：自带工作项 id，避免切换后把文本写到别的工作项上 */
+let pendingPrompt: { id: string; text: string } | null = null
+/** 切换工作项时由 watch 直接赋值 promptText，不应当作用户输入触发自动保存 */
+let suppressPromptWatch = false
+
+async function persistPrompt(id: string, text: string): Promise<void> {
+  if (promptSaving.value) {
+    // 已有写库在跑：最新内容暂存 pending，等它结束后补写，避免丢掉最后一次修改
+    pendingPrompt = { id, text }
+    return
+  }
+  promptSaving.value = true
+  try {
+    const res = await store.updateWorkItem(id, { prompt: text })
+    if (res.ok) {
+      // 只清「仍停留在该工作项且没有更新待写」的脏标记，避免覆盖切换后的状态
+      if (selected.value?.id === id && !pendingPrompt) promptDirty.value = false
+    } else notify(res.error ?? '自动保存失败', 'error')
+  } finally {
+    promptSaving.value = false
+    if (pendingPrompt) flushPromptSave()
+  }
+}
+function flushPromptSave(): void {
+  if (promptSaveTimer) {
+    clearTimeout(promptSaveTimer)
+    promptSaveTimer = null
+  }
+  if (pendingPrompt) {
+    const p = pendingPrompt
+    pendingPrompt = null
+    void persistPrompt(p.id, p.text)
+  }
+}
+function schedulePromptSave(): void {
+  const id = selected.value?.id
+  if (!id) return
+  pendingPrompt = { id, text: promptText.value }
+  if (promptSaveTimer) clearTimeout(promptSaveTimer)
+  promptSaveTimer = setTimeout(() => {
+    promptSaveTimer = null
+    if (!pendingPrompt) return
+    const p = pendingPrompt
+    pendingPrompt = null
+    void persistPrompt(p.id, p.text)
+  }, 800)
+}
 watch(
   () => selected.value?.id,
   () => {
+    // 先把上一个工作项尚未落库的修改写入，再加载新工作项，避免串项 / 丢失
+    flushPromptSave()
+    suppressPromptWatch = true
     promptText.value = selected.value?.prompt ?? ''
     promptDirty.value = false
+    void nextTick(() => {
+      suppressPromptWatch = false
+    })
   },
   { immediate: true }
 )
 watch(promptText, () => {
+  if (suppressPromptWatch) return
   promptDirty.value = true
+  schedulePromptSave()
 })
+/** 手动「保存」= 立即落库（自动保存已兜底，这里给一次明确反馈） */
 async function savePrompt(): Promise<void> {
-  if (!selected.value || promptSaving.value) return
-  promptSaving.value = true
-  try {
-    const res = await store.updateWorkItem(selected.value.id, { prompt: promptText.value })
-    if (res.ok) {
-      promptDirty.value = false
-      notify('主提示词已保存')
-    } else notify(res.error ?? '保存失败', 'error')
-  } finally {
-    promptSaving.value = false
+  const id = selected.value?.id
+  if (!id) return
+  if (promptSaveTimer) {
+    clearTimeout(promptSaveTimer)
+    promptSaveTimer = null
   }
+  pendingPrompt = null
+  await persistPrompt(id, promptText.value)
+  notify('主提示词已保存')
 }
 async function copyPrompt(): Promise<void> {
   if (!selected.value) return
-  if (promptDirty.value) {
-    notify('请先保存修改再复制', 'info')
-    return
+  // 复制当前所见原文（即 Markdown 源文），不受自动保存时序影响
+  try {
+    await navigator.clipboard.writeText(promptText.value)
+    notify('主提示词已复制到剪贴板')
+  } catch {
+    notify('复制失败', 'error')
   }
-  const res = await store.copyWorkItemPrompt(selected.value.id)
-  notify(res.ok ? '主提示词已复制到剪贴板' : '复制失败', res.ok ? 'success' : 'error')
 }
 async function copyText(text: string): Promise<void> {
   if (!text) return
@@ -552,8 +751,113 @@ const changeForm = reactive<{ title: string; content: string; type: ChangeType; 
   type: 'other',
   sortOrder: 0
 })
-/** 清空记录表单（新建前 / 聚焦模式记录成功后 / 切换工作项时） */
+const inlinePreviewHtml = computed(() => renderMarkdown(changeForm.content))
+
+// ——— 迭代编辑器草稿：按工作项隔离存 localStorage，切换工作项 / 页面不丢失 ———
+
+const DRAFT_KEY_PREFIX = 'xxdl-tools:prompt-draft:'
+interface ChangeDraft {
+  title: string
+  content: string
+  type: ChangeType
+  sortOrder: number
+}
+function draftKey(id: string): string {
+  return DRAFT_KEY_PREFIX + id
+}
+function readDraft(id: string): ChangeDraft | null {
+  try {
+    const raw = window.localStorage.getItem(draftKey(id))
+    if (!raw) return null
+    const p = JSON.parse(raw) as Partial<ChangeDraft>
+    if (typeof p.title !== 'string' && typeof p.content !== 'string') return null
+    return {
+      title: typeof p.title === 'string' ? p.title : '',
+      content: typeof p.content === 'string' ? p.content : '',
+      type: (p.type ?? 'other') as ChangeType,
+      sortOrder: Number(p.sortOrder) || 0
+    }
+  } catch {
+    return null
+  }
+}
+function writeDraft(id: string, data: ChangeDraft): void {
+  try {
+    window.localStorage.setItem(draftKey(id), JSON.stringify(data))
+  } catch {
+    // 忽略写入失败
+  }
+}
+function clearDraft(id: string): void {
+  try {
+    window.localStorage.removeItem(draftKey(id))
+  } catch {
+    // 忽略
+  }
+}
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let pendingDraft: { id: string; data: ChangeDraft } | null = null
+function snapshotDraft(): ChangeDraft {
+  return {
+    title: changeForm.title,
+    content: changeForm.content,
+    type: changeForm.type,
+    sortOrder: changeForm.sortOrder
+  }
+}
+function flushDraftSave(): void {
+  if (draftTimer) {
+    clearTimeout(draftTimer)
+    draftTimer = null
+  }
+  if (pendingDraft) {
+    writeDraft(pendingDraft.id, pendingDraft.data)
+    pendingDraft = null
+  }
+}
+function scheduleDraftSave(): void {
+  const id = selected.value?.id
+  // 编辑弹窗复用 changeForm，不要把它写进「新建草稿」
+  if (!id || changeEditing.value) return
+  const data = snapshotDraft()
+  if (!data.title && !data.content) {
+    // 空草稿不落盘，避免出现无意义的空记录
+    if (draftTimer) {
+      clearTimeout(draftTimer)
+      draftTimer = null
+    }
+    pendingDraft = null
+    clearDraft(id)
+    return
+  }
+  pendingDraft = { id, data }
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = setTimeout(flushDraftSave, 400)
+}
+function restoreDraft(id: string): void {
+  const d = readDraft(id)
+  if (d) Object.assign(changeForm, d)
+  else
+    Object.assign(changeForm, {
+      title: '',
+      content: '',
+      type: 'other',
+      sortOrder: store.changes.value.length
+    })
+}
+watch(
+  () => [changeForm.title, changeForm.content, changeForm.type, changeForm.sortOrder],
+  () => scheduleDraftSave()
+)
+/** 清空记录表单并移除当前工作项的草稿（记录成功 / 手动「清空」） */
 function resetChangeForm(): void {
+  if (draftTimer) {
+    clearTimeout(draftTimer)
+    draftTimer = null
+  }
+  pendingDraft = null
+  const id = selected.value?.id
+  if (id) clearDraft(id)
   Object.assign(changeForm, {
     title: '',
     content: '',
@@ -573,7 +877,7 @@ function startCreateChange(): void {
   }
   changeEditing.value = null
   changeOpen.value = false
-  resetChangeForm()
+  restoreDraft(selected.value.id) // 有草稿则恢复，无草稿则清空
   createFormOpen.value = true
   void nextTick(() => createContentRef.value?.focus())
 }
@@ -588,14 +892,25 @@ function startEditChange(c: WorkItemChange): void {
   })
   changeOpen.value = true
 }
-/** 切换工作项时收起新建/编辑表单；聚焦模式编辑器常驻，额外清空草稿避免串项 */
+/** 关闭编辑弹窗：丢弃弹窗内复用 changeForm 的临时改动，恢复该工作项的独立草稿 */
+function onChangeModalClose(): void {
+  changeOpen.value = false
+  changeEditing.value = null
+  if (selected.value) restoreDraft(selected.value.id)
+}
+/** 切换工作项：先把旧工作项草稿落盘，再恢复新工作项草稿，两个编辑器都不丢内容 */
 watch(
   () => selected.value?.id,
-  () => {
+  (id) => {
     createFormOpen.value = false
     changeOpen.value = false
-    if (isFocus.value) resetChangeForm()
-  }
+    changeEditing.value = null
+    flushDraftSave() // pendingDraft 自带旧工作项 id，不会串项
+    if (id) restoreDraft(id)
+    inlinePreview.value = false
+    v1Preview.value = false
+  },
+  { immediate: true }
 )
 async function submitChange(): Promise<void> {
   // 标题可留空：只记录内容也是一条有效的重要迭代
@@ -613,9 +928,14 @@ async function submitChange(): Promise<void> {
       : await store.createChange(selected.value.id, draft)
     if (res.ok) {
       notify(changeEditing.value ? '迭代已更新' : '已记录重要迭代')
-      if (changeEditing.value) changeOpen.value = false
-      else if (isFocus.value) resetChangeForm() // 编辑器常驻：清空输入，继续写下一条
-      else createFormOpen.value = false
+      if (changeEditing.value) {
+        changeOpen.value = false
+        changeEditing.value = null
+      } else {
+        // 记录成功：清掉该工作项草稿；列表模式收起表单，聚焦模式清空输入继续写下一条
+        resetChangeForm()
+        if (!isFocus.value) createFormOpen.value = false
+      }
     } else notify(res.error ?? '保存失败', 'error')
   } finally {
     changeSaving.value = false
@@ -657,6 +977,12 @@ async function confirmRemoveItem(): Promise<void> {
     removingItem.value = false
   }
 }
+
+/** 离开页面（路由切换 / 组件卸载）前把未落库的正文与草稿各刷一次，避免丢失 */
+onBeforeUnmount(() => {
+  flushPromptSave()
+  flushDraftSave()
+})
 </script>
 
 <template>
@@ -814,9 +1140,26 @@ async function confirmRemoveItem(): Promise<void> {
       <section class="tk-pane">
         <div class="tk-pane-head">
           <h3>{{ isFocus ? '提示词' : '提示词记录' }}</h3>
-          <span>
-            {{ isFocus ? '编辑器 / 历史 均可折叠' : '仅保存首条与重要迭代' }}
-          </span>
+          <div class="tk-pane-head-tools">
+            <span>{{ isFocus ? '编辑器 / 历史 均可折叠' : '仅保存首条与重要迭代' }}</span>
+            <div v-if="selected" class="tk-font-ctrl" title="Ctrl / ⌘ + 滚轮可快速缩放字号">
+              <span class="tk-font-label">字号</span>
+              <button
+                class="tk-font-btn"
+                :disabled="editorFontSize <= EDITOR_FONT_MIN"
+                title="缩小字号"
+                @click="stepFontSize(-1)"
+              >A-</button>
+              <span class="tk-font-value">{{ editorFontSize }}px</span>
+              <button
+                class="tk-font-btn"
+                :disabled="editorFontSize >= EDITOR_FONT_MAX"
+                title="放大字号"
+                @click="stepFontSize(1)"
+              >A+</button>
+              <button class="tk-font-reset" title="恢复默认字号" @click="resetFontSize">重置</button>
+            </div>
+          </div>
         </div>
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
           {{ isFocus ? '还没有工作项，创建后即可在此编辑提示词。' : '选中左侧工作项后，在此查看提示词版本记录。' }}
@@ -859,12 +1202,26 @@ async function confirmRemoveItem(): Promise<void> {
               <!-- 主输入区：强调（展开即聚焦，视觉重心） -->
               <div class="tk-field tk-inline-main">
                 <label><UIcon name="i-heroicons-document-text" :size="13" />内容 / 优化记录</label>
+                <div class="tk-md-switch" role="group" aria-label="编辑或预览">
+                  <button :class="{ active: !inlinePreview }" @click="inlinePreview = false">编辑</button>
+                  <button :class="{ active: inlinePreview }" @click="inlinePreview = true">预览</button>
+                </div>
                 <textarea
+                  v-show="!inlinePreview"
                   ref="createContentRef"
                   v-model="changeForm.content"
                   class="tk-textarea"
+                  :style="{ fontSize: editorFontSize + 'px' }"
                   rows="7"
-                  placeholder="记录结论、原因或最终确认的方案……"
+                  placeholder="记录结论、原因或最终确认的方案……（支持 Markdown，Ctrl + 滚轮缩放字号）"
+                  @wheel="onEditorWheel"
+                />
+                <div
+                  v-if="inlinePreview"
+                  class="tk-md-preview is-editor"
+                  :style="{ fontSize: editorFontSize + 'px' }"
+                  @wheel="onEditorWheel"
+                  v-html="inlinePreviewHtml"
                 />
                 <span class="tk-inline-count">{{ changeForm.content.length }} 字符</span>
               </div>
@@ -910,7 +1267,7 @@ async function confirmRemoveItem(): Promise<void> {
               </div>
             </div>
             <div class="tk-inline-form-actions">
-              <span>工作项：{{ selected?.title }} · 仅记录值得长期保留的补充</span>
+              <span>工作项：{{ selected?.title }} · 草稿自动保留 · 支持 Markdown</span>
               <div class="tk-inline-form-btns">
                 <button v-if="!isFocus" class="tk-btn sm" @click="createFormOpen = false">取消</button>
                 <button v-else class="tk-btn sm" @click="resetChangeForm">清空</button>
@@ -971,11 +1328,25 @@ async function confirmRemoveItem(): Promise<void> {
               </div>
               <div class="tk-pv-title">{{ selected.title }}</div>
               <div class="tk-prompt-wrap">
+                <div class="tk-md-switch" role="group" aria-label="编辑或预览">
+                  <button :class="{ active: !v1Preview }" @click="v1Preview = false">编辑</button>
+                  <button :class="{ active: v1Preview }" @click="v1Preview = true">预览</button>
+                </div>
                 <textarea
+                  v-show="!v1Preview"
                   ref="promptRef"
                   v-model="promptText"
                   class="tk-prompt"
-                  placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
+                  :style="{ fontSize: editorFontSize + 'px' }"
+                  placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……（支持 Markdown）"
+                  @wheel="onEditorWheel"
+                />
+                <div
+                  v-if="v1Preview"
+                  class="tk-md-preview"
+                  :style="{ fontSize: editorFontSize + 'px' }"
+                  @wheel="onEditorWheel"
+                  v-html="v1PreviewHtml"
                 />
                 <span class="tk-prompt-count">{{ promptText.length }} 字符</span>
               </div>
@@ -987,8 +1358,10 @@ async function confirmRemoveItem(): Promise<void> {
                 @replace="applyPromptReplacement"
               />
               <div class="tk-prompt-hint">
-                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出
-                <span v-if="promptDirty" class="tk-dirty">有未保存修改</span>
+                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 支持 Markdown · 自动保存，切换页面不丢失
+                <span v-if="promptSaving" class="tk-dirty">保存中…</span>
+                <span v-else-if="promptDirty" class="tk-dirty">有未保存修改</span>
+                <span v-else class="tk-saved">已自动保存</span>
               </div>
               <div class="tk-pv-actions">
                 <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>
@@ -1081,7 +1454,7 @@ async function confirmRemoveItem(): Promise<void> {
       :open="changeOpen"
       title="编辑重要迭代"
       :subtitle="selected ? `工作项：${selected.title}` : ''"
-      @close="changeOpen = false"
+      @close="onChangeModalClose"
     >
       <div class="tk-form">
         <div class="tk-field">
@@ -1104,7 +1477,7 @@ async function confirmRemoveItem(): Promise<void> {
         </div>
       </div>
       <template #footer>
-        <button class="tk-btn" @click="changeOpen = false">取消</button>
+        <button class="tk-btn" @click="onChangeModalClose">取消</button>
         <button class="tk-btn primary" :disabled="changeSaving" @click="submitChange">保存修改</button>
       </template>
     </ProjectModal>
