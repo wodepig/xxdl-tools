@@ -21,9 +21,10 @@
  * 工作项卡片右上角状态标签即下拉触发器（切换即保存），已完成卡片灰度弱化；
  * 提示词操作栏一律「复制内容」在前，删除走强调不可恢复的二次确认。
  *
- * 两个提示词编辑器统一支持 Ctrl/⌘ + 滚轮缩放字号（localStorage 记忆）、Markdown 编辑/预览
- * 切换（零依赖安全渲染，落库内容仍是纯文本）。v1 主提示词防抖自动写库、迭代表单草稿按工作项
- * 存 localStorage，切换工作项 / 页面均不丢失。
+ * 两个提示词编辑器统一使用 CodeMirror 6（PromptEditor）：行号 / Markdown 与代码块高亮 / 折叠 /
+ * 搜索替换 / 多光标 / 撤销栈，@ 资料走原生补全。Ctrl/⌘ + 滚轮缩放字号（localStorage 记忆）、
+ * Markdown 编辑/预览切换（零依赖安全渲染，落库内容仍是纯文本）。v1 主提示词防抖自动写库、
+ * 迭代表单草稿按工作项存 localStorage，切换工作项 / 页面均不丢失。
  */
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -32,7 +33,7 @@ import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
-import PromptMention from './PromptMention.vue'
+import PromptEditor from './PromptEditor.vue'
 import {
   WORK_STATUS_OPTIONS,
   PRIORITY_OPTIONS,
@@ -559,53 +560,29 @@ async function copyText(text: string): Promise<void> {
 
 // ——— 快捷短语 + @ 资料库提及 ———
 
-const promptRef = ref<HTMLTextAreaElement | null>(null)
+const promptEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
 const bridgeOpen = ref(false)
 const bridgeMode = ref<'insert' | 'save'>('insert')
+/** 快捷短语插入目标：v1 主提示词 / 内联迭代编辑器 */
+const phraseTarget = ref<'v1' | 'inline'>('v1')
 const selectedText = ref('')
-function openBridge(mode: 'insert' | 'save'): void {
-  const el = promptRef.value
+function openBridge(mode: 'insert' | 'save', target: 'v1' | 'inline' = 'v1'): void {
+  phraseTarget.value = target
   selectedText.value =
-    el && el.selectionStart !== el.selectionEnd
-      ? el.value.slice(el.selectionStart, el.selectionEnd)
-      : promptText.value
+    target === 'inline'
+      ? createEditorRef.value?.getSelectionText() || changeForm.content
+      : promptEditorRef.value?.getSelectionText() || promptText.value
   bridgeMode.value = mode
   bridgeOpen.value = true
 }
 function insertPhrase(text: string): void {
-  const el = promptRef.value
-  if (!el) {
-    promptText.value += text
+  if (phraseTarget.value === 'inline') {
+    if (createEditorRef.value) createEditorRef.value.insertText(text)
+    else changeForm.content += text
     return
   }
-  const start = el.selectionStart ?? promptText.value.length
-  const end = el.selectionEnd ?? start
-  promptText.value = promptText.value.slice(0, start) + text + promptText.value.slice(end)
-  nextTick(() => {
-    el.focus()
-    const caret = start + text.length
-    el.setSelectionRange(caret, caret)
-  })
-}
-interface PromptReplacement {
-  start: number
-  end: number
-  text: string
-  caret?: number
-  focus?: boolean
-}
-function applyPromptReplacement(payload: PromptReplacement): void {
-  const len = promptText.value.length
-  const start = Math.max(0, Math.min(len, payload.start))
-  const end = Math.max(start, Math.min(len, payload.end))
-  promptText.value = promptText.value.slice(0, start) + payload.text + promptText.value.slice(end)
-  const caret = Math.max(0, Math.min(promptText.value.length, payload.caret ?? start + payload.text.length))
-  nextTick(() => {
-    const el = promptRef.value
-    if (!el) return
-    el.setSelectionRange(caret, caret)
-    if (payload.focus) el.focus()
-  })
+  if (promptEditorRef.value) promptEditorRef.value.insertText(text)
+  else promptText.value += text
 }
 
 // ——— 工作项表单 ———
@@ -741,7 +718,7 @@ const orderedChanges = computed(() =>
  * 编辑仍走 ProjectModal。
  */
 const createFormOpen = ref(false)
-const createContentRef = ref<HTMLTextAreaElement | null>(null)
+const createEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
 const changeOpen = ref(false)
 const changeEditing = ref<WorkItemChange | null>(null)
 const changeSaving = ref(false)
@@ -864,6 +841,8 @@ function resetChangeForm(): void {
     type: 'other',
     sortOrder: store.changes.value.length
   })
+  // 聚焦模式记录成功后保持光标，继续写下一条
+  void nextTick(() => createEditorRef.value?.focus())
 }
 function startCreateChange(): void {
   if (!selected.value) {
@@ -879,7 +858,7 @@ function startCreateChange(): void {
   changeOpen.value = false
   restoreDraft(selected.value.id) // 有草稿则恢复，无草稿则清空
   createFormOpen.value = true
-  void nextTick(() => createContentRef.value?.focus())
+  void nextTick(() => createEditorRef.value?.focus())
 }
 function startEditChange(c: WorkItemChange): void {
   createFormOpen.value = false
@@ -1206,15 +1185,18 @@ onBeforeUnmount(() => {
                   <button :class="{ active: !inlinePreview }" @click="inlinePreview = false">编辑</button>
                   <button :class="{ active: inlinePreview }" @click="inlinePreview = true">预览</button>
                 </div>
-                <textarea
+                <PromptEditor
                   v-show="!inlinePreview"
-                  ref="createContentRef"
+                  ref="createEditorRef"
                   v-model="changeForm.content"
-                  class="tk-textarea"
-                  :style="{ fontSize: editorFontSize + 'px' }"
-                  rows="7"
-                  placeholder="记录结论、原因或最终确认的方案……（支持 Markdown，Ctrl + 滚轮缩放字号）"
-                  @wheel="onEditorWheel"
+                  :font-size="editorFontSize"
+                  :assets="mentionAssets"
+                  :scope="unbound ? 'public' : 'project'"
+                  placeholder="记录结论、原因或最终确认的方案……（支持 Markdown，Ctrl / ⌘ + 滚轮缩放字号）"
+                  :status="changeSaving ? '保存中…' : '草稿自动保留'"
+                  @save="submitChange"
+                  @font-resize="stepFontSize"
+                  @open-phrases="openBridge('insert', 'inline')"
                 />
                 <div
                   v-if="inlinePreview"
@@ -1223,7 +1205,6 @@ onBeforeUnmount(() => {
                   @wheel="onEditorWheel"
                   v-html="inlinePreviewHtml"
                 />
-                <span class="tk-inline-count">{{ changeForm.content.length }} 字符</span>
               </div>
 
               <!-- 聚焦模式：可选信息可折叠，默认收起，只突出上方内容输入框 -->
@@ -1332,14 +1313,18 @@ onBeforeUnmount(() => {
                   <button :class="{ active: !v1Preview }" @click="v1Preview = false">编辑</button>
                   <button :class="{ active: v1Preview }" @click="v1Preview = true">预览</button>
                 </div>
-                <textarea
+                <PromptEditor
                   v-show="!v1Preview"
-                  ref="promptRef"
+                  ref="promptEditorRef"
                   v-model="promptText"
-                  class="tk-prompt"
-                  :style="{ fontSize: editorFontSize + 'px' }"
+                  :font-size="editorFontSize"
+                  :assets="mentionAssets"
+                  :scope="unbound ? 'public' : 'project'"
                   placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……（支持 Markdown）"
-                  @wheel="onEditorWheel"
+                  :status="promptSaving ? '保存中…' : promptDirty ? '有未保存修改' : '已自动保存'"
+                  @save="savePrompt"
+                  @font-resize="stepFontSize"
+                  @open-phrases="openBridge('insert')"
                 />
                 <div
                   v-if="v1Preview"
@@ -1348,20 +1333,9 @@ onBeforeUnmount(() => {
                   @wheel="onEditorWheel"
                   v-html="v1PreviewHtml"
                 />
-                <span class="tk-prompt-count">{{ promptText.length }} 字符</span>
               </div>
-              <PromptMention
-                :key="selected.id"
-                :textarea="promptRef"
-                :assets="mentionAssets"
-                :scope="unbound ? 'public' : 'project'"
-                @replace="applyPromptReplacement"
-              />
               <div class="tk-prompt-hint">
-                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 支持 Markdown · 自动保存，切换页面不丢失
-                <span v-if="promptSaving" class="tk-dirty">保存中…</span>
-                <span v-else-if="promptDirty" class="tk-dirty">有未保存修改</span>
-                <span v-else class="tk-saved">已自动保存</span>
+                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 支持 Markdown · Ctrl / ⌘ + S 立即保存
               </div>
               <div class="tk-pv-actions">
                 <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>

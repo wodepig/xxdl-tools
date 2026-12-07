@@ -2193,13 +2193,12 @@
   display: flex;
   flex-direction: column;
 }
-.tk-timeline.is-focus > .tk-inline-form .tk-inline-main .tk-textarea {
+.tk-timeline.is-focus > .tk-inline-form .tk-inline-main .pe-root {
   flex: 1 0 auto;
-  min-height: 180px;
-  resize: none;
-  font-size: 13.5px;
-  line-height: 1.8;
+  height: auto;
+  min-height: 320px;
 }
+.tk-timeline.is-focus > .tk-inline-form .tk-inline-main .pe-editor { min-height: 180px; }
 /* 编辑器内「可选信息」折叠开关：弱化，默认收起只留一条 */
 .tk-meta-toggle {
   display: flex;
@@ -2397,3 +2396,116 @@
 .tk-md-preview a { color: var(--ds-accent); text-decoration: underline; }
 .tk-md-preview strong { font-weight: 700; }
 .tk-md-preview em { font-style: italic; }
+
+/* ——— 统一提示词编辑器（CodeMirror 6） ———
+   内核主题在 PromptEditor.vue 内映射 --ds-*；这里只负责外壳布局与控件。
+   所有颜色走双主题变量，不硬编码；列表 / 聚焦两种布局共用同一套 DOM。 */
+.pe-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 280px;
+  min-height: 240px;
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 10px;
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  font-family: var(--ds-mono);
+  transition: border-color .15s, box-shadow .15s;
+}
+.pe-root:focus-within {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+}
+.pe-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex: none;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel-2);
+}
+.pe-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-2);
+  font-family: var(--ds-sans);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: color .15s, background .15s, border-color .15s;
+}
+.pe-tool:hover {
+  border-color: var(--ds-line);
+  background: var(--ds-panel);
+  color: var(--ds-accent);
+}
+.pe-tool-strong { font-family: var(--ds-mono); font-weight: 800; }
+.pe-tool-italic { font-family: var(--ds-mono); font-style: italic; }
+.pe-tool-save { color: var(--ds-accent); font-weight: 600; }
+.pe-tool-sep { width: 1px; height: 16px; margin: 0 4px; background: var(--ds-line); }
+.pe-tool-spacer { flex: 1; }
+.pe-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.pe-editor .cm-editor { height: 100%; }
+.pe-editor .cm-scroller { overflow: auto; }
+.pe-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-top: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel-2);
+  color: var(--ds-text-3);
+  font-family: var(--ds-mono);
+  font-size: 10.5px;
+  user-select: none;
+}
+.pe-status-msg {
+  margin-left: auto;
+  color: var(--ds-text-2);
+  font-family: var(--ds-sans);
+}
+
+/* 列表模式：内联迭代编辑器更突出，v1 历史卡片保持固定高度 */
+.tk-inline-form .tk-inline-main .pe-root {
+  height: 280px;
+  border-color: var(--ds-accent);
+}
+.tk-pv-init .pe-root { height: 300px; }
+
+/* 编辑 / 预览开关移到工具栏上方，避免遮挡 CM6 工具条 */
+.tk-inline-form .tk-inline-main .tk-md-switch,
+.tk-prompt-wrap > .tk-md-switch {
+  position: static;
+  margin: 0 0 6px;
+}
+.tk-prompt-wrap > .tk-md-switch { display: flex; justify-content: flex-end; }
+
+/* 预览态与编辑器保持相近的占位高度 */
+.tk-inline-form .tk-inline-main .tk-md-preview.is-editor { min-height: 280px; }
+.tk-pv-init .tk-md-preview { min-height: 300px; }
+.tk-timeline.is-focus .tk-inline-main .tk-md-preview.is-editor { min-height: 320px; }
+
+@media (max-width: 900px) {
+  .pe-root { height: 260px; }
+  .pe-toolbar { gap: 1px; padding: 5px 6px; }
+  .pe-tool { min-width: 24px; padding: 0 5px; }
+}
