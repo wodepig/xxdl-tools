@@ -70,6 +70,13 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
 - 提示词统计**零新表**：`PROJECT_IPC.GET_CHANGE_COUNTS` 只读聚合（`project_change` GROUP BY work_item_id）→ `projectStore.changeCounts`（refresh 重载）；记录数 = 有 prompt 的工作项数 + 变更数。
 - 样式 `.tk-*` 追加在 `desk.css`（用 `--ds-*` 双主题，别混用 --pd-*/--pf-*）；任务页显式 import `desk.css` + `project.css`（弹层 pf-*）。
 
+## 工作项界面布局切换（2026-12-07）
+- `TaskWorkbench.vue` 顶部两段式 `.tk-mode-switch`：**列表模式**（默认，左工作项 / 右提示词时间线）↔ **聚焦编辑模式**（左栏隐藏、提示词面板占满、工作项改头部下拉、历史可折叠、v1 编辑器撑满）。
+- **两布局共用同一份提示词模块 DOM**（内联表单 / v2+ 卡片 / v1 编辑器只写一次），只靠 `.tk-grid.is-focus` / `.tk-timeline.is-focus` 切 CSS；列表模式 DOM 顺序与交互零回归。不要抽组件或复制模板。
+- `layoutMode` + `historyOpen` 是纯 UI 偏好，存 `localStorage` 的 `xxdl-tools:task-workbench-layout`（try/catch 兜底）；**不写 app_settings / 不动 IPC 契约**。
+- 聚焦模式头部「状态」= 工作项状态（复用 `changeWorkItemStatus`），任务状态与「编辑任务」按钮隐藏；「记录提示词」触发与列表模式同一份 `.tk-inline-form`。
+- 新增 CSS 全部带 `.is-focus` 前缀或新类名，双主题走 `--ds-*`；`.tk-pv-init` 是 v1 卡片标识类。
+
 ## 环境
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（否则 Electron 被当纯 Node）。
 - build:win 不带镜像变量直接跑；偶发 ETIMEDOUT 直接 `pnpm exec electron-builder --win` 重试（缓存 %LOCALAPPDATA%\electron-builder\Cache）。
