@@ -127,9 +127,7 @@ async function remove(a: ProjectAsset): Promise<void> {
           </div>
           <div class="pd-field">
             <label>分类</label>
-            <select v-model="form.category" class="pd-select">
-              <option v-for="o in categoryOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.category" :options="categoryOptions" />
           </div>
         </div>
         <div class="pd-field" style="margin-bottom: 12px">

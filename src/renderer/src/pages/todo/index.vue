@@ -23,6 +23,29 @@ const store = useTodoStore()
 const projectStore = useProjectStore()
 const { notify } = useToast()
 const projects = ref<Project[]>([])
+
+/** 待办优先级（快捷创建用完整文案） */
+const TODO_PRIORITY_OPTIONS = [
+  { value: 'high', label: '高优先级' },
+  { value: 'mid', label: '中优先级' },
+  { value: 'low', label: '低优先级' }
+]
+/** 待办优先级（行内编辑用短文案） */
+const TODO_PRIORITY_SHORT_OPTIONS = [
+  { value: 'high', label: '高' },
+  { value: 'mid', label: '中' },
+  { value: 'low', label: '低' }
+]
+/** 关联项目：空值代表独立待办 */
+const todoProjectOptions = computed(() => [
+  { value: '', label: '独立待办' },
+  ...projects.value.map((p) => ({ value: p.id, label: p.name }))
+])
+/** 行内编辑的关联项目：空值代表不关联 */
+const todoProjectOptionsShort = computed(() => [
+  { value: '', label: '不关联项目' },
+  ...projects.value.map((p) => ({ value: p.id, label: p.name }))
+])
 const filter = ref<FilterKey>('all')
 const saving = ref(false)
 const editingId = ref<string | null>(null)
@@ -317,15 +340,8 @@ onMounted(async () => {
           maxlength="200"
           @keydown.enter="submitQuick"
         />
-        <select v-model="quick.priority" class="ds-select ds-quick-select" title="优先级">
-          <option value="high">高优先级</option>
-          <option value="mid">中优先级</option>
-          <option value="low">低优先级</option>
-        </select>
-        <select v-model="quick.projectId" class="ds-select ds-quick-select" title="关联项目（可选）">
-          <option value="">独立待办</option>
-          <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-        </select>
+        <AppSelect v-model="quick.priority" :options="TODO_PRIORITY_OPTIONS" size="sm" class="ds-quick-select" title="优先级" />
+        <AppSelect v-model="quick.projectId" :options="todoProjectOptions" size="sm" class="ds-quick-select" title="关联项目（可选）" />
         <button class="ds-btn ghost sm" @click="quickMore = !quickMore">
           <UIcon name="i-heroicons-ellipsis-horizontal" :size="14" />{{ quickMore ? '收起' : '更多' }}
         </button>
@@ -375,16 +391,9 @@ onMounted(async () => {
           <div v-if="editingId === t.id" class="ds-card !mb-3 !shadow-none" :style="{ background: 'var(--ds-bg-soft)' }">
             <div class="ds-form-row">
               <input v-model="edit.title" class="ds-input" maxlength="200" @keydown.enter="submitEdit(t.id)" />
-              <select v-model="edit.priority" class="ds-select !w-32">
-                <option value="high">高</option>
-                <option value="mid">中</option>
-                <option value="low">低</option>
-              </select>
+              <AppSelect v-model="edit.priority" :options="TODO_PRIORITY_SHORT_OPTIONS" size="sm" class="!w-32" />
               <input v-model="edit.due" type="date" class="ds-input !w-40" />
-              <select v-model="edit.projectId" class="ds-select !w-44">
-                <option value="">不关联项目</option>
-                <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select>
+              <AppSelect v-model="edit.projectId" :options="todoProjectOptionsShort" size="sm" class="!w-44" />
             </div>
             <textarea v-model="edit.note" class="ds-textarea mt-3" rows="2" placeholder="备注" />
             <div class="ds-inline-actions mt-3">
@@ -477,9 +486,7 @@ onMounted(async () => {
       </div>
       <div class="ds-field">
         <label>目标项目</label>
-        <select v-model="convertForm.projectId" class="ds-select">
-          <option v-for="o in projectOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </select>
+        <AppSelect v-model="convertForm.projectId" :options="projectOptions" />
       </div>
       <div v-if="convertTarget" class="ds-convert-meta">
         {{ TODO_PRIORITY_LABELS[convertTarget.priority] }}、截止日期 {{ dueLabel(convertTarget) }} 会一并带入任务；

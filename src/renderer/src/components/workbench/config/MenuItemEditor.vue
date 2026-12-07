@@ -179,13 +179,7 @@ function submit(): void {
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">分组</span>
-            <select
-              v-model="form.group"
-              class="h-9 rounded-lg border px-2 text-[13px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            >
-              <option v-for="g in GROUP_CHOICES" :key="g.value" :value="g.value">{{ g.label }}</option>
-            </select>
+            <AppSelect v-model="form.group" :options="GROUP_CHOICES" />
           </label>
         </div>
 
@@ -200,17 +194,13 @@ function submit(): void {
               class="h-9 min-w-0 flex-1 rounded-lg border px-3 font-mono text-[12px] outline-none"
               :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
             />
-            <select
-              class="h-9 w-40 shrink-0 rounded-lg border px-2 text-[12px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-              :value="ICON_CHOICES.includes(form.icon) ? form.icon : ''"
-              @change="form.icon = ($event.target as HTMLSelectElement).value"
-            >
-              <option value="" disabled>快捷选择图标</option>
-              <option v-for="ic in ICON_CHOICES" :key="ic" :value="ic">
-                {{ ic.replace('i-heroicons-', '') }}
-              </option>
-            </select>
+            <AppSelect
+              :model-value="ICON_CHOICES.includes(form.icon) ? form.icon : ''"
+              :options="ICON_CHOICES.map((ic) => ({ value: ic, label: ic.replace('i-heroicons-', '') }))"
+              placeholder="快捷选择图标"
+              class="w-40 shrink-0"
+              @update:model-value="(v) => (form.icon = String(v))"
+            />
           </div>
         </label>
 
@@ -218,15 +208,11 @@ function submit(): void {
           <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">
             上级菜单（留空为一级菜单，当前只支持两级）
           </span>
-          <select
+          <AppSelect
             v-model="form.parentId"
+            :options="[{ value: '', label: '无 · 作为一级菜单' }, ...parentOptions.map((p) => ({ value: p.id, label: p.label }))]"
             :disabled="hasChildren"
-            class="h-9 rounded-lg border px-2 text-[13px] outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-          >
-            <option value="">无 · 作为一级菜单</option>
-            <option v-for="p in parentOptions" :key="p.id" :value="p.id">{{ p.label }}</option>
-          </select>
+          />
           <span v-if="hasChildren" class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
             该菜单项已有子菜单，不能挂到其他父级下。
           </span>
@@ -235,13 +221,7 @@ function submit(): void {
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">跳转页面</span>
-            <select
-              v-model="form.routeName"
-              class="h-9 rounded-lg border px-2 text-[12px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            >
-              <option v-for="r in ROUTE_CHOICES" :key="r.value" :value="r.value">{{ r.label }}</option>
-            </select>
+            <AppSelect v-model="form.routeName" :options="ROUTE_CHOICES" />
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">角标（可空）</span>

@@ -21,7 +21,7 @@ const tsIso = ref('')
 
 // 右侧：日期 → 时间戳
 const dtInput = ref('2026-07-05 21:03:00')
-const dtTimezone = ref('Asia/Shanghai')
+const dtTimezone = ref('Asia/Shanghai (UTC+8)')
 const dtResultS = ref('')
 const dtResultMs = ref('')
 
@@ -317,16 +317,12 @@ updateDtToTs()
           <!-- 精度 -->
           <div>
             <label class="mb-1.5 block text-xs" :style="{ color: 'var(--text-muted)' }">精度</label>
-            <select
-              :value="tsPrecision"
-              class="w-full cursor-pointer rounded-lg border px-4 py-2.5 text-sm outline-none transition-all"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-              @change="tsPrecision = ($event.target as HTMLSelectElement).value as 's' | 'ms' | 'us'"
-              @focus="($event.target as HTMLElement).style.borderColor = '#6366f1'"
-              @blur="($event.target as HTMLElement).style.borderColor = 'var(--border)'"
-            >
-              <option v-for="p in precisionItems" :key="p.value" :value="p.value">{{ p.label }}</option>
-            </select>
+            <AppSelect
+              :model-value="tsPrecision"
+              :options="precisionItems"
+              aria-label="时间戳精度"
+              @update:model-value="(v) => (tsPrecision = v as 's' | 'ms' | 'us')"
+            />
           </div>
           <!-- 转换结果 -->
           <div>
@@ -413,16 +409,12 @@ updateDtToTs()
           <!-- 时区 -->
           <div>
             <label class="mb-1.5 block text-xs" :style="{ color: 'var(--text-muted)' }">时区</label>
-            <select
-              :value="dtTimezone"
-              class="w-full cursor-pointer rounded-lg border px-4 py-2.5 text-sm outline-none transition-all"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-              @change="dtTimezone = ($event.target as HTMLSelectElement).value"
-              @focus="($event.target as HTMLElement).style.borderColor = '#6366f1'"
-              @blur="($event.target as HTMLElement).style.borderColor = 'var(--border)'"
-            >
-              <option v-for="tz in timezones" :key="tz.label" :value="tz.label">{{ tz.label }}</option>
-            </select>
+            <AppSelect
+              :model-value="dtTimezone"
+              :options="timezones.map((tz) => ({ value: tz.label, label: tz.label }))"
+              aria-label="时区"
+              @update:model-value="(v) => (dtTimezone = String(v))"
+            />
           </div>
           <!-- 转换结果 (秒) -->
           <div>

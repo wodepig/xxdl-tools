@@ -149,15 +149,15 @@ async function move(tool: WorkbenchTool, delta: number): Promise<void> {
       >
         <template #footer="{ tool }">
           <div class="ds-inline-actions border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
-            <select
-              :value="tool.categoryOverride ?? ''"
-              class="ds-select !h-8 !w-auto !max-w-[120px] !py-0 !text-[11px]"
+            <AppSelect
+              :model-value="tool.categoryOverride ?? ''"
+              :options="categoryOptions.map((c) => ({ value: c.id, label: c.label }))"
+              size="sm"
+              class="!w-auto !max-w-[132px]"
               title="修改分类归属"
               @click.stop
-              @change="changeCategory(tool, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.label }}</option>
-            </select>
+              @update:model-value="(v) => changeCategory(tool, String(v))"
+            />
             <button class="ds-icon-btn !h-7 !w-7 !rounded-lg" title="上移" @click.stop="move(tool, -1)">
               <UIcon name="i-heroicons-arrow-up" :size="13" />
             </button>

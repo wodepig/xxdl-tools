@@ -210,21 +210,15 @@ watch(
         <div class="pd-form-row">
           <div class="pd-field">
             <label>来源分类</label>
-            <select v-model="form.source" class="pd-select">
-              <option v-for="o in sourceOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.source" :options="sourceOptions" />
           </div>
           <div class="pd-field">
             <label>状态标记</label>
-            <select v-model="form.status" class="pd-select">
-              <option v-for="o in statusOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.status" :options="statusOptions" />
           </div>
           <div class="pd-field">
             <label>优先级</label>
-            <select v-model="form.priority" class="pd-select">
-              <option v-for="o in priorityOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.priority" :options="priorityOptions" />
           </div>
         </div>
         <div class="pd-form-actions">

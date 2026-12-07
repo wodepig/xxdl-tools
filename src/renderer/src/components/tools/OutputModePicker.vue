@@ -162,18 +162,14 @@ const nestedWarning = computed(() => {
       <span class="shrink-0 text-xs" :style="{ color: 'var(--text-secondary)' }">
         目标已存在时
       </span>
-      <select
-        class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs outline-none"
-        :style="{
-          borderColor: 'var(--border)',
-          backgroundColor: 'var(--bg-card)',
-          color: 'var(--text-primary)'
-        }"
-        :value="config.onConflict"
-        @change="patch({ onConflict: ($event.target as HTMLSelectElement).value as ConflictPolicy })"
-      >
-        <option v-for="c in conflicts" :key="c.value" :value="c.value">{{ c.label }}</option>
-      </select>
+      <AppSelect
+        :model-value="config.onConflict"
+        :options="conflicts"
+        size="sm"
+        class="!w-[132px]"
+        aria-label="目标已存在时的处理方式"
+        @update:model-value="(v) => patch({ onConflict: v as ConflictPolicy })"
+      />
     </div>
 
     <p

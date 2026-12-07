@@ -18,7 +18,7 @@ import ProjectModal from '../../components/project/ProjectModal.vue'
 import TaskWorkbench from '../../components/project/TaskWorkbench.vue'
 import {
   WORK_STATUS_OPTIONS,
-  PRIORITY_OPTIONS,
+  PRIORITY_SELECT_OPTIONS,
   dateInputToTs,
   formatDate
 } from '../../components/project/form-utils'
@@ -65,6 +65,11 @@ const allowedTasks = computed<ProjectTask[]>(() =>
 const projectOptions = computed(() => [
   { value: '', label: '全部项目' },
   { value: '__unbound__', label: '未绑定项目' },
+  ...store.projects.value.map((p) => ({ value: p.id, label: p.name }))
+])
+/** 表单用：含“未绑定项目”空值项 */
+const formProjectOptions = computed(() => [
+  { value: '', label: '未绑定项目' },
   ...store.projects.value.map((p) => ({ value: p.id, label: p.name }))
 ])
 
@@ -234,9 +239,14 @@ async function submit(): Promise<void> {
         <span class="tk-toolbar-count">{{ pendingCount }} 项未完成</span>
       </div>
       <div class="tk-toolbar-right">
-        <select v-model="projectFilter" class="tk-select" title="按所属项目筛选">
-          <option v-for="o in projectOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-        </select>
+        <AppSelect
+          v-model="projectFilter"
+          :options="projectOptions"
+          size="sm"
+          class="!w-[180px]"
+          title="按所属项目筛选"
+          searchable
+        />
         <input v-model="search" class="tk-input tk-search" placeholder="搜索任务 / 描述 / 项目…" />
       </div>
     </div>
@@ -291,23 +301,16 @@ async function submit(): Promise<void> {
         </div>
         <div class="tk-field">
           <label>所属项目</label>
-          <select v-model="form.projectId" class="tk-select">
-            <option value="">未绑定项目</option>
-            <option v-for="p in store.projects.value" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
+          <AppSelect v-model="form.projectId" :options="formProjectOptions" />
         </div>
         <div class="tk-form-row">
           <div class="tk-field">
             <label>状态</label>
-            <select v-model="form.status" class="tk-select">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.status" :options="WORK_STATUS_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>优先级</label>
-            <select v-model="form.priority" class="tk-select">
-              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="Number(o.value)">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.priority" :options="PRIORITY_SELECT_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>截止日期</label>

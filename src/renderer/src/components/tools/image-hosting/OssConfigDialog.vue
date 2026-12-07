@@ -154,11 +154,10 @@ function close(): void {
             </div>
             <div class="flex flex-col gap-1.5">
               <label class="text-xs" :style="{ color: 'var(--text-secondary)' }">文件命名规则</label>
-              <select v-model="form.namingRule" class="rounded-[10px] border px-3.5 py-2.5 text-[13px] outline-none" :style="{ backgroundColor: 'var(--bg-card-hover)', borderColor: 'var(--border)', color: 'var(--text-primary)' }">
-                <option value="keep">保留原名</option>
-                <option value="timestamp">时间戳 + 随机串</option>
-                <option value="date-archive">按日期归档</option>
-              </select>
+              <AppSelect
+                v-model="form.namingRule"
+                :options="[{ value: 'keep', label: '保留原名' }, { value: 'timestamp', label: '时间戳 + 随机串' }, { value: 'date-archive', label: '按日期归档' }]"
+              />
             </div>
           </div>
 

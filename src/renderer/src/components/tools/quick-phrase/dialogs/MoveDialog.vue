@@ -45,11 +45,13 @@ function confirmMove(): void {
           移动 {{ selectedIds.size }} 条短语
         </h3>
         <label class="qp-label">目标分组</label>
-        <select v-model="moveTargetId" class="qp-input cursor-pointer">
-          <option v-for="g in groups.filter((x) => x.id !== activeGroupId)" :key="g.id" :value="g.id">
-            {{ g.name }}（{{ g.itemCount }} 条）
-          </option>
-        </select>
+        <AppSelect
+          v-model="moveTargetId"
+          :options="groups
+            .filter((x) => x.id !== activeGroupId)
+            .map((g) => ({ value: g.id, label: `${g.name}（${g.itemCount} 条）` }))"
+          placeholder="选择目标分组"
+        />
         <p class="mt-2 text-[11px]" :style="{ color: 'var(--text-muted)' }">复制/编辑次数会一起迁移</p>
         <div class="mt-5 flex justify-end gap-2">
           <UButton variant="ghost" color="neutral" @click="emit('close')">取消</UButton>

@@ -121,17 +121,13 @@ function submit(): void {
               class="h-9 min-w-0 flex-1 rounded-lg border px-3 font-mono text-[12px] outline-none"
               :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
             />
-            <select
-              class="h-9 w-40 shrink-0 rounded-lg border px-2 text-[12px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-              :value="ICON_CHOICES.includes(form.icon) ? form.icon : ''"
-              @change="form.icon = ($event.target as HTMLSelectElement).value"
-            >
-              <option value="" disabled>快捷选择图标</option>
-              <option v-for="ic in ICON_CHOICES" :key="ic" :value="ic">
-                {{ ic.replace('i-heroicons-', '') }}
-              </option>
-            </select>
+            <AppSelect
+              :model-value="ICON_CHOICES.includes(form.icon) ? form.icon : ''"
+              :options="ICON_CHOICES.map((ic) => ({ value: ic, label: ic.replace('i-heroicons-', '') }))"
+              placeholder="快捷选择图标"
+              class="w-40 shrink-0"
+              @update:model-value="(v) => (form.icon = String(v))"
+            />
           </div>
         </label>
 

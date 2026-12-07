@@ -14,6 +14,15 @@ import JsonTreeNodeComp from '../../components/tools/json-tree-node.vue'
 const files = ref<HarFile[]>([])
 const activeId = ref('')
 const search = ref('')
+/** 状态码筛选选项（供自研下拉使用） */
+const STATUS_FILTER_OPTIONS = [
+  { value: 'all', label: '全部状态' },
+  { value: '2', label: '2xx' },
+  { value: '3', label: '3xx' },
+  { value: '4', label: '4xx' },
+  { value: '5', label: '5xx' }
+]
+
 const statusFilter = ref('all')
 const typeFilter = ref('all')
 const deepSearch = ref(false)
@@ -1359,33 +1368,21 @@ type HarRequest_postData = { mimeType?: string; text?: string }
             </button>
           </div>
 
-          <select
+          <AppSelect
             v-model="statusFilter"
-            class="cursor-pointer rounded-lg border px-2 py-1.5 text-xs outline-none"
-            :style="{
-              borderColor: 'var(--border)',
-              backgroundColor: 'var(--bg-base)',
-              color: 'var(--text-primary)'
-            }"
-          >
-            <option value="all">全部状态</option>
-            <option value="2">2xx</option>
-            <option value="3">3xx</option>
-            <option value="4">4xx</option>
-            <option value="5">5xx</option>
-          </select>
+            :options="STATUS_FILTER_OPTIONS"
+            size="sm"
+            class="!w-[104px]"
+            aria-label="按状态码筛选"
+          />
 
-          <select
+          <AppSelect
             v-model="typeFilter"
-            class="cursor-pointer rounded-lg border px-2 py-1.5 text-xs outline-none"
-            :style="{
-              borderColor: 'var(--border)',
-              backgroundColor: 'var(--bg-base)',
-              color: 'var(--text-primary)'
-            }"
-          >
-            <option v-for="opt in resourceTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-          </select>
+            :options="resourceTypeOptions"
+            size="sm"
+            class="!w-[124px]"
+            aria-label="按资源类型筛选"
+          />
 
           <label
             class="flex cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"

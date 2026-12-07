@@ -36,6 +36,9 @@
   --ds-scroll-thumb: #c9cfda;
   /* 编辑器选区底色：中性半透明，浅色下压住蓝底、保留文字对比 */
   --ds-sel-bg: rgba(86, 96, 122, 0.22);
+  /* 原生 select 的自定义箭头（浅色主题） */
+  --ds-select-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235b6370' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  color-scheme: light;
   --ds-grid: rgba(91, 99, 112, 0.13);
   --ds-track: rgba(91, 99, 112, 0.12);
 }
@@ -64,6 +67,9 @@
   --ds-topbar-bg: rgba(20, 24, 33, 0.82);
   --ds-scroll-thumb: #3a4457;
   --ds-sel-bg: rgba(170, 180, 200, 0.26);
+  /* 原生 select 的自定义箭头（深色主题） */
+  --ds-select-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a4aec0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  color-scheme: dark;
   --ds-grid: rgba(164, 174, 192, 0.13);
   --ds-track: rgba(164, 174, 192, 0.12);
 }
@@ -2771,3 +2777,120 @@
 .tk-rec-toggle:hover { background: var(--ds-panel-2); color: var(--ds-text-2); }
 .tk-rec-toggle-title { font-weight: 600; color: var(--ds-text-2); }
 .tk-rec-toggle-action { margin-left: auto; font-size: 11px; }
+﻿
+/* ==========================================================================
+   下拉列表统一外观（2026-12-07）
+   问题：4 套类（ds/tk/pd/pf）各自为政，大多是原生外观 —— 箭头颜色不随主题、
+   深色下系统下拉列表仍是白底、窄宽度直接硬切文本（pf 甚至只删了箭头没补）。
+   做法：用 `select.类名` 提高特异性（0,1,1），无论 CSS 注入顺序都能覆盖单类规则；
+   只设增量属性（外观/箭头/省略号），尺寸与 padding 仍由各文件自己决定。
+   ========================================================================== */
+
+select.ds-select,
+select.tk-select,
+select.pd-select,
+select.pf-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--ds-select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px 12px;
+  /* 左侧给文字、右侧给箭头；只改右内边距，不覆盖各文件自己的 padding */
+  padding-right: 28px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+select.ds-select:disabled,
+select.tk-select:disabled,
+select.pd-select:disabled,
+select.pf-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* 系统下拉列表里的选项：跟随主题（Chromium 支持 option 的配色） */
+select.ds-select option,
+select.tk-select option,
+select.pd-select option,
+select.pf-select option {
+  background: var(--ds-panel);
+  color: var(--ds-text);
+}
+
+/* 悬停时箭头稍亮一点，给出可点提示 */
+select.ds-select:hover,
+select.tk-select:hover,
+select.pd-select:hover,
+select.pf-select:hover {
+  border-color: var(--ds-accent);
+}
+
+/* —— 分段点选（替代固定少量选项的下拉）：与 .tk-mode-switch 同一视觉语言 —— */
+.tk-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--ds-panel-2);
+  flex: none;
+}
+.tk-seg > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ds-text-3);
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.tk-seg > button:hover:not(:disabled) { color: var(--ds-text); }
+.tk-seg > button.active {
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 20, 28, 0.08);
+}
+.tk-seg > button:disabled { opacity: 0.55; cursor: not-allowed; }
+.tk-seg > button:focus-visible {
+  outline: 2px solid var(--ds-accent-soft);
+  outline-offset: 1px;
+}
+﻿
+/* —— 自研下拉（AppSelect）在各处的宽度约束：组件默认 width:100% 撑满 —— */
+.tk-pane-tools-select { width: 132px; flex: none; }
+.tk-wi-status-select { width: 78px; flex: none; }
+.tk-rec-type { width: 104px; flex: none; }
+.tk-rec-edit-type { width: 120px; flex: none; }
+﻿
+/* —— 工作项卡片状态：容器自带状态底色，内部自研下拉透明化并去掉重复箭头留白 —— */
+.tk-wi-status-wrap { padding: 1px 3px 1px 4px; }
+.tk-wi-status-wrap::after { content: none; }
+.tk-wi-status-wrap .tk-wi-status-select { width: auto; }
+.tk-wi-status-wrap .as-trigger {
+  height: 18px;
+  min-width: 40px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.tk-wi-status-wrap .as-trigger:hover,
+.tk-wi-status-wrap .as-trigger:focus-visible,
+.tk-wi-status-wrap.is-open .as-trigger { border: 0; box-shadow: none; color: inherit; }
+.tk-wi-status-wrap .as-arrow { width: 9px; height: 9px; background-size: 9px 9px; opacity: 0.7; }

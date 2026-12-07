@@ -142,9 +142,7 @@ async function confirmRemove(): Promise<void> {
         </div>
         <div>
           <label class="pf-label">分类</label>
-          <select v-model="form.type" class="pf-select">
-            <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+          <AppSelect v-model="form.type" :options="CHANGE_TYPE_OPTIONS" />
         </div>
         <div>
           <label class="pf-label">内容</label>

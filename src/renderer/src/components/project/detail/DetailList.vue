@@ -5,7 +5,7 @@
  * 父组件的概览 / 看板 / 侧栏计数会随之自动更新。
  */
 import { computed, reactive, ref } from 'vue'
-import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_OPTIONS } from '../form-utils'
+import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_SELECT_OPTIONS } from '../form-utils'
 import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
 import type {
   ProjectTask,
@@ -135,15 +135,11 @@ async function submit(): Promise<void> {
         <div class="pd-form-row">
           <div class="pd-field">
             <label>状态</label>
-            <select v-model="form.status" class="pd-select">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.status" :options="WORK_STATUS_OPTIONS" />
           </div>
           <div class="pd-field">
             <label>优先级</label>
-            <select v-model="form.priority" class="pd-select">
-              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="Number(o.value)">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.priority" :options="PRIORITY_SELECT_OPTIONS" />
           </div>
         </div>
         <div class="pd-form-actions">

@@ -52,6 +52,15 @@ const loading = ref(false)
 
 const searchQuery = ref('')
 const searchScope = ref<QuickPhraseSearchScope>('group')
+/** 排序方式选项（供自研下拉使用） */
+const SORT_MODE_OPTIONS = [
+  { value: 'manual', label: '手动排序' },
+  { value: 'hot', label: '按热度' },
+  { value: 'updated-desc', label: '最近更新' },
+  { value: 'created-desc', label: '最近创建' },
+  { value: 'title-asc', label: '标题 A-Z' }
+]
+
 const sortMode = ref<QuickPhraseSortMode>('manual')
 const favoriteOnly = ref(false)
 
@@ -1186,17 +1195,7 @@ function onExportSubmit(p: {
               <UIcon :name="favoriteOnly ? 'i-heroicons-star-solid' : 'i-heroicons-star'" size="13" />
               收藏
             </button>
-            <select
-              v-model="sortMode"
-              class="cursor-pointer rounded-lg border px-2 py-1 text-[12px] outline-none"
-              :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-base)', color: 'var(--text-primary)' }"
-            >
-              <option value="manual">手动排序</option>
-              <option value="hot">按热度</option>
-              <option value="updated-desc">最近更新</option>
-              <option value="created-desc">最近创建</option>
-              <option value="title-asc">标题 A-Z</option>
-            </select>
+            <AppSelect v-model="sortMode" :options="SORT_MODE_OPTIONS" size="sm" class="!w-[122px]" />
             <span
               v-if="sortMode !== 'manual'"
               class="text-[11px]"

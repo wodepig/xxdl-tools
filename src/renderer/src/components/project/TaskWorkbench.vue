@@ -37,8 +37,8 @@ import QuickPhraseBridge from './QuickPhraseBridge.vue'
 import PromptEditor from './PromptEditor.vue'
 import {
   WORK_STATUS_OPTIONS,
-  PRIORITY_OPTIONS,
   CHANGE_TYPE_OPTIONS,
+  PRIORITY_SELECT_OPTIONS,
   tsToDateInput,
   dateInputToTs,
   formatDate,
@@ -143,10 +143,6 @@ const taskStats = computed(() => ({
 // ——— 任务状态快捷切换（右上角，取代原来两个新建按钮） ———
 
 const statusSaving = ref(false)
-function onTaskStatusChange(e: Event): void {
-  const el = e.target as HTMLSelectElement
-  void changeTaskStatus(el.value as WorkStatus, el)
-}
 async function changeTaskStatus(next: WorkStatus, el?: HTMLSelectElement): Promise<void> {
   const t = task.value
   if (!t || next === t.status || statusSaving.value) return
@@ -228,20 +224,14 @@ function onItemListKeydown(e: KeyboardEvent): void {
 
 /** 仅用于防止同一卡片并发保存，无需响应式 */
 const wiStatusSaving = new Set<string>()
-function onWorkItemStatusChange(w: WorkItem, e: Event): void {
-  const el = e.target as HTMLSelectElement
-  void changeWorkItemStatus(w, el.value as WorkStatus, el)
+function onWorkItemStatusChange(w: WorkItem, value: string | number): void {
+  void changeWorkItemStatus(w, value as WorkStatus)
 }
-async function changeWorkItemStatus(
-  w: WorkItem,
-  next: WorkStatus,
-  el?: HTMLSelectElement
-): Promise<void> {
+async function changeWorkItemStatus(w: WorkItem, next: WorkStatus): Promise<void> {
   if (next === w.status || wiStatusSaving.has(w.id)) return
   wiStatusSaving.add(w.id)
   try {
     const res = await store.updateWorkItem(w.id, { status: next })
-    if (!res.ok && el) el.value = w.status
     notify(
       res.ok ? `工作项状态已切换为「${WORK_STATUS_LABELS[next]}」` : res.error ?? '操作失败',
       res.ok ? 'success' : 'error'
@@ -707,8 +697,8 @@ const focusItemOptions = computed(() =>
     .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt)
     .map((w) => ({ value: w.id, label: w.title }))
 )
-function onFocusItemChange(e: Event): void {
-  const id = (e.target as HTMLSelectElement).value
+function onFocusItemChange(value: string | number): void {
+  const id = String(value)
   if (id) void store.selectWorkItem(id)
 }
 
@@ -1173,24 +1163,29 @@ onBeforeUnmount(() => {
         </div>
         <template v-if="!isFocus">
           <button class="tk-btn" @click="startEditTask">编辑任务</button>
-          <div class="tk-status-switch">
-            <label>状态</label>
-            <select class="tk-select" :value="task.status" :disabled="statusSaving" @change="onTaskStatusChange">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+          <div class="tk-seg" role="group" aria-label="任务状态">
+            <button
+              v-for="o in WORK_STATUS_OPTIONS"
+              :key="o.value"
+              :class="{ active: task.status === o.value }"
+              :aria-pressed="task.status === o.value"
+              :disabled="statusSaving"
+              @click="changeTaskStatus(o.value)"
+            >
+              {{ o.label }}
+            </button>
           </div>
         </template>
         <div v-else class="tk-focus-item">
           <label>当前工作项</label>
-          <select
-            class="tk-select"
-            :value="selected?.id ?? ''"
+          <AppSelect
+            :model-value="selected?.id ?? ''"
+            :options="focusItemOptions"
             :disabled="!focusItemOptions.length"
-            @change="onFocusItemChange"
-          >
-            <option v-if="!focusItemOptions.length" value="">暂无工作项</option>
-            <option v-for="o in focusItemOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+            placeholder="暂无工作项"
+            aria-label="当前工作项"
+            @update:model-value="onFocusItemChange"
+          />
         </div>
       </div>
     </div>
@@ -1209,9 +1204,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="tk-pane-tools">
           <input v-model="itemSearch" class="tk-input" placeholder="搜索工作项名称 / 描述…" />
-          <select v-model="itemSort" class="tk-select">
-            <option v-for="o in ITEM_SORT_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+          <AppSelect v-model="itemSort" :options="ITEM_SORT_OPTIONS" size="sm" class="tk-pane-tools-select" />
         </div>
         <div ref="itemListRef" class="tk-wi-list" tabindex="0" @keydown="onItemListKeydown">
           <div
@@ -1231,18 +1224,15 @@ onBeforeUnmount(() => {
               />
               <span class="tk-wi-name">{{ w.title }}</span>
               <span class="tk-wi-status-wrap" :class="'tk-s-' + w.status" @click.stop>
-                <select
-                  class="tk-wi-status"
-                  :value="w.status"
+                <AppSelect
+                  :model-value="w.status"
+                  :options="WORK_STATUS_OPTIONS"
+                  size="sm"
+                  class="tk-wi-status-select"
                   :aria-label="`工作项状态：${WORK_STATUS_LABELS[w.status]}`"
                   @click.stop
-                  @keydown.stop
-                  @change="onWorkItemStatusChange(w, $event)"
-                >
-                  <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">
-                    {{ o.label }}
-                  </option>
-                </select>
+                  @update:model-value="(v) => onWorkItemStatusChange(w, v)"
+                />
               </span>
             </div>
             <div class="tk-wi-desc" :class="{ 'is-empty': !w.description }">
@@ -1304,9 +1294,7 @@ onBeforeUnmount(() => {
                 maxlength="200"
                 @keydown.enter.prevent="submitRecord"
               />
-              <select v-model="record.type" class="tk-select">
-                <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-              </select>
+              <AppSelect v-model="record.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-type" />
               <span class="tk-rec-hint">{{ recordTitleHint }}</span>
               <div class="tk-rec-btns">
                 <button class="tk-btn sm" @click="closeRecord">收起</button>
@@ -1334,9 +1322,17 @@ onBeforeUnmount(() => {
         <div v-show="!isFocus || listOpen" class="tk-rec-list-wrap">
         <div class="tk-rec-tools">
           <input v-model="query" class="tk-input" placeholder="搜索内容 / 标题 / 分类…" />
-          <select v-model="sortBy" class="tk-select">
-            <option v-for="o in ENTRY_SORT_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+          <div class="tk-seg" role="group" aria-label="排序方式">
+            <button
+              v-for="o in ENTRY_SORT_OPTIONS"
+              :key="o.value"
+              :class="{ active: sortBy === o.value }"
+              :aria-pressed="sortBy === o.value"
+              @click="sortBy = o.value"
+            >
+              {{ o.label }}
+            </button>
+          </div>
         </div>
 
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
@@ -1412,9 +1408,7 @@ onBeforeUnmount(() => {
               <template v-else>
                 <div class="tk-rec-edit-meta">
                   <input v-model="editForm.title" class="tk-input" placeholder="标题（可留空）" maxlength="200" />
-                  <select v-model="editForm.type" class="tk-select">
-                    <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-                  </select>
+                  <AppSelect v-model="editForm.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-edit-type" />
                 </div>
                 <PromptEditor
                   :ref="setEditEditorRef"
@@ -1466,15 +1460,11 @@ onBeforeUnmount(() => {
         <div class="tk-form-row">
           <div class="tk-field">
             <label>状态</label>
-            <select v-model="itemForm.status" class="tk-select">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="itemForm.status" :options="WORK_STATUS_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>优先级</label>
-            <select v-model="itemForm.priority" class="tk-select">
-              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="Number(o.value)">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="itemForm.priority" :options="PRIORITY_SELECT_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>排序值</label>
@@ -1504,15 +1494,11 @@ onBeforeUnmount(() => {
         <div class="tk-form-row">
           <div class="tk-field">
             <label>状态</label>
-            <select v-model="taskForm.status" class="tk-select">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="taskForm.status" :options="WORK_STATUS_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>优先级</label>
-            <select v-model="taskForm.priority" class="tk-select">
-              <option v-for="o in PRIORITY_OPTIONS" :key="o.value" :value="Number(o.value)">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="taskForm.priority" :options="PRIORITY_SELECT_OPTIONS" />
           </div>
           <div class="tk-field">
             <label>截止日期</label>

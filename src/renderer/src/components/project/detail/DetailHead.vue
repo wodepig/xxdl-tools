@@ -298,15 +298,11 @@ async function toggleArchive(): Promise<void> {
         <div class="pd-form-row">
           <div class="pd-field">
             <label>项目类型</label>
-            <select v-model="editForm.kind" class="pd-select">
-              <option v-for="o in KIND_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="editForm.kind" :options="KIND_OPTIONS" />
           </div>
           <div class="pd-field">
             <label>状态</label>
-            <select v-model="editForm.status" class="pd-select">
-              <option v-for="o in STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="editForm.status" :options="STATUS_OPTIONS" />
           </div>
         </div>
 

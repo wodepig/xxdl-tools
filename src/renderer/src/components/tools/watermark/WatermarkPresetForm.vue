@@ -509,19 +509,7 @@ onBeforeUnmount(() => {
           <label class="mb-1.5 block text-xs" :style="{ color: 'var(--text-secondary)' }">
             位置
           </label>
-          <select
-            v-model="formPosition"
-            class="w-full cursor-pointer rounded-lg border px-3 py-2 text-sm outline-none transition-all"
-            :style="{
-              backgroundColor: 'var(--bg-base)',
-              borderColor: 'var(--border)',
-              color: 'var(--text-primary)'
-            }"
-          >
-            <option v-for="opt in positionOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
+          <AppSelect v-model="formPosition" :options="positionOptions" />
         </div>
         <div>
           <label

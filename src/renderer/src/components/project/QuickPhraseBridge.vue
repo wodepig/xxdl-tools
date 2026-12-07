@@ -4,7 +4,7 @@
  *  - insert：从快捷短语库挑一条，把纯文本插到主提示词光标处。
  *  - save：把当前主提示词（或选中的片段）存成一条新的快捷短语。
  */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ipcClient } from '../../ipc/client'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
@@ -22,6 +22,17 @@ const { notify } = useToast()
 type Group = Pick<QuickPhraseGroupSummary, 'id' | 'name' | 'itemCount'>
 
 const groups = ref<Group[]>([])
+
+/** 分组下拉选项：带条目数，供自研下拉使用 */
+const groupOptionsWithCount = computed(() =>
+  groups.value.map((g) => ({ value: g.id, label: `${g.name} (${g.itemCount})` }))
+)
+
+/** 保存目标分组：空值代表新建分组 */
+const saveGroupOptions = computed(() => [
+  { value: '', label: '＋ 新建分组（在下方填写名称）' },
+  ...groups.value.map((g) => ({ value: g.id, label: g.name }))
+])
 const activeGroupId = ref('')
 const items = ref<QuickPhraseItem[]>([])
 const loading = ref(false)
@@ -137,9 +148,12 @@ watch(
     <div v-else-if="mode === 'insert'" class="space-y-4">
       <div>
         <label class="pf-label">分组</label>
-        <select v-model="activeGroupId" class="pf-select" @change="selectGroup(activeGroupId)">
-          <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }} ({{ g.itemCount }})</option>
-        </select>
+        <AppSelect
+          :model-value="activeGroupId"
+          :options="groupOptionsWithCount"
+          aria-label="快捷短语分组"
+          @update:model-value="(v) => selectGroup(String(v))"
+        />
       </div>
       <div v-if="!groups.length" class="pf-empty !py-6 text-[12px]">快捷短语库还没有分组。</div>
       <div v-else-if="!items.length" class="pf-empty !py-6 text-[12px]">该分组下暂无短语。</div>
@@ -165,10 +179,7 @@ watch(
     <div v-else class="space-y-4">
       <div>
         <label class="pf-label">目标分组</label>
-        <select v-model="saveForm.groupId" class="pf-select">
-          <option value="">＋ 新建分组（在下方填写名称）</option>
-          <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
-        </select>
+        <AppSelect v-model="saveForm.groupId" :options="saveGroupOptions" />
       </div>
       <div v-if="!saveForm.groupId">
         <label class="pf-label">新分组名称</label>

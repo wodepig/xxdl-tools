@@ -375,11 +375,12 @@ onBeforeUnmount(() => {
       <div class="rounded-xl border p-3" :style="{ borderColor: 'var(--border)' }">
         <div class="mb-3">
           <label class="hk-label">要绑定的短语（当前分组：{{ groupName || '未选择' }}）</label>
-          <select v-model="targetItemId" class="hk-input cursor-pointer">
-            <option v-for="i in items" :key="i.id" :value="i.id">
-              {{ i.title || '(无标题)' }}
-            </option>
-          </select>
+          <AppSelect
+            v-model="targetItemId"
+            :options="items.map((i) => ({ value: i.id, label: i.title || '(无标题)' }))"
+            searchable
+            placeholder="选择短语"
+          />
         </div>
 
         <div>

@@ -268,15 +268,11 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="ds-label">项目类型</label>
-            <select v-model="form.kind" class="ds-select">
-              <option v-for="o in KIND_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.kind" :options="KIND_OPTIONS" />
           </div>
           <div>
             <label class="ds-label">状态</label>
-            <select v-model="form.status" class="ds-select">
-              <option v-for="o in STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
+            <AppSelect v-model="form.status" :options="STATUS_OPTIONS" />
           </div>
         </div>
 

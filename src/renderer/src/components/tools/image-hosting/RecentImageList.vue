@@ -43,15 +43,28 @@ async function loadList(): Promise<void> {
 watch(() => props.refreshKey, () => { loadList() }, { immediate: true })
 
 // ——— 偏好变更 ———
-function onCopyFormatChange(e: Event): void {
-  const format = (e.target as HTMLSelectElement).value as CopyFormat
+/** 读取数量 / 复制格式的选项（供自研下拉使用） */
+const LIST_COUNT_OPTIONS = [
+  { value: 5, label: '5 条' },
+  { value: 10, label: '10 条' },
+  { value: 20, label: '20 条' },
+  { value: 50, label: '50 条' }
+]
+const COPY_FORMAT_OPTIONS = [
+  { value: 'url', label: 'URL' },
+  { value: 'md', label: 'MD' },
+  { value: 'html', label: 'HTML' }
+]
+
+function onCopyFormatChange(value: string | number): void {
+  const format = String(value) as CopyFormat
   emit('update:prefs', { ...props.prefs, copyFormat: format })
 }
 function toggleAutoCopy(): void {
   emit('update:prefs', { ...props.prefs, autoCopyEnabled: !props.prefs.autoCopyEnabled })
 }
-function onListCountChange(e: Event): void {
-  const count = Number((e.target as HTMLSelectElement).value) as ImageHostingPrefs['listCount']
+function onListCountChange(value: string | number): void {
+  const count = Number(value) as ImageHostingPrefs['listCount']
   emit('update:prefs', { ...props.prefs, listCount: count })
   // 数量变化后立即重新拉取列表
   loadList()
@@ -121,31 +134,24 @@ function formatTime(iso: string): string {
       <div class="flex items-center gap-2 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-clock" size="16" style="color: #06b6d4;" />
         最近上传
-        <select
-          :value="prefs.listCount"
-          class="cursor-pointer rounded-md border px-1.5 py-0.5 text-[11px] font-normal outline-none"
-          :style="{ backgroundColor: 'var(--bg-card-hover)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
+        <AppSelect
+          :model-value="prefs.listCount"
+          :options="LIST_COUNT_OPTIONS"
+          size="sm"
+          class="!w-[86px]"
           title="每次读取的图片数量"
-          @change="onListCountChange"
-        >
-          <option :value="5">5 条</option>
-          <option :value="10">10 条</option>
-          <option :value="20">20 条</option>
-          <option :value="50">50 条</option>
-        </select>
+          @update:model-value="onListCountChange"
+        />
       </div>
       <div class="flex items-center gap-2">
-        <select
-          :value="prefs.copyFormat"
-          class="cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs outline-none"
-          :style="{ backgroundColor: 'var(--bg-card-hover)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }"
+        <AppSelect
+          :model-value="prefs.copyFormat"
+          :options="COPY_FORMAT_OPTIONS"
+          size="sm"
+          class="!w-[88px]"
           title="复制链接格式"
-          @change="onCopyFormatChange"
-        >
-          <option value="url">URL</option>
-          <option value="md">MD</option>
-          <option value="html">HTML</option>
-        </select>
+          @update:model-value="onCopyFormatChange"
+        />
         <div
           class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs"
           :style="{

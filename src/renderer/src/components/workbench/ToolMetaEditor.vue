@@ -123,13 +123,7 @@ function submit(): void {
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">图标</span>
-            <select
-              v-model="form.icon"
-              class="h-9 rounded-lg border px-2 text-[12px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            >
-              <option v-for="ic in ICON_CHOICES" :key="ic" :value="ic">{{ ic.replace('i-heroicons-', '') }}</option>
-            </select>
+            <AppSelect v-model="form.icon" :options="ICON_CHOICES.map((ic) => ({ value: ic, label: ic.replace('i-heroicons-', '') }))" />
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">主题色</span>

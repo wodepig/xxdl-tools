@@ -30,6 +30,13 @@ let fmtTimer: ReturnType<typeof setTimeout> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
+/** 缩进方式选项（供自研下拉使用） */
+const INDENT_OPTIONS = [
+  { value: '2', label: '2 空格' },
+  { value: '4', label: '4 空格' },
+  { value: 'tab', label: 'Tab' }
+]
+
 const indentKey = computed(() => (indent.value === '\t' ? 'tab' : String(indent.value)))
 
 const demoData = `{
@@ -379,8 +386,8 @@ async function exportJSON(): Promise<void> {
   }
 }
 
-function onIndentChange(e: Event): void {
-  const val = (e.target as HTMLSelectElement).value
+function onIndentChange(value: string | number): void {
+  const val = String(value)
   indent.value = val === 'tab' ? '\t' : Number(val)
   formatJSON()
   persist()
@@ -569,20 +576,14 @@ onBeforeUnmount(() => {
             >
               <UIcon name="i-heroicons-exclamation-triangle" size="13" /> 格式错误
             </span>
-            <select
-              class="cursor-pointer rounded-lg border px-2 py-1.5 text-xs outline-none"
-              :style="{
-                borderColor: 'var(--border)',
-                backgroundColor: 'var(--bg-base)',
-                color: 'var(--text-primary)'
-              }"
-              :value="indentKey"
-              @change="onIndentChange"
-            >
-              <option value="2">2 空格</option>
-              <option value="4">4 空格</option>
-              <option value="tab">Tab</option>
-            </select>
+            <AppSelect
+              :model-value="indentKey"
+              :options="INDENT_OPTIONS"
+              size="sm"
+              class="!w-[96px]"
+              aria-label="缩进方式"
+              @update:model-value="onIndentChange"
+            />
             <UButton
               icon="i-heroicons-clipboard-document"
               color="neutral"

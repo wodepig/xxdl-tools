@@ -20,6 +20,12 @@ const scope = ref<'all' | 'public' | 'project'>('all')
 const currentProjectId = computed(() => store.currentProjectId.value)
 const projects = computed(() => store.projects.value)
 
+/** 项目下拉：空值代表公共资料库 */
+const projectSelectOptions = computed(() => [
+  { value: '', label: '公共资料库' },
+  ...projects.value.map((p) => ({ value: p.id, label: p.name }))
+])
+
 const list = computed(() => {
   if (scope.value === 'public') return store.publicAssets.value
   if (scope.value === 'project') {
@@ -235,16 +241,11 @@ function projectName(id: string | null): string {
         </div>
         <div>
           <label class="pf-label">归属（留空 = 公共资料库）</label>
-          <select v-model="form.projectId" class="pf-select">
-            <option value="">公共资料库</option>
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
+          <AppSelect v-model="form.projectId" :options="projectSelectOptions" />
         </div>
         <div>
           <label class="pf-label">类型</label>
-          <select v-model="form.category" class="pf-select">
-            <option v-for="o in ASSET_CATEGORY_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
+          <AppSelect v-model="form.category" :options="ASSET_CATEGORY_OPTIONS" />
         </div>
         <div>
           <label class="pf-label">位置引用 *</label>

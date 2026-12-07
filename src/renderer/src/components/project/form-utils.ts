@@ -20,6 +20,8 @@ export const KIND_OPTIONS = PROJECT_KINDS.map((v) => ({ value: v, label: PROJECT
 export const STATUS_OPTIONS = PROJECT_STATUSES.map((v) => ({ value: v, label: PROJECT_STATUS_LABELS[v] }))
 export const WORK_STATUS_OPTIONS = WORK_STATUSES.map((v) => ({ value: v, label: WORK_STATUS_LABELS[v] }))
 export const PRIORITY_OPTIONS = PRIORITIES.map((v) => ({ value: String(v), label: PRIORITY_LABELS[v] }))
+/** 表单里 priority 是 number，而 PRIORITY_OPTIONS 的 value 是 string；给自研下拉用这一份 */
+export const PRIORITY_SELECT_OPTIONS = PRIORITIES.map((v) => ({ value: v as number, label: PRIORITY_LABELS[v] }))
 export const CHANGE_TYPE_OPTIONS = CHANGE_TYPES.map((v) => ({ value: v, label: CHANGE_TYPE_LABELS[v] }))
 export const ASSET_CATEGORY_OPTIONS = ASSET_CATEGORIES.map((v) => ({
   value: v,
