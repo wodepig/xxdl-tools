@@ -84,6 +84,7 @@ timestamp/json-formatter/har-viewer/base64/yingdao-study/watermark-manager/water
   偏好字段：`mode` / `editorOpen`(默认 true) / `historyOpen`(默认 false) / `metaOpen`(默认 false)；旧数据缺字段时 editorOpen 用 `!==false` 保证默认展开，其余 `===true` 默认收起。
 - v1 收回历史后是**普通卡片**（不再 flex 撑满 / resize:none / accent 边框），但 textarea/@/短语/复制/保存全保留。记录迭代成功后聚焦模式 `resetChangeForm()` 清输入并保持编辑器展开（列表模式收起表单）；切换工作项时聚焦模式也清草稿防串项；表单「取消」在聚焦模式改「清空」。
 - 新增 CSS 全部带 `.is-focus` 前缀或新类名，双主题走 `--ds-*`；`.tk-pv-init` 是 v1 卡片标识类；图标用项目已验证过的 heroicons 名，避免图标集缺项空白。
+- **编辑器增强（2026-12-07）**：两个提示词编辑区（`.tk-inline-form .tk-textarea` + `.tk-prompt`）共用 `editorFontSize`（localStorage `xxdl-tools:prompt-editor-font`，10–28px，Ctrl/⌘+滚轮缩放并 `preventDefault` 挡浏览器缩放）+ `.tk-font-ctrl` 手动控件；零依赖手写 `renderMarkdown()`（转义优先、链接仅 http/https、v-html 安全、存储仍是纯文本）做「编辑/预览」切换 `.tk-md-switch` / `.tk-md-preview`。**自动保存分两种语义**：v1 主提示词防抖 800ms 自动 `updateWorkItem({prompt})`（pending 带 id 快照 + `flushPromptSave` + 并发补写 + `suppressPromptWatch`，`onBeforeUnmount` flush，复制改复制当前所见）；迭代表单草稿按工作项存 `localStorage:xxdl-tools:prompt-draft:<id>`（防抖 400ms、切换工作项恢复、提交/清空删除、编辑弹窗跳过）。全部纯 UI / 本地草稿，零表 / 零 IPC / 零依赖。
 
 ## 环境
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（否则 Electron 被当纯 Node）。
