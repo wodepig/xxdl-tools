@@ -10,7 +10,14 @@
  *   - v2+ = WorkItemChange 重要变更（值得长期保留的补充，不记录普通试错）
  * 时间线倒序：新增入口置顶、最新迭代在上、v1 初始化提示词沉底；迭代标题可留空。
  * 「记录下一版重要迭代」入口点击后就地向下展开输入表单（非弹窗），下方列表保持不动；编辑仍走弹窗。
- * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担；右上角只保留状态快捷切换。
+ * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担。
+ *
+ * 两种布局（顶部一键切换，偏好存 localStorage）：
+ *   - 列表模式：左工作项列表 / 右提示词时间线，右上角编辑任务 + 任务状态快捷切换。
+ *   - 聚焦编辑模式：左栏隐藏；头部只留当前工作项下拉（状态 / 记录提示词按钮取消）；主区域拆成
+ *     「提示词编辑器」与「提示词历史」两个可折叠区块，默认只展开编辑器；v1 初始提示词收回历史区，
+ *     编辑器内「可选信息」（标题 / 分类 / 排序）默认收起。
+ *
  * 工作项卡片右上角状态标签即下拉触发器（切换即保存），已完成卡片灰度弱化；
  * 提示词操作栏一律「复制内容」在前，删除走强调不可恢复的二次确认。
  */
@@ -84,32 +91,48 @@ const mentionAssets = computed(() =>
     : store.assets.value.filter((a) => a.projectId === task.value?.projectId)
 )
 
-// ——— 布局模式：列表（两栏） / 聚焦编辑（提示词占满主区域） ———
+// ——— 布局模式：列表（两栏） / 聚焦编辑（编辑器 + 历史两个可折叠区） ———
 
 type LayoutMode = 'list' | 'focus'
 const LAYOUT_PREF_KEY = 'xxdl-tools:task-workbench-layout'
 interface LayoutPref {
   mode: LayoutMode
+  /** 聚焦模式「提示词编辑器」区是否展开，默认展开 */
+  editorOpen: boolean
+  /** 聚焦模式「提示词历史」区是否展开（含 v1 初始提示词），默认收起 */
   historyOpen: boolean
+  /** 聚焦模式编辑器内「可选信息」是否展开，默认收起 */
+  metaOpen: boolean
 }
 function readLayoutPref(): LayoutPref {
   try {
     const raw = window.localStorage.getItem(LAYOUT_PREF_KEY)
     if (raw) {
       const p = JSON.parse(raw) as Partial<LayoutPref>
-      return { mode: p.mode === 'focus' ? 'focus' : 'list', historyOpen: p.historyOpen === true }
+      // 兼容旧数据：新增字段缺省时编辑器默认展开、可选信息默认收起
+      return {
+        mode: p.mode === 'focus' ? 'focus' : 'list',
+        editorOpen: p.editorOpen !== false,
+        historyOpen: p.historyOpen === true,
+        metaOpen: p.metaOpen === true
+      }
     }
   } catch {
     // 存储不可用或内容损坏时回退默认，不影响界面
   }
-  return { mode: 'list', historyOpen: false }
+  return { mode: 'list', editorOpen: true, historyOpen: false, metaOpen: false }
 }
 /** 纯 UI 偏好存 localStorage，不写 app_settings、不动 DB 契约 */
 function persistLayoutPref(): void {
   try {
     window.localStorage.setItem(
       LAYOUT_PREF_KEY,
-      JSON.stringify({ mode: layoutMode.value, historyOpen: historyOpen.value })
+      JSON.stringify({
+        mode: layoutMode.value,
+        editorOpen: editorOpen.value,
+        historyOpen: historyOpen.value,
+        metaOpen: metaOpen.value
+      })
     )
   } catch {
     // 忽略写入失败
@@ -117,16 +140,28 @@ function persistLayoutPref(): void {
 }
 const initialLayout = readLayoutPref()
 const layoutMode = ref<LayoutMode>(initialLayout.mode)
-/** 聚焦模式下提示词历史是否展开：默认收起，把空间全部留给编辑器 */
+/** 聚焦模式「提示词编辑器」区：默认展开、占满主区域 */
+const editorOpen = ref(initialLayout.editorOpen)
+/** 聚焦模式「提示词历史」区（v2+ 迭代 + v1 初始提示词）：默认收起 */
 const historyOpen = ref(initialLayout.historyOpen)
+/** 编辑器内「可选信息」（标题 / 分类 / 排序）：默认收起，只突出内容输入框 */
+const metaOpen = ref(initialLayout.metaOpen)
 const isFocus = computed(() => layoutMode.value === 'focus')
 function setMode(mode: LayoutMode): void {
   if (layoutMode.value === mode) return
   layoutMode.value = mode
   persistLayoutPref()
 }
+function toggleEditor(): void {
+  editorOpen.value = !editorOpen.value
+  persistLayoutPref()
+}
 function toggleHistory(): void {
   historyOpen.value = !historyOpen.value
+  persistLayoutPref()
+}
+function toggleMeta(): void {
+  metaOpen.value = !metaOpen.value
   persistLayoutPref()
 }
 /** 聚焦模式头部的工作项下拉：与左栏点卡片走同一选中入口 */
@@ -274,14 +309,6 @@ watch(
   },
   { immediate: true }
 )
-
-/** 聚焦模式头部的工作项状态下拉：与卡片状态标签共用保存逻辑（含失败回退） */
-function onFocusStatusChange(e: Event): void {
-  const w = selected.value
-  if (!w) return
-  const el = e.target as HTMLSelectElement
-  void changeWorkItemStatus(w, el.value as WorkStatus, el)
-}
 
 // ——— v1：主提示词编辑 ———
 
@@ -509,7 +536,11 @@ const orderedChanges = computed(() =>
   store.changes.value.map((c, i) => ({ change: c, version: i + 2 })).reverse()
 )
 
-/** 新建迭代：点击时间线顶部入口就地向下展开输入表单（非弹窗）；编辑仍走 ProjectModal */
+/**
+ * 记录迭代表单（两布局共用一份 DOM）：列表模式由时间线顶部 dashed 入口就地展开；
+ * 聚焦模式编辑器常驻，不再需要入口按钮，记录成功后清空输入以便连续撰写。
+ * 编辑仍走 ProjectModal。
+ */
 const createFormOpen = ref(false)
 const createContentRef = ref<HTMLTextAreaElement | null>(null)
 const changeOpen = ref(false)
@@ -521,24 +552,28 @@ const changeForm = reactive<{ title: string; content: string; type: ChangeType; 
   type: 'other',
   sortOrder: 0
 })
-function startCreateChange(): void {
-  if (!selected.value) {
-    notify(isFocus.value ? '请先新建或选择一个工作项' : '请先选中左侧工作项', 'info')
-    return
-  }
-  // 再次点击同一个入口即收起表单
-  if (createFormOpen.value) {
-    createFormOpen.value = false
-    return
-  }
-  changeEditing.value = null
-  changeOpen.value = false
+/** 清空记录表单（新建前 / 聚焦模式记录成功后 / 切换工作项时） */
+function resetChangeForm(): void {
   Object.assign(changeForm, {
     title: '',
     content: '',
     type: 'other',
     sortOrder: store.changes.value.length
   })
+}
+function startCreateChange(): void {
+  if (!selected.value) {
+    notify('请先选中左侧工作项', 'info')
+    return
+  }
+  // 再次点击同一个入口即收起表单（仅列表模式使用）
+  if (createFormOpen.value) {
+    createFormOpen.value = false
+    return
+  }
+  changeEditing.value = null
+  changeOpen.value = false
+  resetChangeForm()
   createFormOpen.value = true
   void nextTick(() => createContentRef.value?.focus())
 }
@@ -553,12 +588,13 @@ function startEditChange(c: WorkItemChange): void {
   })
   changeOpen.value = true
 }
-/** 切换工作项时收起新建/编辑表单，避免把迭代记到别的工作项上 */
+/** 切换工作项时收起新建/编辑表单；聚焦模式编辑器常驻，额外清空草稿避免串项 */
 watch(
   () => selected.value?.id,
   () => {
     createFormOpen.value = false
     changeOpen.value = false
+    if (isFocus.value) resetChangeForm()
   }
 )
 async function submitChange(): Promise<void> {
@@ -578,6 +614,7 @@ async function submitChange(): Promise<void> {
     if (res.ok) {
       notify(changeEditing.value ? '迭代已更新' : '已记录重要迭代')
       if (changeEditing.value) changeOpen.value = false
+      else if (isFocus.value) resetChangeForm() // 编辑器常驻：清空输入，继续写下一条
       else createFormOpen.value = false
     } else notify(res.error ?? '保存失败', 'error')
   } finally {
@@ -678,7 +715,7 @@ async function confirmRemoveItem(): Promise<void> {
           </div>
         </template>
 
-        <!-- 聚焦模式：当前工作项下拉 + 工作项状态 + 记录提示词 -->
+        <!-- 聚焦模式：只保留当前工作项下拉（状态 / 记录提示词按钮已取消，编辑器常驻） -->
         <template v-else>
           <div class="tk-focus-item">
             <label>当前工作项</label>
@@ -700,15 +737,6 @@ async function confirmRemoveItem(): Promise<void> {
               <UIcon name="i-heroicons-plus" :size="12" />新建工作项
             </button>
           </div>
-          <div v-if="selected" class="tk-status-switch">
-            <label>状态</label>
-            <select class="tk-select" :value="selected.status" @change="onFocusStatusChange($event)">
-              <option v-for="o in WORK_STATUS_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-          </div>
-          <button class="tk-btn primary" @click="startCreateChange">
-            <UIcon name="i-heroicons-plus" :size="14" />记录提示词
-          </button>
         </template>
       </div>
     </div>
@@ -785,9 +813,9 @@ async function confirmRemoveItem(): Promise<void> {
 
       <section class="tk-pane">
         <div class="tk-pane-head">
-          <h3>{{ isFocus ? '提示词编辑器' : '提示词记录' }}</h3>
+          <h3>{{ isFocus ? '提示词' : '提示词记录' }}</h3>
           <span>
-            {{ isFocus ? `当前工作项：${selected?.title ?? '—'} · 历史可折叠` : '仅保存首条与重要迭代' }}
+            {{ isFocus ? '编辑器 / 历史 均可折叠' : '仅保存首条与重要迭代' }}
           </span>
         </div>
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
@@ -798,7 +826,7 @@ async function confirmRemoveItem(): Promise<void> {
         </div>
         <div v-else class="tk-timeline" :class="{ 'is-focus': isFocus }">
           <!-- 列表模式新增入口：点击就地向下展开输入表单（非弹窗），下方列表不动；
-               聚焦模式改由头部「记录提示词」按钮触发同一份表单 -->
+               聚焦模式编辑器常驻，由下方折叠栏控制，不再需要入口按钮 -->
           <div
             v-if="!isFocus"
             class="tk-pv dashed"
@@ -809,8 +837,24 @@ async function confirmRemoveItem(): Promise<void> {
             {{ createFormOpen ? '收起输入表单' : '记录下一版重要迭代（普通试错不入库）' }}
           </div>
 
-          <!-- 就地展开的输入表单：不是弹窗，向下撑开；下方提示词列表保持原样 -->
-          <div v-if="createFormOpen" class="tk-pv tk-inline-form">
+          <!-- 聚焦模式 · 区块一：提示词编辑器（可折叠，默认展开，占满主区域） -->
+          <button
+            v-if="isFocus"
+            class="tk-history-toggle"
+            :class="{ open: editorOpen }"
+            @click="toggleEditor"
+          >
+            <UIcon
+              :name="editorOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
+              :size="15"
+            />
+            <span class="tk-history-toggle-title">提示词编辑器</span>
+            <span class="tk-history-toggle-sub">{{ selected?.title ?? '' }} · 写下这一版提示词</span>
+            <span class="tk-history-toggle-action">{{ editorOpen ? '收起' : '展开' }}</span>
+          </button>
+
+          <!-- 记录表单（两布局共用一份 DOM）：列表模式点击入口就地展开，聚焦模式随编辑器区折叠 -->
+          <div v-if="isFocus ? editorOpen : createFormOpen" class="tk-pv tk-inline-form">
             <div class="tk-form">
               <!-- 主输入区：强调（展开即聚焦，视觉重心） -->
               <div class="tk-field tk-inline-main">
@@ -825,9 +869,24 @@ async function confirmRemoveItem(): Promise<void> {
                 <span class="tk-inline-count">{{ changeForm.content.length }} 字符</span>
               </div>
 
-              <!-- 元信息：弱化（可留空，不影响主输入） -->
-              <div class="tk-inline-meta">
-                <div class="tk-inline-meta-title">可选信息 · 均可留空</div>
+              <!-- 聚焦模式：可选信息可折叠，默认收起，只突出上方内容输入框 -->
+              <button
+                v-if="isFocus"
+                class="tk-meta-toggle"
+                :class="{ open: metaOpen }"
+                @click="toggleMeta"
+              >
+                <UIcon
+                  :name="metaOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
+                  :size="13"
+                />
+                可选信息 · 标题 / 分类 / 排序
+                <span>{{ metaOpen ? '收起' : '展开' }}</span>
+              </button>
+
+              <!-- 元信息：弱化（可留空，不影响主输入）；聚焦模式由上面开关控制 -->
+              <div v-show="!isFocus || metaOpen" class="tk-inline-meta">
+                <div v-if="!isFocus" class="tk-inline-meta-title">可选信息 · 均可留空</div>
                 <div class="tk-field">
                   <label>标题</label>
                   <input
@@ -853,13 +912,14 @@ async function confirmRemoveItem(): Promise<void> {
             <div class="tk-inline-form-actions">
               <span>工作项：{{ selected?.title }} · 仅记录值得长期保留的补充</span>
               <div class="tk-inline-form-btns">
-                <button class="tk-btn sm" @click="createFormOpen = false">取消</button>
+                <button v-if="!isFocus" class="tk-btn sm" @click="createFormOpen = false">取消</button>
+                <button v-else class="tk-btn sm" @click="resetChangeForm">清空</button>
                 <button class="tk-btn primary sm" :disabled="changeSaving" @click="submitChange">记录迭代</button>
               </div>
             </div>
           </div>
 
-          <!-- 聚焦模式：提示词历史可折叠，默认收起，把主区域全部留给编辑器 -->
+          <!-- 聚焦模式 · 区域二：提示词历史可折叠，默认收起；v1 初始提示词也收在本区 -->
           <button
             v-if="isFocus"
             class="tk-history-toggle"
@@ -870,12 +930,13 @@ async function confirmRemoveItem(): Promise<void> {
               :name="historyOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
               :size="15"
             />
-            <span class="tk-history-toggle-title">提示词历史 · {{ orderedChanges.length }} 条重要迭代</span>
-            <span class="tk-history-toggle-sub">v1 初始化提示词见下方编辑器</span>
+            <span class="tk-history-toggle-title">提示词历史 · {{ orderedChanges.length + 1 }} 条记录</span>
+            <span class="tk-history-toggle-sub">含 v1 初始提示词与 {{ orderedChanges.length }} 条重要迭代</span>
             <span class="tk-history-toggle-action">{{ historyOpen ? '收起' : '展开' }}</span>
           </button>
 
-          <!-- v2+：重要迭代倒序展示，最新版本在最上（两种布局共用同一份 DOM） -->
+          <!-- 提示词历史：v2+ 迭代倒序 + v1 初始提示词沉底（两布局共用同一份 DOM）。
+               列表模式常显、v1 沉在时间线末尾；聚焦模式随折叠栏收起，展开时独立滚动。 -->
           <div v-show="!isFocus || historyOpen" class="tk-history-block">
             <div v-for="entry in orderedChanges" :key="entry.change.id" class="tk-pv">
               <div class="tk-pv-head">
@@ -896,42 +957,45 @@ async function confirmRemoveItem(): Promise<void> {
                 <button class="tk-btn ghost sm danger" @click="pendingRemove = entry.change">删除</button>
               </div>
             </div>
-            <div v-if="isFocus && !orderedChanges.length" class="tk-history-empty">暂无重要迭代记录</div>
-          </div>
+            <div v-if="isFocus && !orderedChanges.length" class="tk-history-empty">
+              暂无重要迭代，下方仅初始提示词
+            </div>
 
-          <!-- v1：初始化提示词固定在最下面（手写主提示词，可编辑 / 复制 / 短语 / @ 提及） -->
-          <div class="tk-pv tk-pv-init">
-            <div class="tk-pv-head">
-              <span class="tk-pv-ver">v1</span>
-              <span class="tk-pv-badge init">初始化提示词</span>
-              <span class="tk-pv-time">{{ formatDateTime(selected.updatedAt) }}</span>
-            </div>
-            <div class="tk-pv-title">{{ selected.title }}</div>
-            <div class="tk-prompt-wrap">
-              <textarea
-                ref="promptRef"
-                v-model="promptText"
-                class="tk-prompt"
-                placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
+            <!-- v1：初始提示词收回历史区，作为最早一版（手写主提示词，可编辑 / 复制 / 短语 / @ 提及）。
+                 列表模式下同一份 DOM 仍沉在时间线末尾，视觉与交互零回归。 -->
+            <div class="tk-pv tk-pv-init">
+              <div class="tk-pv-head">
+                <span class="tk-pv-ver">v1</span>
+                <span class="tk-pv-badge init">初始化提示词</span>
+                <span class="tk-pv-time">{{ formatDateTime(selected.updatedAt) }}</span>
+              </div>
+              <div class="tk-pv-title">{{ selected.title }}</div>
+              <div class="tk-prompt-wrap">
+                <textarea
+                  ref="promptRef"
+                  v-model="promptText"
+                  class="tk-prompt"
+                  placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……"
+                />
+                <span class="tk-prompt-count">{{ promptText.length }} 字符</span>
+              </div>
+              <PromptMention
+                :key="selected.id"
+                :textarea="promptRef"
+                :assets="mentionAssets"
+                :scope="unbound ? 'public' : 'project'"
+                @replace="applyPromptReplacement"
               />
-              <span class="tk-prompt-count">{{ promptText.length }} 字符</span>
-            </div>
-            <PromptMention
-              :key="selected.id"
-              :textarea="promptRef"
-              :assets="mentionAssets"
-              :scope="unbound ? 'public' : 'project'"
-              @replace="applyPromptReplacement"
-            />
-            <div class="tk-prompt-hint">
-              输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出
-              <span v-if="promptDirty" class="tk-dirty">有未保存修改</span>
-            </div>
-            <div class="tk-pv-actions">
-              <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>
-              <button class="tk-btn ghost sm" @click="openBridge('insert')">插入短语</button>
-              <button class="tk-btn ghost sm" @click="openBridge('save')">存为短语</button>
-              <button class="tk-btn primary sm" :disabled="promptSaving || !promptDirty" @click="savePrompt">保存</button>
+              <div class="tk-prompt-hint">
+                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 手动编写，复制时原样输出
+                <span v-if="promptDirty" class="tk-dirty">有未保存修改</span>
+              </div>
+              <div class="tk-pv-actions">
+                <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>
+                <button class="tk-btn ghost sm" @click="openBridge('insert')">插入短语</button>
+                <button class="tk-btn ghost sm" @click="openBridge('save')">存为短语</button>
+                <button class="tk-btn primary sm" :disabled="promptSaving || !promptDirty" @click="savePrompt">保存</button>
+              </div>
             </div>
           </div>
         </div>

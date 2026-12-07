@@ -2170,14 +2170,56 @@
 .tk-timeline.is-focus {
   display: flex;
   flex-direction: column;
-  /* 分区布局：内容超高时仍可整体滚动，编辑器有 min-height 保底不被压没 */
+  /* 两区块布局：编辑器默认撑满，历史展开时各自可滚，内容超高整体仍可滚动 */
   overflow-y: auto;
 }
+/* 聚焦模式 · 区域一「提示词编辑器」：常驻并撑满剩余主区域（默认只展示它） */
 .tk-timeline.is-focus > .tk-inline-form {
-  flex: none;
-  max-height: 46vh;
-  overflow-y: auto;
+  flex: 1 0 auto;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
 }
+.tk-timeline.is-focus > .tk-inline-form > .tk-form {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tk-timeline.is-focus > .tk-inline-form .tk-inline-main {
+  flex: 1 0 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tk-timeline.is-focus > .tk-inline-form .tk-inline-main .tk-textarea {
+  flex: 1 0 auto;
+  min-height: 180px;
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+/* 编辑器内「可选信息」折叠开关：弱化，默认收起只留一条 */
+.tk-meta-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px dashed var(--ds-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text-3);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: border-color .15s, color .15s;
+}
+.tk-meta-toggle > span:last-child { margin-left: auto; }
+.tk-meta-toggle:hover, .tk-meta-toggle.open { border-color: var(--ds-accent); color: var(--ds-accent); }
 .tk-history-toggle {
   display: flex;
   align-items: center;
@@ -2214,38 +2256,11 @@
   font-size: 11.5px;
   text-align: center;
 }
+/* 聚焦模式 · 区域二「提示词历史」：含 v2+ 迭代与收回的 v1 初始提示词，默认收起。
+   展开后随主区域整体滚动；v1 收回历史后是普通卡片，不再撑满主区域。 */
 .tk-timeline.is-focus > .tk-history-block {
   flex: none;
-  max-height: 32vh;
-  overflow-y: auto;
   margin-bottom: 12px;
-  padding-right: 2px;
 }
 .tk-timeline.is-focus > .tk-history-block .tk-pv { margin-bottom: 9px; }
-
-/* 主体：v1 初始化提示词编辑器撑满剩余空间 */
-.tk-timeline.is-focus > .tk-pv-init {
-  flex: 1 0 auto;
-  min-height: 260px;
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 0;
-  border-color: var(--ds-accent);
-}
-.tk-timeline.is-focus > .tk-pv-init .tk-prompt-wrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  margin-top: 10px;
-}
-.tk-timeline.is-focus > .tk-pv-init .tk-prompt {
-  flex: 1;
-  min-height: 0;
-  resize: none;
-  border-color: var(--ds-accent);
-  font-size: 13.5px;
-  line-height: 1.8;
-}
-.tk-timeline.is-focus > .tk-pv-init .tk-prompt:focus {
-  box-shadow: inset 0 0 0 2px var(--ds-accent-soft);
-}
+.tk-timeline.is-focus > .tk-history-block .tk-pv-init { border-color: var(--ds-line); }
