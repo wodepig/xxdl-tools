@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<title>任务详情 · 记录 + 翻找（原型 v2）</title>
+<style>
+  /* 静态原型 v2：定位 = 提示词流水账。重点演示：记录条入口化、列表一屏 8+ 条、搜索即过滤、行内复制 */
+  :root, [data-theme='light'] {
+    --bg: #f4f6f8; --panel: #ffffff; --panel-2: #f1f3f7;
+    --line: #e2e6ec; --line-soft: #eceef2;
+    --text: #171a21; --text-2: #5b6370; --text-3: #8b93a1;
+    --accent: #4f6ef7; --accent-soft: rgba(79,110,247,.10);
+    --green: #10b981; --amber: #f59e0b; --purple: #8b5cf6;
+    --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+    --sans: Inter, 'Noto Sans SC', -apple-system, 'Segoe UI', sans-serif;
+    --shadow: 0 1px 2px rgba(16,20,28,.06), 0 4px 14px rgba(16,20,28,.05);
+  }
+  [data-theme='dark'] {
+    --bg: #141821; --panel: #1e2431; --panel-2: #262d3b;
+    --line: #333c4d; --line-soft: #2a3241;
+    --text: #e9edf5; --text-2: #a4aec0; --text-3: #737f93;
+    --accent: #7c92ff; --accent-soft: rgba(124,146,255,.15);
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 4px 14px rgba(0,0,0,.22);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; height: 100vh; overflow: hidden; background: var(--bg); color: var(--text);
+         font-family: var(--sans); font-size: 13px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+
+  /* 侧栏（示意） */
+  .side { width: 228px; flex: none; padding: 18px 12px; border-right: 1px solid var(--line-soft); }
+  .brand { display: flex; align-items: center; gap: 9px; margin-bottom: 22px; padding-left: 6px; }
+  .brand i { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; color: #fff; font-style: normal; font-weight: 700; font-size: 13px; }
+  .brand b { font-size: 14px; } .brand span { display: block; font-size: 10px; color: var(--text-3); }
+  .nav { display: grid; gap: 1px; }
+  .nav a { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-size: 12.5px; }
+  .nav a.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+  .nav a i { width: 15px; height: 15px; background: currentColor; opacity: .5; border-radius: 3px; }
+  .side-t { margin: 20px 0 6px; padding-left: 9px; font-size: 10px; color: var(--text-3); }
+  .side-task { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border-radius: 8px; background: var(--panel); font-size: 12px; }
+  .side-task i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar { height: 46px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 22px; border-bottom: 1px solid var(--line-soft); }
+  .crumb { font-size: 11.5px; color: var(--text-3); }
+  .crumb b { color: var(--text-2); font-weight: 500; }
+
+  .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 24px 18px; }
+
+  /* 任务上下文行（无卡） */
+  .ctx { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; }
+  .ctx h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .ctx .meta { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--text-3); }
+  .ctx .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+  .dot { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2); }
+  .dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+  .dot.doing::before { background: var(--accent); } .dot.done::before { background: var(--green); }
+  .dot.wait::before { background: var(--amber); } .dot.cat::before { background: var(--purple); }
+
+  .btn { height: 29px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+         color: var(--text-2); font-size: 12px; font-family: inherit; cursor: pointer; }
+  .btn:hover { border-color: var(--text-3); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.06); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.icon { width: 29px; padding: 0; display: grid; place-items: center; }
+
+  /* 主体两栏 */
+  .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 248px minmax(0,1fr); gap: 24px; }
+  .pane-l { border-right: 1px solid var(--line-soft); padding-right: 16px; overflow: auto; }
+  .ph { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .ph h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .ph .n { font-size: 11px; color: var(--text-3); } .ph .right { margin-left: auto; }
+
+  .wi { position: relative; padding: 8px 10px 8px 12px; border-radius: 8px; cursor: pointer; }
+  .wi:hover { background: var(--panel-2); }
+  .wi.on { background: var(--panel); box-shadow: var(--shadow); }
+  .wi.on::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .wi-t { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; }
+  .wi-t .dot { margin-left: auto; font-weight: 400; }
+  .wi-m { margin-top: 2px; font-size: 10.5px; color: var(--text-3); }
+
+  /* 右栏 */
+  .pane-r { display: flex; flex-direction: column; min-height: 0; }
+
+  /* 记录条：折叠=一行占位；展开=输入框 */
+  .rec { border: 0; border-radius: 10px; background: transparent; }
+  .rec-bar {
+    display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;
+    border: 1px dashed var(--line); border-radius: 10px; color: var(--text-3); font-size: 12.5px; cursor: text;
+  }
+  .rec-bar:hover { border-color: var(--text-3); color: var(--text-2); }
+  .rec-bar .kbd { margin-left: auto; font-family: var(--mono); font-size: 10px; opacity: .8; }
+  .rec.open .rec-bar { display: none; }
+  .rec-body { display: none; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 3px var(--accent-soft); overflow: hidden; }
+  .rec.open .rec-body { display: block; }
+  .rec-in {
+    width: 100%; min-height: 118px; max-height: 260px; padding: 12px 14px; border: 0; outline: none; resize: vertical;
+    background: var(--panel); color: var(--text); font-family: var(--mono); font-size: 13px; line-height: 1.75;
+  }
+  .rec-meta { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
+  .rec-meta input, .rec-meta select {
+    height: 27px; padding: 0 8px; border: 1px solid var(--line-soft); border-radius: 7px; background: transparent;
+    color: var(--text-2); font-size: 11.5px; font-family: inherit; outline: none;
+  }
+  .rec-meta input { flex: 1; max-width: 260px; }
+  .rec-meta input:focus, .rec-meta select:focus { border-color: var(--accent); color: var(--text); }
+  .rec-meta .auto { font-size: 10.5px; color: var(--text-3); }
+  .rec-meta .right { margin-left: auto; display: flex; gap: 6px; }
+
+  /* 搜索行 */
+  .tools { display: flex; align-items: center; gap: 8px; margin: 14px 0 8px; }
+  .search { flex: 1; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+            border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search input { flex: 1; border: 0; outline: none; background: transparent; color: var(--text); font-size: 12.5px; font-family: inherit; }
+  .search .kbd { font-family: var(--mono); font-size: 10px; color: var(--text-3); }
+  .tools select { height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--text-2); font-size: 12px; font-family: inherit; }
+  .count { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+
+  /* 列表：无卡行 */
+  .list { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line-soft); }
+  .row { position: relative; padding: 9px 10px 10px 12px; border-bottom: 1px solid var(--line-soft); cursor: default; }
+  .row:hover { background: var(--panel-2); }
+  .row.on { background: var(--panel); box-shadow: var(--shadow); }
+  .row.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row-h { display: flex; align-items: center; gap: 8px; }
+  .ver { font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--text-3); min-width: 22px; }
+  .row.on .ver { color: var(--accent); }
+  .t { font-size: 13px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t.auto { color: var(--text-3); font-style: italic; font-weight: 400; }
+  .cat { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+  .cat::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--purple); }
+  .time { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+  .acts { display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+  .row:hover .acts, .row.on .acts { opacity: 1; }
+  .acts .btn { height: 24px; padding: 0 9px; font-size: 11px; }
+  .sum {
+    margin: 3px 0 0 30px; font-size: 12.5px; color: var(--text-2); line-height: 1.6;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .sum mark { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 1px; }
+  .row.flash { animation: flash .9s ease; }
+  @keyframes flash { 0% { background: var(--accent-soft); } 100% { background: transparent; } }
+
+  /* 长文本长度标记 */
+  .len { font-family: var(--mono); font-size: 10px; color: var(--text-3); border: 1px solid var(--line-soft); border-radius: 5px; padding: 0 4px; }
+  .len.long { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+
+  /* 拖拽：记录区成为投放目标（拖的是"选中的文字"，不是整行） */
+  .rec.drop-target { outline: 2px dashed var(--accent); outline-offset: 3px; border-radius: 12px; }
+  .rec.drop-target .rec-bar { border-color: var(--accent); color: var(--accent); }
+  .drop-tip {
+    position: absolute; inset: 0; display: none; place-items: center; border-radius: 10px;
+    background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--accent);
+    font-size: 12.5px; font-weight: 600; pointer-events: none;
+  }
+  .rec.drop-target .drop-tip { display: grid; }
+  .rec { position: relative; }
+
+  /* 展开全文：只读可选中（必须显式 user-select:text） */
+  .full {
+    display: none; margin: 7px 0 2px 30px; padding: 9px 11px;
+    border-left: 2px solid var(--line); border-radius: 0 8px 8px 0; background: var(--panel-2);
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.7; color: var(--text);
+    white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+    user-select: text; max-height: 320px; overflow: auto; cursor: text;
+  }
+  .row.expanded .full { display: block; }
+  .row.expanded .sum { display: none; }
+  .row.expanded { cursor: default; }
+  .xbtn { border: 0; background: transparent; color: var(--text-3); font-size: 11px; font-family: inherit; cursor: pointer; padding: 0 2px; }
+  .xbtn:hover { color: var(--accent); }
+
+  /* 选中片段后浮出的「插入 ↑」按钮 */
+  #selBtn {
+    position: fixed; z-index: 40; display: none; align-items: center; gap: 4px;
+    height: 26px; padding: 0 9px; border: 1px solid var(--accent); border-radius: 7px;
+    background: var(--accent); color: #fff; font-size: 11.5px; font-weight: 600;
+    font-family: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(79,110,247,.32);
+  }
+  #selBtn.on { display: inline-flex; }
+
+
+  .empty { padding: 28px 12px; color: var(--text-3); font-size: 12px; text-align: center; }
+  .foot { display: flex; align-items: center; gap: 12px; padding-top: 8px; font-size: 10.5px; color: var(--text-3); }
+  .foot kbd { font-family: var(--mono); padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 10px; }
+  .theme-btn { position: fixed; right: 16px; bottom: 14px; }
+</style>
+</head>
+<body>
+  <aside class="side">
+    <div class="brand"><i>&lt;/&gt;</i><div><b>工作台</b><span>v1.0 · workspace</span></div></div>
+    <nav class="nav">
+      <a href="#"><i></i>工作台</a><a href="#"><i></i>工具管理</a>
+      <a href="#"><i></i>项目</a><a href="#" class="on"><i></i>任务</a><a href="#"><i></i>待办</a>
+    </nav>
+    <p class="side-t">收藏任务</p>
+    <div class="side-task"><i></i>新版界面改版</div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="crumb">工作台 / <b>xxdl-tools工作台项目</b> / <b>新版界面改版</b></div>
+    </div>
+
+    <div class="scroll">
+      <!-- 任务上下文：无卡 -->
+      <div class="ctx">
+        <h1>新版界面改版</h1>
+        <div class="meta">
+          <span class="dot wait">待开始</span><span>优先级 中</span>
+          <span>2 工作项</span><span>6 条记录</span>
+        </div>
+        <div class="right">
+          <button class="btn" onclick="document.getElementById('rec').classList.toggle('open');document.getElementById('recIn').focus()">记录一条</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <!-- 左：工作项 -->
+        <div class="pane-l">
+          <div class="ph"><h2>工作项</h2><span class="n">2</span><div class="right"><button class="btn ghost">+ 新建</button></div></div>
+          <div class="wi on"><div class="wi-t">项目首页改版<span class="dot done">已完成</span></div><div class="wi-m">3 条记录 · 12-07</div></div>
+          <div class="wi"><div class="wi-t">工作项界面改版<span class="dot doing">进行中</span></div><div class="wi-m">3 条记录 · 12-06</div></div>
+        </div>
+
+        <!-- 右：记录 + 翻找 -->
+        <div class="pane-r">
+          <!-- 记录条 -->
+          <div class="rec" id="rec">
+            <div class="rec-bar" onclick="document.getElementById('rec').classList.add('open');document.getElementById('recIn').focus()">
+              粘贴或输入提示词，Enter 保存…（也可从下方拖一条记录进来）
+              <span class="kbd">Ctrl V · Enter</span>
+            </div>
+            <div class="drop-tip">松开，插入到光标处</div>
+            <div class="rec-body">
+              <textarea class="rec-in" id="recIn" placeholder="粘贴一段提示词，或直接输入。首行会自动成为标题（可改）。也可以把下方任意一条记录拖进来，插入到光标位置。"></textarea>
+              <div class="rec-meta">
+                <input placeholder="标题（自动取首行，可留空）" />
+                <select><option>其他</option><option>Bug 修复</option><option>需求补充</option><option>功能优化</option><option>技术调整</option></select>
+                <span class="auto" id="recInfo">自动标题：已从首行提取</span>
+                <div class="right">
+                  <button class="btn" onclick="document.getElementById('rec').classList.remove('open')">收起</button>
+                  <button class="btn primary" onclick="saveDemo()">保存并记录</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 搜索 / 范围 / 排序 -->
+          <div class="tools" id="tools">
+            <label class="search">
+              <span style="color:var(--text-3)">⌕</span>
+              <input id="q" placeholder="搜索记录内容 / 标题 / 分类，例如「列表」" oninput="filter(this.value)" />
+              <span class="kbd">⌘F</span>
+            </label>
+            <select title="搜索范围"><option>当前工作项</option><option>整个任务</option></select>
+            <select title="排序"><option>最新在前</option><option>最早在前</option><option>按分类</option></select>
+            <span class="count" id="cnt">7 条</span>
+          </div>
+
+          <!-- 列表 -->
+          <div class="list" id="list">
+            <div class="row on" data-ver="v7" data-content="把新版工作台的整体视觉层级重写一遍：任务上下文压缩成一行，列表一屏 8 条以上，编辑器只在记录时出现，强调色一屏不超过三处。" data-k="长上下文 技术调整 视觉层级 一屏 8 条 强调色">
+              <div class="row-h">
+                <span class="ver">v7</span><span class="t">长上下文</span>
+                <span class="cat">技术调整</span>
+                <span class="len long">12.3k</span>
+                <span class="time">12-07 09:12</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">把新版工作台的整体视觉层级重写一遍：任务上下文压缩成一行，列表一屏 8 条以上，编辑器只在记录时出现，强调色一屏不超过三处。</div>
+            </div>
+
+            <div class="row" data-ver="v6" data-content="# 标题1
+内容如何出差 @" data-k="标题1 内容如何出差 @ 其他">
+              <div class="row-h">
+                <span class="ver">v6</span><span class="t">未命名迭代</span>
+                <span class="cat">其他</span>
+                <span class="len">18</span>
+                <span class="time">12-07 06:40</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum"># 标题1
+内容如何出差 @</div>
+            </div>
+
+            <div class="row" data-ver="v5" data-content="将项目详情中的「列表」改为任务，支持新增。取消看板中的新增按钮。" data-k="列表 其他 将项目详情中的列表改为任务 支持新增 取消看板中的新增按钮">
+              <div class="row-h">
+                <span class="ver">v5</span><span class="t">列表</span>
+                <span class="cat">其他</span>
+                <span class="len">34</span>
+                <span class="time">12-06 08:47</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">将项目详情中的「列表」改为任务，支持新增。取消看板中的新增按钮。</div>
+            </div>
+
+            <div class="row" data-ver="v4" data-content="不改动数据库与 IPC 契约；面包屑按当前目录生成、可点击；消息通知统一右下角。" data-k="优化 功能优化 数据库 不改 ipc 契约 面包屑可点击 消息右下角">
+              <div class="row-h">
+                <span class="ver">v4</span><span class="t">优化</span>
+                <span class="cat">功能优化</span>
+                <span class="len">41</span>
+                <span class="time">12-06 08:31</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">不改动数据库与 IPC 契约；面包屑按当前目录生成、可点击；消息通知统一右下角。</div>
+            </div>
+
+            <div class="row" data-ver="v3" data-content="列表一屏至少 8 条；摘要两行；禁止在列表行内渲染编辑器。" data-k="界面密度 技术调整 一屏 8 条 摘要两行 禁止行内编辑器">
+              <div class="row-h">
+                <span class="ver">v3</span><span class="t">界面密度</span>
+                <span class="cat">技术调整</span>
+                <span class="len">30</span>
+                <span class="time">12-05 22:10</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">列表一屏至少 8 条；摘要两行；禁止在列表行内渲染编辑器。</div>
+            </div>
+
+            <div class="row" data-ver="v2" data-content="搜索框即时过滤，↑↓ 选行，Enter 复制；范围可切「当前工作项 / 整个任务」。" data-k="快捷翻找 需求补充 搜索即过滤 键盘上下 回车复制 范围切换">
+              <div class="row-h">
+                <span class="ver">v2</span><span class="t">快捷翻找</span>
+                <span class="cat">需求补充</span>
+                <span class="len">38</span>
+                <span class="time">12-05 21:40</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">搜索框即时过滤，↑↓ 选行，Enter 复制；范围可切「当前工作项 / 整个任务」。</div>
+            </div>
+
+            <div class="row" data-ver="v1" data-content="把项目首页中导航栏下方的「项目列表 / 资料库」视图筛选区取消掉，项目详情页也不需要这个头部区域。" data-k="初始提示词 项目首页 导航栏 项目列表 资料库 视图筛选区 取消">
+              <div class="row-h">
+                <span class="ver">v1</span><span class="t">初始提示词</span>
+                <span class="cat">其他</span>
+                <span class="len">48</span>
+                <span class="time">12-05 09:02</span>
+                <div class="acts"><button class="btn">复制</button><button class="btn icon">⋯</button></div>
+              </div>
+              <div class="sum">把项目首页中导航栏下方的「项目列表 / 资料库」视图筛选区取消掉，项目详情页也不需要这个头部区域。</div>
+            </div>
+
+            <div class="empty" id="empty" style="display:none">没有匹配的记录</div>
+          </div>
+
+          <div class="foot">
+            <kbd>点击行</kbd> 展开全文 · <kbd>选中一段文字</kbd> 出现「插入 ↑」 · 也可把选中文字直接拖到上方 · <kbd>I</kbd> 插入片段 · <kbd>Enter</kbd> 复制整条
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button id="selBtn" onmousedown="event.preventDefault()" onclick="insertSelection()">插入 ↑</button>
+
+  <button class="btn theme-btn" onclick="var h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark'">切换主题</button>
+
+<script>
+  // 原型交互：展开全文 → 选中片段 → 浮动「插入 ↑」/ 拖到上方；输入即过滤；键盘。不接真实数据。
+  const list = document.getElementById('list')
+  const recEl = document.getElementById('rec')
+  const ta = document.getElementById('recIn')
+  const selBtn = document.getElementById('selBtn')
+  const recInfo = document.getElementById('recInfo')
+  const empty = document.getElementById('empty')
+  const cnt = document.getElementById('cnt')
+  const rows = [...list.querySelectorAll('.row')]
+  let selSnapshot = '' // 点按钮会丢选区，所以快照
+
+  /* ——— 为每行补「展开全文」按钮 + 全文块 ——— */
+  for (const r of rows) {
+    const content = r.dataset.content || ''
+    const full = document.createElement('div')
+    full.className = 'full'
+    full.textContent = content
+    r.appendChild(full)
+
+    const btn = document.createElement('button')
+    btn.className = 'xbtn'
+    btn.textContent = '展开全文'
+    btn.onmousedown = (e) => e.preventDefault()
+    btn.onclick = (e) => { e.stopPropagation(); toggleRow(r, btn) }
+    r.querySelector('.row-h').insertBefore(btn, r.querySelector('.acts'))
+  }
+  function toggleRow(row, btn) {
+    const on = row.classList.contains('expanded')
+    rows.forEach((x) => {
+      x.classList.remove('expanded')
+      const b = x.querySelector('.xbtn')
+      if (b) b.textContent = '展开全文'
+    })
+    if (!on) {
+      row.classList.add('expanded')
+      btn.textContent = '收起'
+    }
+    hideSelBtn()
+  }
+
+  /* ——— 搜索：输入即过滤 + 命中高亮 ——— */
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  }
+  function filter(q) {
+    const kw = (q || '').trim().toLowerCase()
+    let shown = 0
+    for (const r of rows) {
+      const hit = !kw || (r.dataset.k || '').toLowerCase().includes(kw)
+      r.style.display = hit ? '' : 'none'
+      if (hit) shown++
+      const sum = r.querySelector('.sum')
+      const raw = sum.dataset.raw || (sum.dataset.raw = sum.textContent)
+      if (hit && kw) {
+        const i = raw.toLowerCase().indexOf(kw)
+        sum.innerHTML = i >= 0
+          ? escapeHtml(raw.slice(0, i)) + '<mark>' + escapeHtml(raw.slice(i, i + kw.length)) + '</mark>' + escapeHtml(raw.slice(i + kw.length))
+          : escapeHtml(raw)
+      } else sum.innerHTML = escapeHtml(raw)
+    }
+    empty.style.display = shown ? 'none' : ''
+    cnt.textContent = shown + ' 条'
+  }
+
+  /* ——— 选中片段：快照 + 浮出按钮 ——— */
+  function currentFullEl() {
+    const sel = window.getSelection()
+    if (!sel || !sel.rangeCount) return null
+    const node = sel.getRangeAt(0).commonAncestorContainer
+    const el = node.nodeType === 3 ? node.parentElement : node
+    return el ? el.closest('.full') : null
+  }
+  function hideSelBtn() {
+    selBtn.classList.remove('on')
+    selSnapshot = ''
+  }
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection()
+    const text = sel ? sel.toString() : ''
+    const host = currentFullEl()
+    if (!text.trim() || !host) { selBtn.classList.remove('on'); selSnapshot = ''; return }
+    selSnapshot = text
+    selBtn.textContent = `插入 ↑ ${text.length}` 
+    // 定位到选区最后一行右下角
+    const rects = sel.getRangeAt(0).getClientRects()
+    const last = rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect()
+    const x = Math.min(window.innerWidth - 90, Math.max(8, last.right + 6))
+    const y = Math.min(window.innerHeight - 40, Math.max(8, last.bottom + 6))
+    selBtn.style.left = x + 'px'
+    selBtn.style.top = y + 'px'
+    selBtn.classList.add('on')
+  })
+
+  /* ——— 插入：统一入口 ——— */
+  function insertText(text, label) {
+    if (!text || !text.trim()) return
+    recEl.classList.add('open')
+    const t = text.replace(/^\s+|\s+$/g, '') // 只 trim 两端，保留内部换行
+    // 编辑器聚焦时插到光标处；未聚焦时追加到末尾（避免插到开头）
+    const focused = document.activeElement === ta
+    const start = focused && typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length
+    const end = focused && typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start
+    const before = ta.value.slice(0, start)
+    const after = ta.value.slice(end)
+    const head = before && !before.endsWith('\n') ? '\n\n' : ''
+    const tail = after && !after.startsWith('\n') ? '\n\n' : ''
+    ta.value = before + head + t + tail + after
+    const pos = (before + head + t).length
+    ta.focus()
+    ta.setSelectionRange(pos, pos)
+    recInfo.textContent = `已插入 ${t.length} 字符${label ? ' · ' + label : ''}`
+  }
+  function insertSelection() {
+    const host = currentFullEl()
+    const ver = host ? host.parentElement.dataset.ver : ''
+    insertText(selSnapshot, ver ? '来自 ' + ver : '片段')
+    hideSelBtn()
+  }
+  function saveDemo() {
+    if (!ta.value.trim()) { recInfo.textContent = '正文为空，先写点什么'; return }
+    ta.value = ''
+    recEl.classList.remove('open')
+    recInfo.textContent = '已记录（原型演示，未落库）'
+    rows[0].classList.add('flash')
+    setTimeout(() => rows[0].classList.remove('flash'), 900)
+  }
+
+  /* ——— 拖拽：拖的是"选中的文字"（浏览器原生选区拖拽），落到记录区即插入 ——— */
+  recEl.addEventListener('dragover', (e) => {
+    e.preventDefault() // 必须阻止默认，否则不算有效投放目标
+    e.dataTransfer.dropEffect = 'copy'
+    recEl.classList.add('drop-target')
+  })
+  recEl.addEventListener('dragleave', (e) => {
+    if (!recEl.contains(e.relatedTarget)) recEl.classList.remove('drop-target')
+  })
+  recEl.addEventListener('drop', (e) => {
+    e.preventDefault()
+    recEl.classList.remove('drop-target')
+    const text = e.dataTransfer.getData('text/plain') // 选区拖拽由浏览器写入
+    insertText(text, '拖入的片段')
+  })
+
+  /* ——— 键盘：I 插入当前选中的片段；Enter 复制整条 ——— */
+  let activeIdx = 0
+  document.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return
+    const visible = rows.filter((r) => r.style.display !== 'none')
+    if (!visible.length) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      activeIdx = Math.max(0, Math.min(visible.length - 1, activeIdx + (e.key === 'ArrowDown' ? 1 : -1)))
+      visible.forEach((r) => r.classList.remove('on'))
+      visible[activeIdx].classList.add('on')
+      visible[activeIdx].scrollIntoView({ block: 'nearest' })
+    }
+    if ((e.key === 'i' || e.key === 'I') && selSnapshot) insertSelection()
+    if (e.key === 'Enter') {
+      const on = visible.find((r) => r.classList.contains('on')) || visible[0]
+      on.classList.add('flash')
+      setTimeout(() => on.classList.remove('flash'), 900)
+      navigator.clipboard?.writeText(on.dataset.content || '').catch(() => {})
+      recInfo.textContent = '已复制整条 ' + on.dataset.ver
+    }
+  })
+</script>
+</body>
+</html>

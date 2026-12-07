@@ -100,8 +100,12 @@ const editorThemeSpec = {
     color: 'var(--ds-text-2)'
   },
   '.cm-activeLine': { backgroundColor: 'var(--ds-accent-soft)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-    backgroundColor: 'var(--ds-accent-soft)'
+  // 选区用中性半透明；!important 用来压过基础主题的 `.cm-content :focus::selection { background: highlight }`
+  '&.cm-focused .cm-content ::selection, .cm-content ::selection, .cm-content::selection': {
+    backgroundColor: 'var(--ds-sel-bg) !important'
+  },
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
+    backgroundColor: 'var(--ds-sel-bg) !important'
   },
   '.cm-selectionMatch': { backgroundColor: 'var(--ds-accent-soft)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ds-accent)' },
@@ -416,7 +420,8 @@ const extensions = [
   Prec.highest(customKeymap),
   basicSetup,
   EditorView.theme(editorThemeSpec),
-  EditorView.theme(editorThemeSpec, { dark: true }),
+  // 软换行：长行折在当前可视宽度内，不再向右无限延伸
+  EditorView.lineWrapping,
   markdown({ base: markdownLanguage, codeLanguages }),
   syntaxHighlighting(markdownHighlight),
   indentUnit.of('  '),

@@ -44,9 +44,8 @@ export function useBreadcrumbs() {
     if (name === 'tasks') {
       const tid = typeof route.query.task === 'string' ? route.query.task : ''
       if (tid) {
-        out.push({ label: '任务', routeName: 'tasks' })
         const t = projectStore.tasks.value.find((x) => x.id === tid)
-        // 任务详情里补一级可点击项目名：点击直接返回该项目详情界面
+        // 任务详情收到 3 级：工作台 / 项目名 / 任务名（未绑定项目时用「任务」占位）
         if (t?.projectId) {
           const p = projectStore.projects.value.find((x) => x.id === t.projectId)
           out.push({
@@ -54,6 +53,8 @@ export function useBreadcrumbs() {
             routeName: 'project',
             query: { view: 'active', tab: 'projects', project: t.projectId }
           })
+        } else {
+          out.push({ label: '任务', routeName: 'tasks' })
         }
         out.push({ label: t?.title ?? '工作项' })
       } else {

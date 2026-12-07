@@ -9,7 +9,8 @@
  *   - v1  = WorkItem.prompt（手写主提示词，唯一真源，可编辑 / 复制 / @ 提及 / 快捷短语）
  *   - v2+ = WorkItemChange 重要变更（值得长期保留的补充，不记录普通试错）
  * 时间线倒序：新增入口置顶、最新迭代在上、v1 初始化提示词沉底；迭代标题可留空。
- * 「记录下一版重要迭代」入口点击后就地向下展开输入表单（非弹窗），下方列表保持不动；编辑仍走弹窗。
+ * 「记录下一版重要迭代」入口点击后就地向下展开输入表单（非弹窗），下方列表保持不动；
+ * 从历史卡片点「编辑」也回填到同一份表单（按钮变「更新迭代」），不再另开弹窗。
  * 返回项目详情由顶栏可点击面包屑与头部项目名链接承担。
  *
  * 两种布局（顶部一键切换，偏好存 localStorage）：
@@ -26,7 +27,7 @@
  * Markdown 编辑/预览切换（零依赖安全渲染，落库内容仍是纯文本）。v1 主提示词防抖自动写库、
  * 迭代表单草稿按工作项存 localStorage，切换工作项 / 页面均不丢失。
  */
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
@@ -96,80 +97,6 @@ const mentionAssets = computed(() =>
     : store.assets.value.filter((a) => a.projectId === task.value?.projectId)
 )
 
-// ——— 布局模式：列表（两栏） / 聚焦编辑（编辑器 + 历史两个可折叠区） ———
-
-type LayoutMode = 'list' | 'focus'
-const LAYOUT_PREF_KEY = 'xxdl-tools:task-workbench-layout'
-interface LayoutPref {
-  mode: LayoutMode
-  /** 聚焦模式「提示词编辑器」区是否展开，默认展开 */
-  editorOpen: boolean
-  /** 聚焦模式「提示词历史」区是否展开（含 v1 初始提示词），默认收起 */
-  historyOpen: boolean
-  /** 聚焦模式编辑器内「可选信息」是否展开，默认收起 */
-  metaOpen: boolean
-}
-function readLayoutPref(): LayoutPref {
-  try {
-    const raw = window.localStorage.getItem(LAYOUT_PREF_KEY)
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<LayoutPref>
-      // 兼容旧数据：新增字段缺省时编辑器默认展开、可选信息默认收起
-      return {
-        mode: p.mode === 'focus' ? 'focus' : 'list',
-        editorOpen: p.editorOpen !== false,
-        historyOpen: p.historyOpen === true,
-        metaOpen: p.metaOpen === true
-      }
-    }
-  } catch {
-    // 存储不可用或内容损坏时回退默认，不影响界面
-  }
-  return { mode: 'list', editorOpen: true, historyOpen: false, metaOpen: false }
-}
-/** 纯 UI 偏好存 localStorage，不写 app_settings、不动 DB 契约 */
-function persistLayoutPref(): void {
-  try {
-    window.localStorage.setItem(
-      LAYOUT_PREF_KEY,
-      JSON.stringify({
-        mode: layoutMode.value,
-        editorOpen: editorOpen.value,
-        historyOpen: historyOpen.value,
-        metaOpen: metaOpen.value
-      })
-    )
-  } catch {
-    // 忽略写入失败
-  }
-}
-const initialLayout = readLayoutPref()
-const layoutMode = ref<LayoutMode>(initialLayout.mode)
-/** 聚焦模式「提示词编辑器」区：默认展开、占满主区域 */
-const editorOpen = ref(initialLayout.editorOpen)
-/** 聚焦模式「提示词历史」区（v2+ 迭代 + v1 初始提示词）：默认收起 */
-const historyOpen = ref(initialLayout.historyOpen)
-/** 编辑器内「可选信息」（标题 / 分类 / 排序）：默认收起，只突出内容输入框 */
-const metaOpen = ref(initialLayout.metaOpen)
-const isFocus = computed(() => layoutMode.value === 'focus')
-function setMode(mode: LayoutMode): void {
-  if (layoutMode.value === mode) return
-  layoutMode.value = mode
-  persistLayoutPref()
-}
-function toggleEditor(): void {
-  editorOpen.value = !editorOpen.value
-  persistLayoutPref()
-}
-function toggleHistory(): void {
-  historyOpen.value = !historyOpen.value
-  persistLayoutPref()
-}
-function toggleMeta(): void {
-  metaOpen.value = !metaOpen.value
-  persistLayoutPref()
-}
-
 // ——— 提示词编辑器：字号缩放（Ctrl / ⌘ + 滚轮）与偏好记忆 ———
 
 const EDITOR_FONT_KEY = 'xxdl-tools:prompt-editor-font'
@@ -203,121 +130,7 @@ function stepFontSize(delta: number): void {
   editorFontSize.value = next
   persistEditorFont()
 }
-function resetFontSize(): void {
-  editorFontSize.value = EDITOR_FONT_DEFAULT
-  persistEditorFont()
-}
-/** 仅 Ctrl / ⌘ + 滚轮缩放字号；阻止 Chromium 默认的页面缩放 */
-function onEditorWheel(e: WheelEvent): void {
-  if (!e.ctrlKey && !e.metaKey) return
-  e.preventDefault()
-  stepFontSize(e.deltaY < 0 ? 1 : -1)
-}
 
-// ——— 提示词编辑器：零依赖 Markdown 预览 ———
-/** 先整体转义再逐块套标签，杜绝 XSS；不引第三方库，存储内容仍是纯文本（即 Markdown 源文） */
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-function inlineMd(escaped: string): string {
-  let s = escaped.replace(/`([^`]+)`/g, (_m, c: string) => `<code class="tk-md-code">${c}</code>`)
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-  // 链接只允许 http/https，其余（含 javascript:）原样降级为文本
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label: string, url: string) => {
-    const decoded = url.replace(/&amp;/g, '&')
-    return /^https?:\/\//i.test(decoded)
-      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
-      : m
-  })
-  return s
-}
-function renderMarkdown(src: string): string {
-  const lines = escapeHtml(src).split(/\r?\n/)
-  const out: string[] = []
-  let inCode = false
-  let codeBuf: string[] = []
-  let listType: 'ul' | 'ol' | '' = ''
-  const closeList = (): void => {
-    if (listType) {
-      out.push(`</${listType}>`)
-      listType = ''
-    }
-  }
-  const flushCode = (): void => {
-    if (codeBuf.length) out.push(`<pre class="tk-md-pre"><code>${codeBuf.join('\n')}</code></pre>`)
-    codeBuf = []
-  }
-  for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      closeList()
-      if (inCode) {
-        flushCode()
-        inCode = false
-      } else inCode = true
-      continue
-    }
-    if (inCode) {
-      codeBuf.push(line)
-      continue
-    }
-    const heading = line.match(/^(#{1,6})\s+(.*)$/)
-    if (heading) {
-      closeList()
-      out.push(`<h${heading[1].length} class="tk-md-h">${inlineMd(heading[2])}</h${heading[1].length}>`)
-      continue
-    }
-    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-      closeList()
-      out.push('<hr class="tk-md-hr" />')
-      continue
-    }
-    // > 已被 escapeHtml 转成 &gt;
-    const quote = line.match(/^&gt;\s?(.*)$/)
-    if (quote) {
-      closeList()
-      out.push(`<blockquote class="tk-md-quote">${inlineMd(quote[1])}</blockquote>`)
-      continue
-    }
-    const ul = line.match(/^\s*[-*+]\s+(.*)$/)
-    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/)
-    if (ul || ol) {
-      const type = ul ? 'ul' : 'ol'
-      if (listType !== type) {
-        closeList()
-        out.push(`<${type} class="tk-md-list">`)
-        listType = type
-      }
-      out.push(`<li>${inlineMd(ul ? ul[1] : (ol as RegExpMatchArray)[1])}</li>`)
-      continue
-    }
-    closeList()
-    out.push(line.trim() ? `<p class="tk-md-p">${inlineMd(line)}</p>` : '<div class="tk-md-gap"></div>')
-  }
-  closeList()
-  if (inCode) flushCode() // 围栏未闭合时也把已输入内容渲染出来
-  return out.join('')
-}
-/** 两个编辑器各自的「编辑 / 预览」视图状态（临时视图，不持久化） */
-const inlinePreview = ref(false)
-const v1Preview = ref(false)
-
-/** 聚焦模式头部的工作项下拉：与左栏点卡片走同一选中入口 */
-function onFocusItemChange(e: Event): void {
-  const id = (e.target as HTMLSelectElement).value
-  if (id) void store.selectWorkItem(id)
-}
-/** 下拉按推进顺序列全部工作项（聚焦模式没有左栏搜索框） */
-const focusItemOptions = computed(() =>
-  [...workItems.value]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt)
-    .map((w) => ({ value: w.id, label: w.title }))
-)
 
 function recordCountOf(w: WorkItem): number {
   return (w.prompt.trim() ? 1 : 0) + (store.changeCounts.value[w.id] ?? 0)
@@ -458,7 +271,6 @@ watch(
 const promptText = ref('')
 const promptDirty = ref(false)
 const promptSaving = ref(false)
-const v1PreviewHtml = computed(() => renderMarkdown(promptText.value))
 let promptSaveTimer: ReturnType<typeof setTimeout> | null = null
 /** 待落库的修改：自带工作项 id，避免切换后把文本写到别的工作项上 */
 let pendingPrompt: { id: string; text: string } | null = null
@@ -538,16 +350,6 @@ async function savePrompt(): Promise<void> {
   await persistPrompt(id, promptText.value)
   notify('主提示词已保存')
 }
-async function copyPrompt(): Promise<void> {
-  if (!selected.value) return
-  // 复制当前所见原文（即 Markdown 源文），不受自动保存时序影响
-  try {
-    await navigator.clipboard.writeText(promptText.value)
-    notify('主提示词已复制到剪贴板')
-  } catch {
-    notify('复制失败', 'error')
-  }
-}
 async function copyText(text: string): Promise<void> {
   if (!text) return
   try {
@@ -563,26 +365,31 @@ async function copyText(text: string): Promise<void> {
 const promptEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
 const bridgeOpen = ref(false)
 const bridgeMode = ref<'insert' | 'save'>('insert')
-/** 快捷短语插入目标：v1 主提示词 / 内联迭代编辑器 */
-const phraseTarget = ref<'v1' | 'inline'>('v1')
+/** 快捷短语插入目标：记录条 / v1 初始提示词 / 迭代行内编辑 */
+type PhraseTarget = 'record' | 'v1' | 'edit'
+const phraseTarget = ref<PhraseTarget>('record')
 const selectedText = ref('')
-function openBridge(mode: 'insert' | 'save', target: 'v1' | 'inline' = 'v1'): void {
+function editorOfTarget(target: PhraseTarget): { value: InstanceType<typeof PromptEditor> | null } {
+  if (target === 'record') return recordEditorRef
+  if (target === 'v1') return promptEditorRef
+  return editEditorRef
+}
+function openBridge(mode: 'insert' | 'save', target: PhraseTarget = 'record'): void {
   phraseTarget.value = target
-  selectedText.value =
-    target === 'inline'
-      ? createEditorRef.value?.getSelectionText() || changeForm.content
-      : promptEditorRef.value?.getSelectionText() || promptText.value
+  selectedText.value = editorOfTarget(target).value?.getSelectionText() || ''
   bridgeMode.value = mode
   bridgeOpen.value = true
 }
 function insertPhrase(text: string): void {
-  if (phraseTarget.value === 'inline') {
-    if (createEditorRef.value) createEditorRef.value.insertText(text)
-    else changeForm.content += text
+  const ed = editorOfTarget(phraseTarget.value).value
+  if (ed) {
+    ed.insertText(text)
     return
   }
-  if (promptEditorRef.value) promptEditorRef.value.insertText(text)
-  else promptText.value += text
+  // 编辑器还没渲染出来时退化为直接写入目标表单
+  if (phraseTarget.value === 'record') record.content += text
+  else if (phraseTarget.value === 'v1') promptText.value += text
+  else editForm.content += text
 }
 
 // ——— 工作项表单 ———
@@ -701,64 +508,252 @@ async function submitTask(): Promise<void> {
   }
 }
 
-// ——— v2+ 重要迭代（变更） ———
+// ——— 提示词记录：数据合并（v1 主提示词 + 重要迭代） ———
 
 /**
- * 时间线倒序：最新迭代在最上，v1 初始化提示词固定在最下面。
- * store.changes 已按 sort_order / id 正序返回，版本号按正序索引 +2 计算后再反转，
- * 保证最新一条仍显示最大的版本号。
+ * 一条「提示词记录」。本页面的定位是提示词流水账：
+ *   - 高频动作是「记录一条」与「翻找 / 复制某一条（或其片段）」
+ *   - v1 = WorkItem.prompt（工作项本体，最早一条），v2+ = project_change
+ * 列表只渲染预截断摘要，正文长度不影响 DOM 体积。
  */
-const orderedChanges = computed(() =>
-  store.changes.value.map((c, i) => ({ change: c, version: i + 2 })).reverse()
-)
-
-/**
- * 记录迭代表单（两布局共用一份 DOM）：列表模式由时间线顶部 dashed 入口就地展开；
- * 聚焦模式编辑器常驻，不再需要入口按钮，记录成功后清空输入以便连续撰写。
- * 编辑仍走 ProjectModal。
- */
-const createFormOpen = ref(false)
-const createEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
-const changeOpen = ref(false)
-const changeEditing = ref<WorkItemChange | null>(null)
-const changeSaving = ref(false)
-const changeForm = reactive<{ title: string; content: string; type: ChangeType; sortOrder: number }>({
-  title: '',
-  content: '',
-  type: 'other',
-  sortOrder: 0
-})
-const inlinePreviewHtml = computed(() => renderMarkdown(changeForm.content))
-
-// ——— 迭代编辑器草稿：按工作项隔离存 localStorage，切换工作项 / 页面不丢失 ———
-
-const DRAFT_KEY_PREFIX = 'xxdl-tools:prompt-draft:'
-interface ChangeDraft {
+interface PromptEntry {
+  id: string
+  kind: 'initial' | 'change'
+  version: number
   title: string
   content: string
   type: ChangeType
-  sortOrder: number
+  createdAt: number
+  /** 字符数（行尾标记，帮助判断能否直接贴给 AI） */
+  length: number
+  /** 摘要：预截断 200 字符 */
+  summary: string
+  /** 小写搜索索引（标题 + 正文 + 分类 + 版本号），只在数据变化时重建 */
+  hay: string
+}
+
+const V1_ID = 'v1'
+const SUMMARY_MAX = 200
+
+/** 去掉行首 Markdown 标记并压平换行，截断到 200 字符（避免长文本进 DOM） */
+function summaryOf(text: string): string {
+  if (!text) return ''
+  const flat = text
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/\r?\n+/g, ' ⏎ ')
+    .trim()
+  return flat.length > SUMMARY_MAX ? flat.slice(0, SUMMARY_MAX) + '…' : flat
+}
+/** 自动标题：首个 # 标题或首行，最多 40 字 */
+function deriveTitle(text: string): string {
+  const first =
+    text
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find((s) => s.length > 0) ?? ''
+  const cleaned = first
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^[-*+]\s+/, '')
+    .trim()
+  return cleaned.length > 40 ? cleaned.slice(0, 40) : cleaned
+}
+function entryOf(
+  id: string,
+  kind: 'initial' | 'change',
+  version: number,
+  title: string,
+  content: string,
+  type: ChangeType,
+  createdAt: number
+): PromptEntry {
+  return {
+    id,
+    kind,
+    version,
+    title,
+    content,
+    type,
+    createdAt,
+    length: content.length,
+    summary: summaryOf(content),
+    hay: `${title} ${content} ${CHANGE_TYPE_LABELS[type]} v${version}`.toLowerCase()
+  }
+}
+
+const entries = computed<PromptEntry[]>(() => {
+  const w = selected.value
+  if (!w) return []
+  const list: PromptEntry[] = [
+    entryOf(V1_ID, 'initial', 1, w.title, w.prompt, 'other', w.updatedAt)
+  ]
+  store.changes.value.forEach((c, i) => {
+    list.push(entryOf(c.id, 'change', i + 2, c.title, c.content, c.type, c.createdAt))
+  })
+  return list
+})
+
+// ——— 列表：搜索 / 排序 / 展开 / 键盘 ———
+
+const query = ref('')
+/** 防抖后的关键词：长文本上不要每次按键都跑 includes */
+const debouncedQuery = ref('')
+let queryTimer: ReturnType<typeof setTimeout> | null = null
+watch(query, (v) => {
+  if (queryTimer) clearTimeout(queryTimer)
+  queryTimer = setTimeout(() => {
+    debouncedQuery.value = v
+  }, 120)
+})
+
+type EntrySort = 'newest' | 'oldest' | 'type'
+const ENTRY_SORT_OPTIONS: { value: EntrySort; label: string }[] = [
+  { value: 'newest', label: '最新在前' },
+  { value: 'oldest', label: '最早在前' },
+  { value: 'type', label: '按分类' }
+]
+const sortBy = ref<EntrySort>('newest')
+
+const visibleEntries = computed<PromptEntry[]>(() => {
+  const kw = debouncedQuery.value.trim().toLowerCase()
+  const arr = kw ? entries.value.filter((e) => e.hay.includes(kw)) : [...entries.value]
+  if (sortBy.value === 'oldest') arr.sort((a, b) => a.createdAt - b.createdAt || a.version - b.version)
+  else if (sortBy.value === 'type')
+    arr.sort((a, b) => a.type.localeCompare(b.type) || b.createdAt - a.createdAt)
+  else arr.sort((a, b) => b.createdAt - a.createdAt || b.version - a.version)
+  return arr
+})
+
+/** 键盘选中的行 */
+const activeId = ref<string>(V1_ID)
+/** 展开全文的行：同时只展开一条，避免列表跳动与跨条选区 */
+const expandedId = ref<string | null>(null)
+/** 正在行内编辑的行 */
+const editingId = ref<string | null>(null)
+
+watch(
+  () => visibleEntries.value.map((e) => e.id).join(','),
+  () => {
+    if (!visibleEntries.value.some((e) => e.id === activeId.value)) {
+      activeId.value = visibleEntries.value[0]?.id ?? V1_ID
+    }
+  },
+  { immediate: true }
+)
+
+function toggleExpand(e: PromptEntry): void {
+  expandedId.value = expandedId.value === e.id ? null : e.id
+  activeId.value = e.id
+}
+function formatLength(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+}
+
+// ——— 布局：列表模式 ↔ 聚焦编辑（编辑器撑满主区域，记录列表折叠） ———
+
+type LayoutMode = 'list' | 'focus'
+const LAYOUT_PREF_KEY = 'xxdl-tools:task-workbench-layout'
+interface LayoutPref {
+  mode: LayoutMode
+  /** 聚焦模式下提示词列表是否展开 */
+  listOpen: boolean
+}
+function readLayoutPref(): LayoutPref {
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_PREF_KEY)
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<LayoutPref>
+      // 兼容旧版偏好（当时还有 editorOpen / historyOpen / metaOpen，这里只取 mode）
+      return { mode: p.mode === 'focus' ? 'focus' : 'list', listOpen: p.listOpen === true }
+    }
+  } catch {
+    // 存储不可用或内容损坏时回退默认
+  }
+  return { mode: 'list', listOpen: false }
+}
+const initialLayout = readLayoutPref()
+const layoutMode = ref<LayoutMode>(initialLayout.mode)
+/** 聚焦模式下提示词列表是否展开（默认收起，把面积让给编辑器） */
+const listOpen = ref(initialLayout.listOpen)
+const isFocus = computed(() => layoutMode.value === 'focus')
+function persistLayoutPref(): void {
+  try {
+    window.localStorage.setItem(
+      LAYOUT_PREF_KEY,
+      JSON.stringify({ mode: layoutMode.value, listOpen: listOpen.value })
+    )
+  } catch {
+    // 忽略写入失败
+  }
+}
+/** 切到聚焦模式：自动展开记录条并收起列表；切回列表模式不动已输入内容 */
+function setMode(mode: LayoutMode): void {
+  if (layoutMode.value === mode) return
+  layoutMode.value = mode
+  if (mode === 'focus') {
+    listOpen.value = false
+    openRecord(false)
+  }
+  persistLayoutPref()
+}
+function toggleList(): void {
+  listOpen.value = !listOpen.value
+  persistLayoutPref()
+}
+
+/** 聚焦模式左栏隐藏，头部用它切换工作项（按推进顺序列出） */
+const focusItemOptions = computed(() =>
+  [...workItems.value]
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt)
+    .map((w) => ({ value: w.id, label: w.title }))
+)
+function onFocusItemChange(e: Event): void {
+  const id = (e.target as HTMLSelectElement).value
+  if (id) void store.selectWorkItem(id)
+}
+
+// ——— 记录条：输入 → 保存（标题自动取首行） ———
+
+const recordOpen = ref(false)
+const recordSaving = ref(false)
+const recordEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
+const record = reactive<{ title: string; content: string; type: ChangeType }>({
+  title: '',
+  content: '',
+  type: 'other'
+})
+const autoTitle = computed(() => record.title.trim() || deriveTitle(record.content))
+const recordTitleHint = computed(() => {
+  if (record.title.trim()) return '标题已填写'
+  const t = deriveTitle(record.content)
+  return t ? `标题将自动取：${t}` : '正文留空时无法记录'
+})
+
+const DRAFT_KEY_PREFIX = 'xxdl-tools:record-draft:'
+interface RecordDraft {
+  title: string
+  content: string
+  type: ChangeType
 }
 function draftKey(id: string): string {
   return DRAFT_KEY_PREFIX + id
 }
-function readDraft(id: string): ChangeDraft | null {
+function readDraft(id: string): RecordDraft | null {
   try {
     const raw = window.localStorage.getItem(draftKey(id))
     if (!raw) return null
-    const p = JSON.parse(raw) as Partial<ChangeDraft>
+    const p = JSON.parse(raw) as Partial<RecordDraft>
     if (typeof p.title !== 'string' && typeof p.content !== 'string') return null
     return {
       title: typeof p.title === 'string' ? p.title : '',
       content: typeof p.content === 'string' ? p.content : '',
-      type: (p.type ?? 'other') as ChangeType,
-      sortOrder: Number(p.sortOrder) || 0
+      type: (p.type ?? 'other') as ChangeType
     }
   } catch {
     return null
   }
 }
-function writeDraft(id: string, data: ChangeDraft): void {
+function writeDraft(id: string, data: RecordDraft): void {
   try {
     window.localStorage.setItem(draftKey(id), JSON.stringify(data))
   } catch {
@@ -773,15 +768,7 @@ function clearDraft(id: string): void {
   }
 }
 let draftTimer: ReturnType<typeof setTimeout> | null = null
-let pendingDraft: { id: string; data: ChangeDraft } | null = null
-function snapshotDraft(): ChangeDraft {
-  return {
-    title: changeForm.title,
-    content: changeForm.content,
-    type: changeForm.type,
-    sortOrder: changeForm.sortOrder
-  }
-}
+let pendingDraft: { id: string; data: RecordDraft } | null = null
 function flushDraftSave(): void {
   if (draftTimer) {
     clearTimeout(draftTimer)
@@ -794,11 +781,9 @@ function flushDraftSave(): void {
 }
 function scheduleDraftSave(): void {
   const id = selected.value?.id
-  // 编辑弹窗复用 changeForm，不要把它写进「新建草稿」
-  if (!id || changeEditing.value) return
-  const data = snapshotDraft()
+  if (!id) return
+  const data: RecordDraft = { title: record.title, content: record.content, type: record.type }
   if (!data.title && !data.content) {
-    // 空草稿不落盘，避免出现无意义的空记录
     if (draftTimer) {
       clearTimeout(draftTimer)
       draftTimer = null
@@ -811,23 +796,16 @@ function scheduleDraftSave(): void {
   if (draftTimer) clearTimeout(draftTimer)
   draftTimer = setTimeout(flushDraftSave, 400)
 }
-function restoreDraft(id: string): void {
-  const d = readDraft(id)
-  if (d) Object.assign(changeForm, d)
-  else
-    Object.assign(changeForm, {
-      title: '',
-      content: '',
-      type: 'other',
-      sortOrder: store.changes.value.length
-    })
-}
 watch(
-  () => [changeForm.title, changeForm.content, changeForm.type, changeForm.sortOrder],
+  () => [record.title, record.content, record.type],
   () => scheduleDraftSave()
 )
-/** 清空记录表单并移除当前工作项的草稿（记录成功 / 手动「清空」） */
-function resetChangeForm(): void {
+
+function restoreDraft(id: string): void {
+  const d = readDraft(id)
+  Object.assign(record, d ?? { title: '', content: '', type: 'other' as ChangeType })
+}
+function clearRecord(): void {
   if (draftTimer) {
     clearTimeout(draftTimer)
     draftTimer = null
@@ -835,93 +813,133 @@ function resetChangeForm(): void {
   pendingDraft = null
   const id = selected.value?.id
   if (id) clearDraft(id)
-  Object.assign(changeForm, {
-    title: '',
-    content: '',
-    type: 'other',
-    sortOrder: store.changes.value.length
-  })
-  // 聚焦模式记录成功后保持光标，继续写下一条
-  void nextTick(() => createEditorRef.value?.focus())
+  Object.assign(record, { title: '', content: '', type: 'other' as ChangeType })
 }
-function startCreateChange(): void {
+function openRecord(focus = true): void {
   if (!selected.value) {
     notify('请先选中左侧工作项', 'info')
     return
   }
-  // 再次点击同一个入口即收起表单（仅列表模式使用）
-  if (createFormOpen.value) {
-    createFormOpen.value = false
+  if (!recordOpen.value) restoreDraft(selected.value.id)
+  recordOpen.value = true
+  if (focus) void nextTick(() => recordEditorRef.value?.focus())
+}
+function closeRecord(): void {
+  flushDraftSave()
+  recordOpen.value = false
+  // 聚焦模式的全部意义就是这块编辑器，收起即回列表模式，避免出现空白主区
+  if (isFocus.value) {
+    layoutMode.value = 'list'
+    persistLayoutPref()
+  }
+}
+
+async function submitRecord(): Promise<void> {
+  const w = selected.value
+  if (!w || recordSaving.value) return
+  const content = record.content
+  if (!content.trim()) {
+    notify('正文为空，无法记录', 'info')
     return
   }
-  changeEditing.value = null
-  changeOpen.value = false
-  restoreDraft(selected.value.id) // 有草稿则恢复，无草稿则清空
-  createFormOpen.value = true
-  void nextTick(() => createEditorRef.value?.focus())
-}
-function startEditChange(c: WorkItemChange): void {
-  createFormOpen.value = false
-  changeEditing.value = c
-  Object.assign(changeForm, {
-    title: c.title,
-    content: c.content,
-    type: c.type,
-    sortOrder: c.sortOrder
-  })
-  changeOpen.value = true
-}
-/** 关闭编辑弹窗：丢弃弹窗内复用 changeForm 的临时改动，恢复该工作项的独立草稿 */
-function onChangeModalClose(): void {
-  changeOpen.value = false
-  changeEditing.value = null
-  if (selected.value) restoreDraft(selected.value.id)
-}
-/** 切换工作项：先把旧工作项草稿落盘，再恢复新工作项草稿，两个编辑器都不丢内容 */
-watch(
-  () => selected.value?.id,
-  (id) => {
-    createFormOpen.value = false
-    changeOpen.value = false
-    changeEditing.value = null
-    flushDraftSave() // pendingDraft 自带旧工作项 id，不会串项
-    if (id) restoreDraft(id)
-    inlinePreview.value = false
-    v1Preview.value = false
-  },
-  { immediate: true }
-)
-async function submitChange(): Promise<void> {
-  // 标题可留空：只记录内容也是一条有效的重要迭代
-  if (!selected.value || changeSaving.value) return
-  changeSaving.value = true
+  recordSaving.value = true
   try {
     const draft: WorkItemChangeDraft = {
-      title: changeForm.title.trim(),
-      content: changeForm.content,
-      type: changeForm.type,
-      sortOrder: Number(changeForm.sortOrder) || 0
+      title: autoTitle.value.slice(0, 200),
+      content,
+      type: record.type,
+      sortOrder: store.changes.value.length
     }
-    const res = changeEditing.value
-      ? await store.updateChange(changeEditing.value.id, draft)
-      : await store.createChange(selected.value.id, draft)
+    const res = await store.createChange(w.id, draft)
     if (res.ok) {
-      notify(changeEditing.value ? '迭代已更新' : '已记录重要迭代')
-      if (changeEditing.value) {
-        changeOpen.value = false
-        changeEditing.value = null
-      } else {
-        // 记录成功：清掉该工作项草稿；列表模式收起表单，聚焦模式清空输入继续写下一条
-        resetChangeForm()
-        if (!isFocus.value) createFormOpen.value = false
-      }
+      notify('已记录一条提示词')
+      clearRecord()
+      recordOpen.value = false
+      void nextTick(() => {
+        const first = visibleEntries.value[0]
+        if (first) activeId.value = first.id
+      })
     } else notify(res.error ?? '保存失败', 'error')
   } finally {
-    changeSaving.value = false
+    recordSaving.value = false
   }
 }
+
+// ——— 行内编辑（v1 走 promptText 自动保存；v2+ 走 editForm） ———
+
+const editSaving = ref(false)
+const editEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
+const editForm = reactive<{ title: string; content: string; type: ChangeType }>({
+  title: '',
+  content: '',
+  type: 'other'
+})
+/** v-for 内的编辑器用函数式 ref 取实例：字符串 ref 在列表中会被数组化 */
+function setPromptEditorRef(el: unknown): void {
+  promptEditorRef.value = (el as InstanceType<typeof PromptEditor> | null) ?? null
+}
+function setEditEditorRef(el: unknown): void {
+  editEditorRef.value = (el as InstanceType<typeof PromptEditor> | null) ?? null
+}
+function changeOf(id: string): WorkItemChange | null {
+  return store.changes.value.find((c) => c.id === id) ?? null
+}
+function startEditEntry(e: PromptEntry): void {
+  editingId.value = e.id
+  expandedId.value = null
+  activeId.value = e.id
+  if (e.kind === 'initial') {
+    suppressPromptWatch = true
+    promptText.value = selected.value?.prompt ?? ''
+    void nextTick(() => {
+      suppressPromptWatch = false
+      promptEditorRef.value?.focus()
+    })
+    return
+  }
+  Object.assign(editForm, { title: e.title, content: e.content, type: e.type })
+  void nextTick(() => editEditorRef.value?.focus())
+}
+function cancelEditEntry(): void {
+  editingId.value = null
+}
+async function submitEntryEdit(): Promise<void> {
+  const id = editingId.value
+  if (!id || editSaving.value) return
+  if (id === V1_ID) {
+    await savePrompt()
+    editingId.value = null
+    return
+  }
+  editSaving.value = true
+  try {
+    const draft: WorkItemChangeDraft = {
+      title: editForm.title.trim(),
+      content: editForm.content,
+      type: editForm.type,
+      sortOrder: changeOf(id)?.sortOrder ?? 0
+    }
+    const res = await store.updateChange(id, draft)
+    if (res.ok) {
+      notify('迭代已更新')
+      editingId.value = null
+    } else notify(res.error ?? '保存失败', 'error')
+  } finally {
+    editSaving.value = false
+  }
+}
+
+// ——— 删除 ———
+
 const pendingRemove = ref<WorkItemChange | null>(null)
 const removing = ref(false)
+function requestRemove(e: PromptEntry): void {
+  if (e.kind === 'initial') {
+    notify('初始提示词属于工作项本体，不能单独删除', 'info')
+    return
+  }
+  pendingRemove.value = changeOf(e.id)
+}
 async function confirmRemoveChange(): Promise<void> {
   const c = pendingRemove.value
   if (!c || removing.value) return
@@ -930,12 +948,158 @@ async function confirmRemoveChange(): Promise<void> {
     const res = await store.deleteChange(c.id)
     if (res.ok) {
       notify('迭代已删除')
+      if (editingId.value === c.id) editingId.value = null
+      if (expandedId.value === c.id) expandedId.value = null
       pendingRemove.value = null
     } else notify(res.error ?? '删除失败', 'error')
   } finally {
     removing.value = false
   }
 }
+
+// ——— 选中片段 → 插入到记录条（选完即浮出按钮，不依赖展开或拖拽） ———
+
+const selVisible = ref(false)
+const selText = ref('')
+const selVer = ref('')
+const selPos = reactive({ x: 0, y: 0 })
+
+/**
+ * 读取当前选区：只认提示词列表内的选区（编辑器 / 记录条里选区不算）。
+ * 版本号优先取 data-ver，兜底取行首的 vN 文本，避免结构微调后按钮不再出现。
+ */
+/**
+ * 读取当前选区：只认提示词列表内的选区（编辑器 / 记录条里选区不算）。
+ * 版本号优先取 data-ver，兜底取行首的 vN 文本。
+ */
+function readSelection(): void {
+  try {
+    const s = window.getSelection()
+    const text = s?.toString() ?? ''
+    if (!text.trim() || !s || !s.rangeCount) {
+      selVisible.value = false
+      return
+    }
+    const range = s.getRangeAt(0)
+    const node = range.commonAncestorContainer
+    const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node) as HTMLElement | null
+    if (!el || !el.closest('.tk-rec-list') || el.closest('.tk-rec-edit') || el.closest('.tk-rec-bar')) {
+      selVisible.value = false
+      return
+    }
+    const verEl =
+      (el.closest('[data-ver]') as HTMLElement | null) ??
+      (el.closest('.tk-rec-row')?.querySelector('.tk-rec-ver') as HTMLElement | null)
+    selText.value = text
+    selVer.value = (verEl?.dataset.ver ?? verEl?.textContent ?? '').trim()
+    // 按钮固定在选区上方；顶部放不下时翻到选区下方
+    const rect = range.getBoundingClientRect()
+    const btnW = 104
+    const btnH = 26
+    const gap = 8
+    let y = rect.top - btnH - gap
+    if (y < gap) y = Math.min(window.innerHeight - btnH - gap, rect.bottom + gap)
+    const centerX = rect.left + rect.width / 2
+    selPos.x = Math.min(window.innerWidth - btnW - gap, Math.max(gap, centerX - btnW / 2))
+    selPos.y = y
+    selVisible.value = true
+  } catch {
+    selVisible.value = false
+  }
+}
+function onSelectionChange(): void {
+  readSelection()
+}
+/** 鼠标松开兜底：某些情况下 selectionchange 不触发（例如同一位置重复划选） */
+function onDocMouseUp(): void {
+  readSelection()
+}
+/** 键盘划选兜底（Shift + 方向键） */
+function onDocKeyUp(e: KeyboardEvent): void {
+  if (e.key === 'Shift' || e.key.startsWith('Arrow')) readSelection()
+}
+onMounted(() => {
+  document.addEventListener('selectionchange', onSelectionChange)
+  document.addEventListener('mouseup', onDocMouseUp)
+  document.addEventListener('keyup', onDocKeyUp)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('selectionchange', onSelectionChange)
+  document.removeEventListener('mouseup', onDocMouseUp)
+  document.removeEventListener('keyup', onDocKeyUp)
+})
+
+/** 插入片段：浮动「插入 ↑」按钮与快捷键 I 共用 */
+function insertSnippet(raw: string, label = ''): void {
+  const text = raw.replace(/^\s+|\s+$/g, '')
+  if (!text) return
+  openRecord(true)
+  void nextTick(() => {
+    const ed = recordEditorRef.value
+    // 原样插入，不额外补换行（用户要求）；光标处直接拼接
+    if (ed) ed.insertText(text)
+    else record.content += text
+    notify(`已插入 ${text.length} 字符${label ? ` · ${label}` : ''}`)
+  })
+}
+function insertSelection(): void {
+  insertSnippet(selText.value, selVer.value ? `来自 ${selVer.value}` : '片段')
+  selVisible.value = false
+}
+/** 点行选中后直接把整条插入记录条（鼠标不划选时的入口） */
+function insertEntry(e: PromptEntry): void {
+  activeId.value = e.id
+  insertSnippet(e.content, `来自 v${e.version}`)
+}
+
+function onRecordKeydown(e: KeyboardEvent): void {
+  const list = visibleEntries.value
+  if (!list.length) return
+  const idx = list.findIndex((x) => x.id === activeId.value)
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const next = Math.min(list.length - 1, Math.max(0, idx + (e.key === 'ArrowDown' ? 1 : -1)))
+    activeId.value = list[next].id
+    void nextTick(() => {
+      document.querySelector(`[data-entry="${list[next].id}"]`)?.scrollIntoView({ block: 'nearest' })
+    })
+    return
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    const cur = list.find((x) => x.id === activeId.value)
+    if (cur) void copyText(cur.content)
+    return
+  }
+  if (e.key === 'i' || e.key === 'I') {
+    if (selText.value) insertSelection()
+    return
+  }
+  if (e.key === 'e' || e.key === 'E') {
+    const cur = list.find((x) => x.id === activeId.value)
+    if (cur) startEditEntry(cur)
+    return
+  }
+  if (e.key === 'Delete') {
+    const cur = list.find((x) => x.id === activeId.value)
+    if (cur) requestRemove(cur)
+  }
+}
+
+/** 切换工作项：收起展开/编辑态，草稿按工作项落盘与恢复 */
+watch(
+  () => selected.value?.id,
+  (id) => {
+    editingId.value = null
+    expandedId.value = null
+    recordOpen.value = false
+    flushDraftSave()
+    if (id) restoreDraft(id)
+    // 聚焦模式下切工作项要立刻回到编辑态，否则主区域会空出来
+    if (isFocus.value) void nextTick(() => openRecord(false))
+  },
+  { immediate: true }
+)
 
 // ——— 删除工作项 ———
 
@@ -991,25 +1155,22 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="tk-head-actions">
-        <!-- 布局模式切换：一键在「列表」与「聚焦编辑」间切换 -->
         <div class="tk-mode-switch" role="group" aria-label="布局模式">
           <button
             :class="{ active: !isFocus }"
-            title="左工作项列表 + 右提示词记录，适合切换与对比"
+            title="左工作项 + 右侧记录条与提示词列表，适合翻找"
             @click="setMode('list')"
           >
             <UIcon name="i-heroicons-squares-2x2" :size="14" />列表模式
           </button>
           <button
             :class="{ active: isFocus }"
-            title="提示词编辑器占满主区域，适合专注撰写"
+            title="记录编辑器撑满主区域，适合写长提示词"
             @click="setMode('focus')"
           >
             <UIcon name="i-heroicons-pencil-square" :size="14" />聚焦编辑
           </button>
         </div>
-
-        <!-- 列表模式：编辑任务 + 任务状态快捷切换（保持原样） -->
         <template v-if="!isFocus">
           <button class="tk-btn" @click="startEditTask">编辑任务</button>
           <div class="tk-status-switch">
@@ -1019,34 +1180,22 @@ onBeforeUnmount(() => {
             </select>
           </div>
         </template>
-
-        <!-- 聚焦模式：只保留当前工作项下拉（状态 / 记录提示词按钮已取消，编辑器常驻） -->
-        <template v-else>
-          <div class="tk-focus-item">
-            <label>当前工作项</label>
-            <select
-              class="tk-select"
-              :value="selected?.id ?? ''"
-              :disabled="!focusItemOptions.length"
-              @change="onFocusItemChange"
-            >
-              <option v-if="!focusItemOptions.length" value="">暂无工作项</option>
-              <option v-for="o in focusItemOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-            <button
-              v-if="!focusItemOptions.length"
-              class="tk-btn primary sm"
-              title="为该任务新建工作项"
-              @click="startCreateItem"
-            >
-              <UIcon name="i-heroicons-plus" :size="12" />新建工作项
-            </button>
-          </div>
-        </template>
+        <div v-else class="tk-focus-item">
+          <label>当前工作项</label>
+          <select
+            class="tk-select"
+            :value="selected?.id ?? ''"
+            :disabled="!focusItemOptions.length"
+            @change="onFocusItemChange"
+          >
+            <option v-if="!focusItemOptions.length" value="">暂无工作项</option>
+            <option v-for="o in focusItemOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </div>
       </div>
     </div>
 
-    <!-- 列表模式：左工作项 / 右提示词记录；聚焦模式：左栏隐藏、提示词占满 -->
+    <!-- 列表模式：左工作项 / 右提示词记录；聚焦模式：左栏隐藏、编辑器撑满 -->
     <div class="tk-grid" :class="{ 'is-focus': isFocus }">
       <section v-if="!isFocus" class="tk-pane">
         <div class="tk-pane-head">
@@ -1116,235 +1265,189 @@ onBeforeUnmount(() => {
         <div class="tk-pane-foot">↑↓ 键切换选中项 · 点击卡片查看右侧提示词记录</div>
       </section>
 
-      <section class="tk-pane">
+      <section class="tk-pane tk-rec-pane" :class="{ 'is-focus': isFocus }">
         <div class="tk-pane-head">
-          <h3>{{ isFocus ? '提示词' : '提示词记录' }}</h3>
-          <div class="tk-pane-head-tools">
-            <span>{{ isFocus ? '编辑器 / 历史 均可折叠' : '仅保存首条与重要迭代' }}</span>
-            <div v-if="selected" class="tk-font-ctrl" title="Ctrl / ⌘ + 滚轮可快速缩放字号">
-              <span class="tk-font-label">字号</span>
-              <button
-                class="tk-font-btn"
-                :disabled="editorFontSize <= EDITOR_FONT_MIN"
-                title="缩小字号"
-                @click="stepFontSize(-1)"
-              >A-</button>
-              <span class="tk-font-value">{{ editorFontSize }}px</span>
-              <button
-                class="tk-font-btn"
-                :disabled="editorFontSize >= EDITOR_FONT_MAX"
-                title="放大字号"
-                @click="stepFontSize(1)"
-              >A+</button>
-              <button class="tk-font-reset" title="恢复默认字号" @click="resetFontSize">重置</button>
+          <h3>提示词记录</h3>
+          <div class="tk-pane-head-right">
+            <span>{{ visibleEntries.length }} / {{ entries.length }} 条</span>
+            <button class="tk-btn primary sm" @click="openRecord()">
+              <UIcon name="i-heroicons-plus" :size="12" />记录一条
+            </button>
+          </div>
+        </div>
+
+        <!-- 记录条：折叠成一行占位，展开才是编辑器 -->
+        <div class="tk-rec" :class="{ 'is-open': recordOpen }">
+          <div v-if="!recordOpen" class="tk-rec-bar" @click="openRecord()">
+            <UIcon name="i-heroicons-clipboard-document" :size="14" />
+            <span>粘贴或输入提示词，Enter 保存…（选中下方文字可插入到这里）</span>
+            <span class="tk-kbd">Ctrl V · Enter</span>
+          </div>
+          <div v-else class="tk-rec-body">
+            <PromptEditor
+              ref="recordEditorRef"
+              v-model="record.content"
+              :font-size="editorFontSize"
+              :assets="mentionAssets"
+              :scope="unbound ? 'public' : 'project'"
+              placeholder="粘贴一段提示词，或直接输入。首行会自动成为标题（可改）。"
+              :status="recordSaving ? '保存中…' : '草稿自动保留'"
+              @save="submitRecord"
+              @font-resize="stepFontSize"
+              @open-phrases="openBridge('insert', 'record')"
+            />
+            <div class="tk-rec-meta">
+              <input
+                v-model="record.title"
+                class="tk-input"
+                placeholder="标题（自动取首行，可留空）"
+                maxlength="200"
+                @keydown.enter.prevent="submitRecord"
+              />
+              <select v-model="record.type" class="tk-select">
+                <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+              </select>
+              <span class="tk-rec-hint">{{ recordTitleHint }}</span>
+              <div class="tk-rec-btns">
+                <button class="tk-btn sm" @click="closeRecord">收起</button>
+                <button class="tk-btn primary sm" :disabled="recordSaving" @click="submitRecord">保存并记录</button>
+              </div>
             </div>
           </div>
         </div>
+
+        <!-- 聚焦模式：记录列表收成一条折叠栏，把面积留给编辑器 -->
+        <button
+          v-if="isFocus"
+          class="tk-rec-toggle"
+          :class="{ open: listOpen }"
+          @click="toggleList"
+        >
+          <UIcon
+            :name="listOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
+            :size="14"
+          />
+          <span class="tk-rec-toggle-title">提示词记录 · {{ visibleEntries.length }} 条</span>
+          <span class="tk-rec-toggle-action">{{ listOpen ? '收起' : '展开' }}</span>
+        </button>
+
+        <div v-show="!isFocus || listOpen" class="tk-rec-list-wrap">
+        <div class="tk-rec-tools">
+          <input v-model="query" class="tk-input" placeholder="搜索内容 / 标题 / 分类…" />
+          <select v-model="sortBy" class="tk-select">
+            <option v-for="o in ENTRY_SORT_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </div>
+
         <div v-if="!selected" class="tk-empty" style="padding: 40px 12px">
-          {{ isFocus ? '还没有工作项，创建后即可在此编辑提示词。' : '选中左侧工作项后，在此查看提示词版本记录。' }}
-          <div v-if="isFocus" class="sub" style="margin-top: 10px">
-            <button class="tk-btn primary sm" @click="startCreateItem">新建工作项</button>
-          </div>
+          选中左侧工作项后，在此记录与翻找提示词。
         </div>
-        <div v-else class="tk-timeline" :class="{ 'is-focus': isFocus }">
-          <!-- 列表模式新增入口：点击就地向下展开输入表单（非弹窗），下方列表不动；
-               聚焦模式编辑器常驻，由下方折叠栏控制，不再需要入口按钮 -->
+
+        <div v-else class="tk-rec-list" tabindex="0" @keydown="onRecordKeydown">
           <div
-            v-if="!isFocus"
-            class="tk-pv dashed"
-            :class="{ 'is-open': createFormOpen }"
-            @click="startCreateChange"
+            v-for="e in visibleEntries"
+            :key="e.id"
+            class="tk-rec-row"
+            :class="{
+              'is-active': activeId === e.id,
+              'is-expanded': expandedId === e.id,
+              'is-editing': editingId === e.id
+            }"
+            :data-entry="e.id"
+            @click="activeId = e.id"
           >
-            <UIcon :name="createFormOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-plus'" :size="15" />
-            {{ createFormOpen ? '收起输入表单' : '记录下一版重要迭代（普通试错不入库）' }}
-          </div>
+            <div class="tk-rec-head" @dblclick.stop="toggleExpand(e)">
+              <span class="tk-rec-ver">v{{ e.version }}</span>
+              <span class="tk-rec-title" :class="{ 'is-untitled': !e.title }">{{ e.title || '未命名迭代' }}</span>
+              <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
+              <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
+              <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
+              <div class="tk-rec-acts">
+                <button class="tk-btn ghost xs" @click.stop="copyText(e.content)">复制</button>
+                <button class="tk-btn ghost xs" @click.stop="insertEntry(e)">插入</button>
+                <button class="tk-btn ghost xs" @click.stop="toggleExpand(e)">
+                  {{ expandedId === e.id ? '收起' : '展开全文' }}
+                </button>
+                <button class="tk-btn ghost xs" @click.stop="startEditEntry(e)">编辑</button>
+                <button
+                  v-if="e.kind === 'change'"
+                  class="tk-btn ghost xs danger"
+                  @click.stop="requestRemove(e)"
+                >删除</button>
+              </div>
+            </div>
 
-          <!-- 聚焦模式 · 区块一：提示词编辑器（可折叠，默认展开，占满主区域） -->
-          <button
-            v-if="isFocus"
-            class="tk-history-toggle"
-            :class="{ open: editorOpen }"
-            @click="toggleEditor"
-          >
-            <UIcon
-              :name="editorOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
-              :size="15"
-            />
-            <span class="tk-history-toggle-title">提示词编辑器</span>
-            <span class="tk-history-toggle-sub">{{ selected?.title ?? '' }} · 写下这一版提示词</span>
-            <span class="tk-history-toggle-action">{{ editorOpen ? '收起' : '展开' }}</span>
-          </button>
+            <!-- 摘要：预截断 200 字符；本身即可划选（不必先展开），划选后直接浮出「插入 ↑」 -->
+            <div
+              v-if="expandedId !== e.id && editingId !== e.id"
+              class="tk-rec-sum"
+              :data-ver="'v' + e.version"
+            >
+              {{ e.summary || '（空内容）' }}
+            </div>
 
-          <!-- 记录表单（两布局共用一份 DOM）：列表模式点击入口就地展开，聚焦模式随编辑器区折叠 -->
-          <div v-if="isFocus ? editorOpen : createFormOpen" class="tk-pv tk-inline-form">
-            <div class="tk-form">
-              <!-- 主输入区：强调（展开即聚焦，视觉重心） -->
-              <div class="tk-field tk-inline-main">
-                <label><UIcon name="i-heroicons-document-text" :size="13" />内容 / 优化记录</label>
-                <div class="tk-md-switch" role="group" aria-label="编辑或预览">
-                  <button :class="{ active: !inlinePreview }" @click="inlinePreview = false">编辑</button>
-                  <button :class="{ active: inlinePreview }" @click="inlinePreview = true">预览</button>
-                </div>
+            <!-- 展开全文：只读、可选中（摘要被截断时看全用） -->
+            <div
+              v-if="expandedId === e.id && editingId !== e.id"
+              class="tk-full"
+              :data-ver="'v' + e.version"
+            >{{ e.content || '（空内容）' }}</div>
+
+            <!-- 行内编辑 -->
+            <div v-if="editingId === e.id" class="tk-rec-edit">
+              <template v-if="e.kind === 'initial'">
                 <PromptEditor
-                  v-show="!inlinePreview"
-                  ref="createEditorRef"
-                  v-model="changeForm.content"
-                  :font-size="editorFontSize"
-                  :assets="mentionAssets"
-                  :scope="unbound ? 'public' : 'project'"
-                  placeholder="记录结论、原因或最终确认的方案……（支持 Markdown，Ctrl / ⌘ + 滚轮缩放字号）"
-                  :status="changeSaving ? '保存中…' : '草稿自动保留'"
-                  @save="submitChange"
-                  @font-resize="stepFontSize"
-                  @open-phrases="openBridge('insert', 'inline')"
-                />
-                <div
-                  v-if="inlinePreview"
-                  class="tk-md-preview is-editor"
-                  :style="{ fontSize: editorFontSize + 'px' }"
-                  @wheel="onEditorWheel"
-                  v-html="inlinePreviewHtml"
-                />
-              </div>
-
-              <!-- 聚焦模式：可选信息可折叠，默认收起，只突出上方内容输入框 -->
-              <button
-                v-if="isFocus"
-                class="tk-meta-toggle"
-                :class="{ open: metaOpen }"
-                @click="toggleMeta"
-              >
-                <UIcon
-                  :name="metaOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
-                  :size="13"
-                />
-                可选信息 · 标题 / 分类 / 排序
-                <span>{{ metaOpen ? '收起' : '展开' }}</span>
-              </button>
-
-              <!-- 元信息：弱化（可留空，不影响主输入）；聚焦模式由上面开关控制 -->
-              <div v-show="!isFocus || metaOpen" class="tk-inline-meta">
-                <div v-if="!isFocus" class="tk-inline-meta-title">可选信息 · 均可留空</div>
-                <div class="tk-field">
-                  <label>标题</label>
-                  <input
-                    v-model="changeForm.title"
-                    class="tk-input"
-                    placeholder="可留空"
-                    maxlength="200"
-                    @keydown.enter.prevent="submitChange"
-                  />
-                </div>
-                <div class="tk-field">
-                  <label>分类</label>
-                  <select v-model="changeForm.type" class="tk-select">
-                    <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-                  </select>
-                </div>
-                <div class="tk-field">
-                  <label>排序值</label>
-                  <input v-model.number="changeForm.sortOrder" type="number" min="0" class="tk-input" />
-                </div>
-              </div>
-            </div>
-            <div class="tk-inline-form-actions">
-              <span>工作项：{{ selected?.title }} · 草稿自动保留 · 支持 Markdown</span>
-              <div class="tk-inline-form-btns">
-                <button v-if="!isFocus" class="tk-btn sm" @click="createFormOpen = false">取消</button>
-                <button v-else class="tk-btn sm" @click="resetChangeForm">清空</button>
-                <button class="tk-btn primary sm" :disabled="changeSaving" @click="submitChange">记录迭代</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 聚焦模式 · 区域二：提示词历史可折叠，默认收起；v1 初始提示词也收在本区 -->
-          <button
-            v-if="isFocus"
-            class="tk-history-toggle"
-            :class="{ open: historyOpen }"
-            @click="toggleHistory"
-          >
-            <UIcon
-              :name="historyOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'"
-              :size="15"
-            />
-            <span class="tk-history-toggle-title">提示词历史 · {{ orderedChanges.length + 1 }} 条记录</span>
-            <span class="tk-history-toggle-sub">含 v1 初始提示词与 {{ orderedChanges.length }} 条重要迭代</span>
-            <span class="tk-history-toggle-action">{{ historyOpen ? '收起' : '展开' }}</span>
-          </button>
-
-          <!-- 提示词历史：v2+ 迭代倒序 + v1 初始提示词沉底（两布局共用同一份 DOM）。
-               列表模式常显、v1 沉在时间线末尾；聚焦模式随折叠栏收起，展开时独立滚动。 -->
-          <div v-show="!isFocus || historyOpen" class="tk-history-block">
-            <div v-for="entry in orderedChanges" :key="entry.change.id" class="tk-pv">
-              <div class="tk-pv-head">
-                <span class="tk-pv-ver">v{{ entry.version }}</span>
-                <span class="tk-pv-badge iter">重要迭代</span>
-                <span class="tk-pv-time">{{ formatDateTime(entry.change.createdAt) }}</span>
-              </div>
-              <div class="tk-pv-title">
-                <span :class="{ 'tk-pv-untitled': !entry.change.title }">
-                  {{ entry.change.title || '未命名迭代' }}
-                </span>
-                <span class="tk-chip">{{ CHANGE_TYPE_LABELS[entry.change.type] }}</span>
-              </div>
-              <div v-if="entry.change.content" class="tk-pv-content">{{ entry.change.content }}</div>
-              <div class="tk-pv-actions">
-                <button class="tk-btn ghost sm" @click="copyText(entry.change.content)">复制内容</button>
-                <button class="tk-btn ghost sm" @click="startEditChange(entry.change)">编辑</button>
-                <button class="tk-btn ghost sm danger" @click="pendingRemove = entry.change">删除</button>
-              </div>
-            </div>
-            <div v-if="isFocus && !orderedChanges.length" class="tk-history-empty">
-              暂无重要迭代，下方仅初始提示词
-            </div>
-
-            <!-- v1：初始提示词收回历史区，作为最早一版（手写主提示词，可编辑 / 复制 / 短语 / @ 提及）。
-                 列表模式下同一份 DOM 仍沉在时间线末尾，视觉与交互零回归。 -->
-            <div class="tk-pv tk-pv-init">
-              <div class="tk-pv-head">
-                <span class="tk-pv-ver">v1</span>
-                <span class="tk-pv-badge init">初始化提示词</span>
-                <span class="tk-pv-time">{{ formatDateTime(selected.updatedAt) }}</span>
-              </div>
-              <div class="tk-pv-title">{{ selected.title }}</div>
-              <div class="tk-prompt-wrap">
-                <div class="tk-md-switch" role="group" aria-label="编辑或预览">
-                  <button :class="{ active: !v1Preview }" @click="v1Preview = false">编辑</button>
-                  <button :class="{ active: v1Preview }" @click="v1Preview = true">预览</button>
-                </div>
-                <PromptEditor
-                  v-show="!v1Preview"
-                  ref="promptEditorRef"
+                  :ref="setPromptEditorRef"
                   v-model="promptText"
                   :font-size="editorFontSize"
                   :assets="mentionAssets"
                   :scope="unbound ? 'public' : 'project'"
-                  placeholder="在这里手写本次工作的完整提示词：开发目标、项目上下文、技术约束、代码位置引用……（支持 Markdown）"
+                  placeholder="工作项的初始提示词（自动保存）"
                   :status="promptSaving ? '保存中…' : promptDirty ? '有未保存修改' : '已自动保存'"
-                  @save="savePrompt"
+                  @save="submitEntryEdit"
                   @font-resize="stepFontSize"
-                  @open-phrases="openBridge('insert')"
+                  @open-phrases="openBridge('insert', 'v1')"
                 />
-                <div
-                  v-if="v1Preview"
-                  class="tk-md-preview"
-                  :style="{ fontSize: editorFontSize + 'px' }"
-                  @wheel="onEditorWheel"
-                  v-html="v1PreviewHtml"
+              </template>
+              <template v-else>
+                <div class="tk-rec-edit-meta">
+                  <input v-model="editForm.title" class="tk-input" placeholder="标题（可留空）" maxlength="200" />
+                  <select v-model="editForm.type" class="tk-select">
+                    <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+                  </select>
+                </div>
+                <PromptEditor
+                  :ref="setEditEditorRef"
+                  v-model="editForm.content"
+                  :font-size="editorFontSize"
+                  :assets="mentionAssets"
+                  :scope="unbound ? 'public' : 'project'"
+                  placeholder="记录结论、原因或最终确认的方案…"
+                  :status="editSaving ? '保存中…' : '编辑中'"
+                  @save="submitEntryEdit"
+                  @font-resize="stepFontSize"
+                  @open-phrases="openBridge('insert', 'edit')"
                 />
-              </div>
-              <div class="tk-prompt-hint">
-                输入 @ 检索{{ unbound ? '公共' : '本项目' }}资料 · 支持 Markdown · Ctrl / ⌘ + S 立即保存
-              </div>
-              <div class="tk-pv-actions">
-                <button class="tk-btn ghost sm" @click="copyPrompt">复制内容</button>
-                <button class="tk-btn ghost sm" @click="openBridge('insert')">插入短语</button>
-                <button class="tk-btn ghost sm" @click="openBridge('save')">存为短语</button>
-                <button class="tk-btn primary sm" :disabled="promptSaving || !promptDirty" @click="savePrompt">保存</button>
+              </template>
+              <div class="tk-rec-edit-acts">
+                <button class="tk-btn sm" @click="cancelEditEntry">取消</button>
+                <button
+                  class="tk-btn primary sm"
+                  :disabled="editSaving || promptSaving"
+                  @click="submitEntryEdit"
+                >保存</button>
               </div>
             </div>
           </div>
+
+          <div v-if="!visibleEntries.length" class="tk-empty" style="padding: 34px 12px">
+            {{ query ? '没有匹配的记录' : '还没有记录，点上方「记录一条」开始。' }}
+          </div>
+        </div>
+        </div>
+
+        <div class="tk-pane-foot">
+          直接划选任意文字即浮出「插入 ↑」 · 双击行头或点「展开全文」看全 · ↑↓ 选择 · Enter 复制 · I 插入片段 · E 编辑
         </div>
       </section>
     </div>
@@ -1423,39 +1526,6 @@ onBeforeUnmount(() => {
       </template>
     </ProjectModal>
 
-    <!-- 编辑重要迭代（保留弹窗；新建已改为时间线顶部就地展开表单） -->
-    <ProjectModal
-      :open="changeOpen"
-      title="编辑重要迭代"
-      :subtitle="selected ? `工作项：${selected.title}` : ''"
-      @close="onChangeModalClose"
-    >
-      <div class="tk-form">
-        <div class="tk-field">
-          <label>标题（可留空）</label>
-          <input v-model="changeForm.title" class="tk-input" placeholder="可留空，例如：增加用户状态筛选" maxlength="200" />
-        </div>
-        <div class="tk-field">
-          <label>分类</label>
-          <select v-model="changeForm.type" class="tk-select">
-            <option v-for="o in CHANGE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
-          </select>
-        </div>
-        <div class="tk-field">
-          <label>内容 / 优化记录</label>
-          <textarea v-model="changeForm.content" class="tk-textarea" rows="5" placeholder="记录结论、原因或最终确认的方案" />
-        </div>
-        <div class="tk-field">
-          <label>排序值</label>
-          <input v-model.number="changeForm.sortOrder" type="number" min="0" class="tk-input" />
-        </div>
-      </div>
-      <template #footer>
-        <button class="tk-btn" @click="onChangeModalClose">取消</button>
-        <button class="tk-btn primary" :disabled="changeSaving" @click="submitChange">保存修改</button>
-      </template>
-    </ProjectModal>
-
     <QuickPhraseBridge
       :open="bridgeOpen"
       :mode="bridgeMode"
@@ -1482,5 +1552,19 @@ onBeforeUnmount(() => {
       @close="pendingItem = null"
       @confirm="confirmRemoveItem"
     />
+    <!-- 选中片段后浮出的插入按钮：固定定位在选区上方，顶部放不下时翻到下方 -->
+    <Teleport to="body">
+      <button
+        v-if="selVisible"
+        class="tk-sel-btn"
+        :style="{ left: selPos.x + 'px', top: selPos.y + 'px' }"
+        title="插入到上方记录条的光标处"
+        @mousedown.prevent
+        @click="insertSelection"
+      >
+        插入 ↑ {{ selText.length }}
+      </button>
+    </Teleport>
+
   </div>
 </template>

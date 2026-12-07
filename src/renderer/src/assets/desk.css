@@ -34,6 +34,8 @@
   --ds-shadow-hover: 0 6px 20px rgba(16, 20, 28, 0.1);
   --ds-topbar-bg: rgba(244, 246, 248, 0.82);
   --ds-scroll-thumb: #c9cfda;
+  /* 编辑器选区底色：中性半透明，浅色下压住蓝底、保留文字对比 */
+  --ds-sel-bg: rgba(86, 96, 122, 0.22);
   --ds-grid: rgba(91, 99, 112, 0.13);
   --ds-track: rgba(91, 99, 112, 0.12);
 }
@@ -61,6 +63,7 @@
   --ds-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.35);
   --ds-topbar-bg: rgba(20, 24, 33, 0.82);
   --ds-scroll-thumb: #3a4457;
+  --ds-sel-bg: rgba(170, 180, 200, 0.26);
   --ds-grid: rgba(164, 174, 192, 0.13);
   --ds-track: rgba(164, 174, 192, 0.12);
 }
@@ -1841,6 +1844,9 @@
 .tk-pv.dashed.is-open { border-color: var(--ds-accent); color: var(--ds-accent); }
 /* 就地向下展开的输入表单（非弹窗），与下方列表卡片同宽 */
 .tk-inline-form { border-color: var(--ds-accent); background: var(--ds-panel); }
+/* 从「提示词历史」进入编辑：表单与来源卡片同时加一圈光晕，明确正在改哪一条 */
+.tk-inline-form.is-editing { box-shadow: 0 0 0 3px var(--ds-accent-soft); }
+.tk-pv.is-editing { border-color: var(--ds-accent); box-shadow: 0 0 0 3px var(--ds-accent-soft); }
 /* 主输入区：强调（面积更大、accent 边框、聚焦光晕、右下角字数） */
 .tk-inline-form .tk-inline-main { position: relative; }
 .tk-inline-form .tk-inline-main > label {
@@ -1910,6 +1916,13 @@
   border-top: 1px solid var(--ds-line-soft);
 }
 .tk-inline-form-actions > span { font-size: 10.5px; color: var(--ds-text-3); }
+.tk-inline-form-actions > .tk-inline-edit-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-accent);
+  font-weight: 600;
+}
 .tk-inline-form-btns { display: flex; gap: 8px; flex: none; }
 .tk-pv-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tk-pv-ver {
@@ -2509,3 +2522,252 @@
   .pe-toolbar { gap: 1px; padding: 5px 6px; }
   .pe-tool { min-width: 24px; padding: 0 5px; }
 }
+
+/* ==========================================================================
+   提示词记录（TaskWorkbench 重构 · 2026-12-07）
+   记录条 + 搜索 + 列表 + 片段插入。约束：
+   - 一层容器：记录条编辑器 / 行内编辑有边框，列表行无边框（分隔线 + 选中竖条）
+   - 摘要预截断（200 字符），行高不随正文长度变化
+   - 展开全文必须 user-select:text（全局默认 none，否则选不中）
+   ========================================================================== */
+
+/* 记录条：折叠一行占位 → 展开编辑器；同时是拖拽片段的落点 */
+.tk-rec { position: relative; flex: none; padding: 0 16px 10px; }
+.tk-rec-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px dashed var(--ds-line);
+  border-radius: 10px;
+  color: var(--ds-text-3);
+  font-size: 12.5px;
+  cursor: text;
+}
+.tk-rec-bar > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-rec-bar:hover { border-color: var(--ds-accent); color: var(--ds-text-2); }
+.tk-kbd { flex: none; font-family: var(--ds-mono); font-size: 10px; color: var(--ds-text-3); }
+.tk-rec-body {
+  border: 1px solid var(--ds-accent);
+  border-radius: 10px;
+  background: var(--ds-panel);
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+  overflow: hidden;
+}
+.tk-rec-body .pe-editor { min-height: 132px; }
+.tk-rec-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--ds-line-soft);
+}
+.tk-rec-meta .tk-input { flex: 1; min-width: 180px; max-width: 260px; height: 28px; font-size: 11.5px; }
+.tk-rec-meta .tk-select { height: 28px; font-size: 11.5px; }
+.tk-rec-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--ds-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-rec-btns { margin-left: auto; display: flex; gap: 6px; flex: none; }
+
+/* 搜索 / 排序 */
+.tk-rec-tools { display: flex; gap: 8px; padding: 0 16px 8px; flex: none; }
+.tk-rec-tools .tk-input { flex: 1; height: 32px; font-size: 12.5px; }
+.tk-rec-tools .tk-select { width: 118px; flex: none; height: 32px; font-size: 12px; }
+
+/* 列表：行无边框 */
+.tk-rec-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--ds-line-soft);
+  outline: none;
+}
+.tk-rec-row {
+  position: relative;
+  padding: 9px 12px 10px 14px;
+  border-bottom: 1px solid var(--ds-line-soft);
+  cursor: default;
+}
+.tk-rec-row:hover { background: var(--ds-panel-2); }
+.tk-rec-row.is-active { background: var(--ds-panel-2); }
+.tk-rec-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ds-accent);
+}
+.tk-rec-row.is-expanded,
+.tk-rec-row.is-editing { background: var(--ds-panel); }
+.tk-rec-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.tk-rec-ver {
+  min-width: 22px;
+  font-family: var(--ds-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ds-text-3);
+}
+.tk-rec-row.is-active .tk-rec-ver { color: var(--ds-accent); }
+.tk-rec-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ds-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tk-rec-title.is-untitled { color: var(--ds-text-3); font-weight: 400; font-style: italic; }
+.tk-rec-cat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--ds-text-3);
+}
+.tk-rec-cat::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ds-purple);
+}
+.tk-rec-len {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--ds-line-soft);
+  border-radius: 5px;
+  font-family: var(--ds-mono);
+  font-size: 10px;
+  color: var(--ds-text-3);
+}
+.tk-rec-len.is-long {
+  color: var(--ds-amber);
+  border-color: color-mix(in srgb, var(--ds-amber) 40%, transparent);
+}
+.tk-rec-time {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--ds-mono);
+  font-size: 10.5px;
+  color: var(--ds-text-3);
+}
+.tk-rec-acts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity 0.12s; }
+.tk-rec-acts .tk-btn.xs { padding: 3px 6px; }
+.tk-rec-row:hover .tk-rec-acts,
+.tk-rec-row.is-active .tk-rec-acts { opacity: 1; }
+.tk-rec-sum::selection { background: var(--ds-accent-soft); }
+.tk-rec-sum {
+  margin: 3px 0 0 30px;
+  user-select: text;
+  cursor: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ds-text-2);
+}
+
+/* 展开全文：只读、可选中（全局 user-select:none，这里必须显式打开） */
+.tk-full {
+  margin: 7px 0 2px 30px;
+  padding: 9px 11px;
+  max-height: 320px;
+  overflow: auto;
+  border-left: 2px solid var(--ds-line);
+  border-radius: 0 8px 8px 0;
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+  font-family: var(--ds-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.tk-full::selection { background: var(--ds-accent-soft); }
+
+/* 行内编辑 */
+.tk-rec-edit { margin: 7px 0 0 30px; }
+.tk-rec-edit-meta { display: flex; gap: 8px; margin-bottom: 6px; }
+.tk-rec-edit-meta .tk-input { flex: 1; height: 28px; font-size: 11.5px; }
+.tk-rec-edit-meta .tk-select { width: 120px; flex: none; height: 28px; font-size: 11.5px; }
+.tk-rec-edit .pe-editor { min-height: 180px; }
+.tk-rec-edit-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+
+/* 选中片段后的浮动插入按钮 */
+.tk-sel-btn {
+  position: fixed;
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ds-accent);
+  border-radius: 7px;
+  background: var(--ds-accent);
+  color: #fff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(79, 110, 247, 0.32);
+}
+.tk-sel-btn:hover { filter: brightness(1.06); }
+
+/* —— 聚焦编辑模式：记录编辑器撑满主区域，提示词列表折叠在下方 —— */
+.tk-rec-list-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.tk-rec-pane.is-focus .tk-rec { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tk-rec-pane.is-focus .tk-rec-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tk-rec-pane.is-focus .tk-rec-body .pe-root {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.tk-rec-pane.is-focus .tk-rec-body .pe-editor { flex: 1; min-height: 200px; }
+.tk-rec-pane.is-focus .tk-rec-list-wrap { flex: 1; min-height: 0; }
+
+/* 聚焦模式的列表折叠条（无框，避免再出现蓝描边胶囊） */
+.tk-rec-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  margin: 2px 0 0;
+  padding: 6px 16px;
+  border: 0;
+  border-top: 1px solid var(--ds-line-soft);
+  background: transparent;
+  color: var(--ds-text-3);
+  font-family: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.tk-rec-toggle:hover { background: var(--ds-panel-2); color: var(--ds-text-2); }
+.tk-rec-toggle-title { font-weight: 600; color: var(--ds-text-2); }
+.tk-rec-toggle-action { margin-left: auto; font-size: 11px; }
