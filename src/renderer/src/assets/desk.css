@@ -2777,7 +2777,7 @@
 .tk-rec-toggle:hover { background: var(--ds-panel-2); color: var(--ds-text-2); }
 .tk-rec-toggle-title { font-weight: 600; color: var(--ds-text-2); }
 .tk-rec-toggle-action { margin-left: auto; font-size: 11px; }
-﻿
+
 /* ==========================================================================
    下拉列表统一外观（2026-12-07）
    问题：4 套类（ds/tk/pd/pf）各自为政，大多是原生外观 —— 箭头颜色不随主题、
@@ -2854,7 +2854,8 @@ select.pf-select:hover {
   font-size: 11.5px;
   line-height: 1.4;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
+  /* 只过渡文字色：选中态的白底必须立刻切换，否则数据刷新期间会看到「白底卡在旧按钮」 */
+  transition: color 0.12s;
 }
 .tk-seg > button:hover:not(:disabled) { color: var(--ds-text); }
 .tk-seg > button.active {
@@ -2868,13 +2869,13 @@ select.pf-select:hover {
   outline: 2px solid var(--ds-accent-soft);
   outline-offset: 1px;
 }
-﻿
+
 /* —— 自研下拉（AppSelect）在各处的宽度约束：组件默认 width:100% 撑满 —— */
 .tk-pane-tools-select { width: 132px; flex: none; }
 .tk-wi-status-select { width: 78px; flex: none; }
 .tk-rec-type { width: 104px; flex: none; }
 .tk-rec-edit-type { width: 120px; flex: none; }
-﻿
+
 /* —— 工作项卡片状态：容器自带状态底色，内部自研下拉透明化并去掉重复箭头留白 —— */
 .tk-wi-status-wrap { padding: 1px 3px 1px 4px; }
 .tk-wi-status-wrap::after { content: none; }
@@ -2894,6 +2895,187 @@ select.pf-select:hover {
 .tk-wi-status-wrap .as-trigger:focus-visible,
 .tk-wi-status-wrap.is-open .as-trigger { border: 0; box-shadow: none; color: inherit; }
 .tk-wi-status-wrap .as-arrow { width: 9px; height: 9px; background-size: 9px 9px; opacity: 0.7; }
-﻿
+
 /* —— 任务头部：模块归属选择器（与标题同一行） —— */
 .tk-module-select { width: 132px; flex: none; }
+
+/* ——— 任务详情 v2：进度条 / 菜单 / 吸顶记录条 / 拖拽高度 / 全屏 ——— */
+
+/* 头部进度（由任务状态推导） */
+.tk-progress {
+  position: relative;
+  display: inline-block;
+  width: 96px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--ds-line-soft);
+  overflow: hidden;
+}
+.tk-progress > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--ds-accent);
+  transition: width 0.25s ease;
+}
+.tk-progress-num {
+  flex: none;
+  font-family: var(--ds-mono, monospace);
+  font-size: 11px;
+  color: var(--ds-text-3);
+}
+
+/* 图标按钮（头部 ⋯ / 行内 ⋯） */
+.tk-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text-2);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.tk-icon-btn:hover { background: var(--ds-panel-2); color: var(--ds-text); }
+.tk-icon-btn.active { background: var(--ds-panel-2); border-color: var(--ds-line); color: var(--ds-text); }
+.tk-icon-btn.sm { width: 22px; height: 22px; border-radius: 6px; }
+
+/* 下拉菜单（头部 / 行内共用） */
+.tk-menu-wrap { position: relative; display: inline-flex; flex: none; }
+.tk-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 120;
+  min-width: 168px;
+  padding: 4px;
+  border: 1px solid var(--ds-line);
+  border-radius: 10px;
+  background: var(--ds-panel);
+  box-shadow: 0 10px 28px rgba(16, 20, 28, 0.16), 0 2px 6px rgba(16, 20, 28, 0.08);
+}
+[data-theme='dark'] .tk-menu { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3); }
+.tk-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ds-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tk-menu-item:hover { background: var(--ds-panel-2); }
+.tk-menu-item.danger { color: var(--ds-danger, #e5484d); }
+.tk-menu-item.danger:hover { background: var(--ds-danger-soft, rgba(229, 72, 77, 0.1)); }
+
+/* 记录条吸顶：列表滚动时始终可写 */
+.tk-rec { position: sticky; top: 0; z-index: 40; }
+.tk-rec.is-open {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--ds-accent);
+  border-radius: 11px;
+  background: var(--ds-panel);
+  box-shadow: 0 6px 18px rgba(16, 20, 28, 0.08);
+}
+.tk-rec.is-open .tk-rec-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tk-rec.is-open .tk-rec-body > :first-child { flex: 1; min-height: 0; }
+
+/* 全屏编辑 */
+.tk-rec.is-full {
+  position: fixed;
+  inset: 12px;
+  z-index: 200;
+  height: auto !important;
+  box-shadow: 0 24px 60px rgba(16, 20, 28, 0.28);
+}
+
+/* 拖拽条 */
+.tk-rec-resizer {
+  position: relative;
+  height: 10px;
+  margin: 0 0 6px;
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tk-rec-resizer > i {
+  width: 44px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ds-line);
+  transition: background 0.15s, width 0.15s;
+}
+.tk-rec-resizer:hover > i { width: 64px; background: var(--ds-accent); }
+
+/* 行内菜单打开时抬高层级，避免被下一行盖住 */
+.tk-rec-row.is-menu { position: relative; z-index: 60; }
+
+/* 行内菜单：Teleport 到 body 后固定定位 */
+.tk-menu.tk-menu-fixed {
+  position: fixed;
+  z-index: 220;
+  min-width: 184px;
+}
+
+/* —— 记录条展开：只保留一层边框（容器），内部编辑器不再各自画框 —— */
+.tk-rec.is-open {
+  padding: 0;
+  border: 1px solid var(--ds-line);
+  border-radius: 11px;
+  background: var(--ds-panel);
+  box-shadow: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.tk-rec.is-open:focus-within {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+}
+.tk-rec.is-open .tk-rec-body {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.tk-rec.is-open .tk-rec-body .pe-root {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.tk-rec.is-open .tk-rec-body .pe-root:focus-within {
+  border: none;
+  box-shadow: none;
+}
+.tk-rec.is-open .pe-toolbar { border-bottom: 1px solid var(--ds-line-soft); }
+.tk-rec.is-open .tk-rec-meta { background: var(--ds-panel-2); border-radius: 0 0 11px 11px; }
+
+/* —— 行内编辑与记录条共用同一套外壳：编辑器在上，标题/类型/按钮在下 —— */
+.tk-rec-edit .tk-rec-meta {
+  margin-left: -30px;
+  padding-left: 30px;
+}
+.tk-rec-edit .pe-root {
+  height: auto;
+  min-height: 200px;
+}
+/* 行内编辑的 meta 行与记录条保持同一节奏：按钮右对齐、提示占位 */
+.tk-rec-edit .tk-rec-meta .tk-input { max-width: 260px; }

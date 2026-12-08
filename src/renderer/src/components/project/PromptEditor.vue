@@ -35,6 +35,8 @@ const props = withDefaults(
     readonly?: boolean
     /** 父级保存状态文案，显示在编辑器底部状态栏 */
     status?: string
+    /** 是否在工具栏显示「保存」按钮（父级已有底部主按钮时关掉，避免两个保存入口） */
+    showSave?: boolean
   }>(),
   {
     fontSize: 13,
@@ -42,7 +44,8 @@ const props = withDefaults(
     scope: 'project',
     placeholder: '',
     readonly: false,
-    status: ''
+    status: '',
+    showSave: true
   }
 )
 
@@ -521,7 +524,16 @@ defineExpose({ focus, refresh, getView, getSelectionText, insertText })
       <button type="button" class="pe-tool" title="插入快捷短语" @mousedown.prevent @click="emit('openPhrases')">短语</button>
       <button type="button" class="pe-tool" title="查找 / 替换（Ctrl / ⌘ + F）" @mousedown.prevent @click="view && openSearchPanel(view)">查找</button>
       <span class="pe-tool-spacer" />
-      <button type="button" class="pe-tool pe-tool-save" title="立即保存（Ctrl / ⌘ + S）" @mousedown.prevent @click="emit('save')">保存</button>
+      <button
+        v-if="showSave"
+        type="button"
+        class="pe-tool pe-tool-save"
+        title="立即保存（Ctrl / ⌘ + S）"
+        @mousedown.prevent
+        @click="emit('save')"
+      >
+        保存
+      </button>
     </div>
 
     <div ref="hostRef" class="pe-editor" />

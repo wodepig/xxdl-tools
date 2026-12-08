@@ -1,17 +1,18 @@
 <script setup lang="ts">
 /**
- * 任务详情（工作项层已扁平化，2026-12-08）。
+ * 任务详情（工作项层已扁平化；2026-12-08 第二版）。
  *
  * 结构：任务 → 提示词（一对多），任务可选归属「模块」。
  * 页面只做两件事：记录一条提示词、快速翻找/复制/插入历史提示词。
  *
- * 两种布局（偏好存 localStorage）：
- *   - 列表模式：记录条（折叠一行 / 展开编辑器）+ 搜索排序 + 提示词列表。
- *   - 聚焦编辑：记录条撑满主区域，提示词列表收成折叠栏（默认收起）。
+ * 本版相对上一版的改动（见 docs/plans/12）：
+ *   - 头部去重：状态只留分段控件（不再有 badge），「编辑任务」收进 ⋯ 菜单，模块下拉移入 meta 行；
+ *   - 行操作收敛：「展开全文」常驻，其余（插入 / 复制 / 编辑 / 另存为新记录 / 删除）收进 ⋯；
+ *   - 记录条吸顶，编辑器高度可拖拽，支持一键全屏（取消原来的「列表/聚焦」双模式）；
+ *   - 进度由任务状态推导（待开始 0 / 进行中 50 / 已完成 100 / 已取消 0），不手工填写。
  *
- * 提示词交互（沿用 v2.2）：
- *   - 列表行摘要即可划选，选中后浮出「插入 ↑ N」按钮（按钮在选区上方），插入到记录条光标处；
- *   - 行内「编辑」就地展开编辑器；「展开全文」看完整内容；「删除」二次确认；
+ * 提示词交互：
+ *   - 列表行摘要即可划选，选中后浮出「插入 ↑ N」按钮（在选区上方），插入到记录条光标处；
  *   - 键盘 ↑↓ 选择、Enter 复制、I 插入片段、E 编辑、Del 删除。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -31,11 +32,7 @@ import {
   formatDate,
   formatDateTime
 } from './form-utils'
-import {
-  WORK_STATUS_LABELS,
-  PRIORITY_LABELS,
-  CHANGE_TYPE_LABELS
-} from '../../../../shared/types/project'
+import { WORK_STATUS_LABELS, PRIORITY_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
 import type {
   ProjectTask,
   ProjectPrompt,
@@ -54,7 +51,6 @@ const store = useProjectStore()
 const { notify } = useToast()
 const router = useRouter()
 
-/** 点击项目名 → 返回该项目详情界面 */
 function openProject(): void {
   const pid = task.value?.projectId
   if (!pid) return
@@ -72,20 +68,37 @@ const unbound = computed(() => !task.value?.projectId)
 const scopeLabel = computed(() =>
   unbound.value ? '未绑定项目' : `所属项目：${project.value?.name ?? '未知项目'}`
 )
-/** @ 候选：绑定项目取该项目资料；未绑定取公共资料 */
 const mentionAssets = computed(() =>
   unbound.value
     ? store.publicAssets.value
     : store.assets.value.filter((a) => a.projectId === task.value?.projectId)
 )
 
+// ——— 进度：由任务状态推导（不手工填写） ———
+
+const STATUS_PROGRESS: Record<WorkStatus, number> = {
+  pending: 0,
+  in_progress: 50,
+  completed: 100,
+  cancelled: 0
+}
+const derivedProgress = computed(() => STATUS_PROGRESS[task.value?.status ?? 'pending'])
+
 // ——— 模块 ———
 
 const projectModules = computed(() => store.projectModules.value)
-const moduleOptions = computed(() => [
-  { value: '', label: '未归属模块' },
-  ...projectModules.value.map((m) => ({ value: m.id, label: m.name }))
-])
+const moduleOptions = computed(() => {
+  const list: { value: string; label: string }[] = [
+    { value: '', label: '未归属模块' },
+    ...projectModules.value.map((m) => ({ value: m.id, label: m.name }))
+  ]
+  const cur = task.value?.moduleId
+  // 模块被删或不属于当前项目：补一项占位，避免下拉显示成「请选择」
+  if (cur && !projectModules.value.some((m) => m.id === cur)) {
+    list.push({ value: cur, label: store.modules.value.find((m) => m.id === cur)?.name ?? '模块已失效' })
+  }
+  return list
+})
 const currentModule = computed(() =>
   task.value?.moduleId ? store.modules.value.find((m) => m.id === task.value?.moduleId) ?? null : null
 )
@@ -98,86 +111,102 @@ async function setModule(value: string | number): Promise<void> {
   moduleSaving.value = true
   try {
     const res = await store.updateTask(t.id, { moduleId: next })
-    notify(res.ok ? `模块已切换为「${next ? currentModule.value?.name ?? '未知模块' : '未归属'}」` : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+    notify(
+      res.ok
+        ? `模块已切换为「${next ? currentModule.value?.name ?? '未知模块' : '未归属'}」`
+        : res.error ?? '操作失败',
+      res.ok ? 'success' : 'error'
+    )
   } finally {
     moduleSaving.value = false
   }
 }
 
-// ——— 布局：列表模式 ↔ 聚焦编辑 ———
+// ——— 编辑器高度（拖拽 + localStorage） ———
 
-type LayoutMode = 'list' | 'focus'
-const LAYOUT_PREF_KEY = 'xxdl-tools:task-workbench-layout'
-interface LayoutPref {
-  mode: LayoutMode
-  /** 聚焦模式下提示词列表是否展开 */
-  listOpen: boolean
-}
-function readLayoutPref(): LayoutPref {
+const EDITOR_PREF_KEY = 'xxdl-tools:task-workbench-editor'
+const EDITOR_MIN = 160
+const EDITOR_MAX = 760
+const EDITOR_DEFAULT = 340
+function readEditorHeight(): number {
   try {
-    const raw = window.localStorage.getItem(LAYOUT_PREF_KEY)
+    const raw = window.localStorage.getItem(EDITOR_PREF_KEY)
     if (raw) {
-      const p = JSON.parse(raw) as Partial<LayoutPref>
-      return { mode: p.mode === 'focus' ? 'focus' : 'list', listOpen: p.listOpen === true }
+      const n = Number(JSON.parse(raw)?.height)
+      if (Number.isFinite(n)) return Math.min(EDITOR_MAX, Math.max(EDITOR_MIN, n))
     }
   } catch {
     // 忽略
   }
-  return { mode: 'list', listOpen: false }
+  return EDITOR_DEFAULT
 }
-const initialLayout = readLayoutPref()
-const layoutMode = ref<LayoutMode>(initialLayout.mode)
-const listOpen = ref(initialLayout.listOpen)
-const isFocus = computed(() => layoutMode.value === 'focus')
-function persistLayoutPref(): void {
+const editorHeight = ref(readEditorHeight())
+const recordFull = ref(false)
+function persistEditorHeight(): void {
   try {
-    window.localStorage.setItem(
-      LAYOUT_PREF_KEY,
-      JSON.stringify({ mode: layoutMode.value, listOpen: listOpen.value })
-    )
+    window.localStorage.setItem(EDITOR_PREF_KEY, JSON.stringify({ height: editorHeight.value }))
   } catch {
     // 忽略
   }
 }
-function setMode(mode: LayoutMode): void {
-  if (layoutMode.value === mode) return
-  layoutMode.value = mode
-  if (mode === 'focus') {
-    listOpen.value = false
-    openRecord(false)
-  }
-  persistLayoutPref()
+
+let resizing = false
+let resizeStartY = 0
+let resizeStartH = 0
+function startResize(e: MouseEvent): void {
+  resizing = true
+  resizeStartY = e.clientY
+  resizeStartH = editorHeight.value
+  document.body.style.cursor = 'ns-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('mousemove', onResizeMove)
+  window.addEventListener('mouseup', stopResize)
 }
-function toggleList(): void {
-  listOpen.value = !listOpen.value
-  persistLayoutPref()
+function onResizeMove(e: MouseEvent): void {
+  if (!resizing) return
+  const next = Math.min(EDITOR_MAX, Math.max(EDITOR_MIN, resizeStartH + (e.clientY - resizeStartY)))
+  editorHeight.value = next
+}
+function stopResize(): void {
+  if (!resizing) return
+  resizing = false
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  window.removeEventListener('mousemove', onResizeMove)
+  window.removeEventListener('mouseup', stopResize)
+  persistEditorHeight()
+}
+
+function toggleFull(): void {
+  recordFull.value = !recordFull.value
+  if (recordFull.value && !recordOpen.value) openRecord(false)
 }
 
 // ——— 提示词编辑器字号（Ctrl / ⌘ + 滚轮，localStorage 记忆） ———
 
-const EDITOR_FONT_KEY = 'xxdl-tools:prompt-editor-font'
-const EDITOR_FONT_MIN = 11
-const EDITOR_FONT_MAX = 22
-const EDITOR_FONT_DEFAULT = 13
+const FONT_KEY = 'xxdl-tools:prompt-editor-font'
+const FONT_MIN = 11
+const FONT_MAX = 22
+const FONT_DEFAULT = 13
 function readEditorFont(): number {
   try {
-    const n = Number(window.localStorage.getItem(EDITOR_FONT_KEY))
-    if (Number.isFinite(n) && n >= EDITOR_FONT_MIN && n <= EDITOR_FONT_MAX) return n
+    const n = Number(window.localStorage.getItem(FONT_KEY))
+    if (Number.isFinite(n) && n >= FONT_MIN && n <= FONT_MAX) return n
   } catch {
     // 忽略
   }
-  return EDITOR_FONT_DEFAULT
+  return FONT_DEFAULT
 }
 const editorFontSize = ref(readEditorFont())
 function persistEditorFont(): void {
   try {
-    window.localStorage.setItem(EDITOR_FONT_KEY, String(editorFontSize.value))
+    window.localStorage.setItem(FONT_KEY, String(editorFontSize.value))
   } catch {
     // 忽略
   }
 }
 function stepFontSize(delta: number): void {
-  const next = Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, editorFontSize.value + delta))
+  const next = Math.min(FONT_MAX, Math.max(FONT_MIN, editorFontSize.value + delta))
   if (next === editorFontSize.value) return
   editorFontSize.value = next
   persistEditorFont()
@@ -187,7 +216,7 @@ function stepFontSize(delta: number): void {
 
 interface PromptEntry {
   id: string
-  /** 展示序号：按时间正序编号，列表里显示 #N */
+  /** 展示序号：按创建时间正序编号，列表里显示 #N */
   index: number
   title: string
   content: string
@@ -235,10 +264,14 @@ function entryOf(p: ProjectPrompt, index: number): PromptEntry {
   }
 }
 
-/** 按创建时间正序编号，列表默认按最新在前展示 */
+/**
+ * 序号 #N 只按创建时间正序编号（时间即真相）。
+ * 不参与 sortOrder：历史数据里 sortOrder 可能重复（早期列表未加载时按 length 赋值），
+ * 一旦参与排序，就会出现「#2 比 #3 新」这种与时间矛盾的情况。
+ */
 const entries = computed<PromptEntry[]>(() => {
   const sorted = [...store.prompts.value].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
   )
   return sorted.map((p, i) => entryOf(p, i + 1))
 })
@@ -293,10 +326,48 @@ function formatLength(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 }
 
+// ——— 菜单（头部 ⋯ 与行内 ⋯ 共用一个开关） ———
+
+const openMenu = ref<'head' | string | null>(null)
+/** 行内菜单的目标行与固定定位坐标（菜单 Teleport 到 body，避免被列表 overflow 裁剪） */
+const menuEntry = ref<PromptEntry | null>(null)
+const menuPos = reactive({ left: 0, top: 0 })
+function toggleMenu(key: 'head' | string): void {
+  openMenu.value = openMenu.value === key ? null : key
+}
+function toggleRowMenu(e: PromptEntry, ev: MouseEvent): void {
+  if (openMenu.value === e.id) {
+    closeMenu()
+    return
+  }
+  const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  const w = 184
+  const h = 5 * 30 + 10
+  menuPos.left = Math.min(Math.max(8, rect.right - w), Math.max(8, window.innerWidth - w - 8))
+  menuPos.top = rect.bottom + 6 + h > window.innerHeight ? Math.max(8, rect.top - h - 6) : rect.bottom + 6
+  menuEntry.value = e
+  openMenu.value = e.id
+}
+function closeMenu(): void {
+  openMenu.value = null
+  menuEntry.value = null
+}
+function onDocClick(e: MouseEvent): void {
+  if (!openMenu.value) return
+  const t = e.target as HTMLElement | null
+  if (t?.closest('.tk-menu') || t?.closest('.tk-menu-trigger')) return
+  closeMenu()
+}
+onMounted(() => document.addEventListener('click', onDocClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
+
 // ——— 记录条 ———
 
 const recordOpen = ref(false)
 const recordSaving = ref(false)
+/** 刚展开的短暂窗口内禁用保存，避免「双击记录一条」的第二下落点误触保存 */
+const recordJustOpened = ref(false)
+let recordOpenTimer: ReturnType<typeof setTimeout> | null = null
 const recordEditorRef = ref<InstanceType<typeof PromptEditor> | null>(null)
 const record = reactive<{ title: string; content: string; type: ChangeType }>({
   title: '',
@@ -400,21 +471,30 @@ function openRecord(focus = true): void {
   const t = task.value
   if (!t) return
   if (!recordOpen.value) restoreDraft(t.id)
+  // 互斥：任何时刻只允许一个编辑器在界面上
+  editingId.value = null
   recordOpen.value = true
+  recordJustOpened.value = true
+  if (recordOpenTimer) clearTimeout(recordOpenTimer)
+  recordOpenTimer = setTimeout(() => {
+    recordJustOpened.value = false
+  }, 320)
   if (focus) void nextTick(() => recordEditorRef.value?.focus())
 }
 function closeRecord(): void {
   flushDraftSave()
   recordOpen.value = false
-  if (isFocus.value) {
-    layoutMode.value = 'list'
-    persistLayoutPref()
+  recordFull.value = false
+  recordJustOpened.value = false
+  if (recordOpenTimer) {
+    clearTimeout(recordOpenTimer)
+    recordOpenTimer = null
   }
 }
 
 async function submitRecord(): Promise<void> {
   const t = task.value
-  if (!t || recordSaving.value) return
+  if (!t || recordSaving.value || recordJustOpened.value) return
   const content = record.content
   if (!content.trim()) {
     notify('正文为空，无法记录', 'info')
@@ -434,6 +514,7 @@ async function submitRecord(): Promise<void> {
       notify('已记录一条提示词')
       clearRecord()
       recordOpen.value = false
+      recordFull.value = false
       void nextTick(() => {
         const first = visibleEntries.value[0]
         if (first) activeId.value = first.id
@@ -460,6 +541,14 @@ function setEditEditorRef(el: unknown): void {
   editEditorRef.value = (el as InstanceType<typeof PromptEditor> | null) ?? null
 }
 function startEditEntry(e: PromptEntry): void {
+  closeMenu()
+  // 互斥：收起记录条（草稿先落盘），避免两个编辑器同时出现
+  if (recordOpen.value) {
+    flushDraftSave()
+    recordOpen.value = false
+    recordFull.value = false
+    recordJustOpened.value = false
+  }
   editingId.value = e.id
   expandedId.value = null
   activeId.value = e.id
@@ -491,11 +580,31 @@ async function submitEntryEdit(): Promise<void> {
   }
 }
 
+// ——— 另存为新记录（基于已有内容复制一条，改完保存即新条目） ———
+
+function duplicateEntry(e: PromptEntry): void {
+  closeMenu()
+  const t = task.value
+  if (!t) return
+  flushDraftSave()
+  editingId.value = null
+  recordOpen.value = true
+  recordFull.value = false
+  Object.assign(record, {
+    title: (e.title || `#${e.index}`) + '（副本）',
+    content: e.content,
+    type: e.type
+  })
+  notify(`已复制 #${e.index} 到记录条，修改后点「保存并记录」`)
+  void nextTick(() => recordEditorRef.value?.focus())
+}
+
 // ——— 删除 ———
 
 const pendingRemove = ref<ProjectPrompt | null>(null)
 const removing = ref(false)
 function requestRemove(e: PromptEntry): void {
+  closeMenu()
   pendingRemove.value = promptOf(e.id)
 }
 async function confirmRemovePrompt(): Promise<void> {
@@ -564,15 +673,24 @@ function onDocMouseUp(): void {
 function onDocKeyUp(e: KeyboardEvent): void {
   if (e.key === 'Shift' || e.key.startsWith('Arrow')) readSelection()
 }
+function onGlobalKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape') {
+    if (openMenu.value) closeMenu()
+    else if (recordFull.value) recordFull.value = false
+  }
+}
 onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange)
   document.addEventListener('mouseup', onDocMouseUp)
   document.addEventListener('keyup', onDocKeyUp)
+  document.addEventListener('keydown', onGlobalKeydown)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelectionChange)
   document.removeEventListener('mouseup', onDocMouseUp)
   document.removeEventListener('keyup', onDocKeyUp)
+  document.removeEventListener('keydown', onGlobalKeydown)
+  stopResize()
 })
 
 function insertSnippet(raw: string, label = ''): void {
@@ -581,7 +699,6 @@ function insertSnippet(raw: string, label = ''): void {
   openRecord(true)
   void nextTick(() => {
     const ed = recordEditorRef.value
-    // 原样插入，不额外补换行
     if (ed) ed.insertText(text)
     else record.content += text
     notify(`已插入 ${text.length} 字符${label ? ` · ${label}` : ''}`)
@@ -592,6 +709,7 @@ function insertSelection(): void {
   selVisible.value = false
 }
 function insertEntry(e: PromptEntry): void {
+  closeMenu()
   activeId.value = e.id
   insertSnippet(e.content, `来自 #${e.index}`)
 }
@@ -679,6 +797,7 @@ const taskForm = reactive({
   endAt: ''
 })
 function startEditTask(): void {
+  closeMenu()
   const t = task.value
   if (!t) return
   Object.assign(taskForm, {
@@ -690,25 +809,35 @@ function startEditTask(): void {
   })
   taskOpen.value = true
 }
+function taskDraftOf(t: ProjectTask, overrides: Partial<ProjectTaskDraft> = {}): ProjectTaskDraft {
+  return {
+    projectId: t.projectId,
+    moduleId: t.moduleId,
+    title: t.title,
+    description: t.description,
+    status: t.status,
+    priority: t.priority,
+    progress: t.progress,
+    startAt: t.startAt,
+    endAt: t.endAt,
+    actualStartAt: t.actualStartAt,
+    actualEndAt: t.actualEndAt,
+    sortOrder: t.sortOrder,
+    ...overrides
+  }
+}
 async function submitTask(): Promise<void> {
   const t = task.value
   if (!t || taskSaving.value) return
   taskSaving.value = true
   try {
-    const draft: ProjectTaskDraft = {
-      projectId: t.projectId,
-      moduleId: t.moduleId,
+    const draft = taskDraftOf(t, {
       title: taskForm.title.trim(),
       description: taskForm.description,
       status: taskForm.status,
       priority: taskForm.priority,
-      progress: t.progress,
-      startAt: t.startAt,
-      endAt: dateInputToTs(taskForm.endAt),
-      actualStartAt: t.actualStartAt,
-      actualEndAt: t.actualEndAt,
-      sortOrder: t.sortOrder
-    }
+      endAt: dateInputToTs(taskForm.endAt)
+    })
     const res = await store.updateTask(t.id, draft)
     if (res.ok) {
       notify('任务已保存')
@@ -723,37 +852,25 @@ async function changeTaskStatus(next: WorkStatus): Promise<void> {
   if (!t || next === t.status || statusSaving.value) return
   statusSaving.value = true
   try {
-    const draft: ProjectTaskDraft = {
-      projectId: t.projectId,
-      moduleId: t.moduleId,
-      title: t.title,
-      description: t.description,
-      status: next,
-      priority: t.priority,
-      progress: t.progress,
-      startAt: t.startAt,
-      endAt: t.endAt,
-      actualStartAt: t.actualStartAt,
-      actualEndAt: t.actualEndAt,
-      sortOrder: t.sortOrder
-    }
-    const res = await store.updateTask(t.id, draft)
+    const res = await store.updateTask(t.id, taskDraftOf(t, { status: next }))
     if (!res.ok) notify(res.error ?? '状态更新失败', 'error')
   } finally {
     statusSaving.value = false
   }
 }
 
-/** 切换任务时收起展开/编辑态，草稿按任务落盘与恢复 */
 watch(
   () => task.value?.id,
-  (id) => {
+  async (id) => {
     editingId.value = null
     expandedId.value = null
     recordOpen.value = false
+    recordFull.value = false
+    openMenu.value = null
     flushDraftSave()
+    // 关键：切换/进入任务时把提示词载入 store（否则列表恒为空，首次保存后才“冒出来”）
+    await store.selectTask(id ?? null)
     if (id) restoreDraft(id)
-    if (isFocus.value) void nextTick(() => openRecord(false))
   },
   { immediate: true }
 )
@@ -770,13 +887,22 @@ onBeforeUnmount(() => {
   </div>
 
   <div v-else class="tk-detail">
-    <!-- 任务信息头：项目 / 模块 / 状态 / 提示词计数 -->
+    <!-- 任务信息头：标题 + 进度（推导）+ 状态；meta 行放项目 / 模块 / 优先级 / 截止 / 计数 -->
     <div class="tk-head">
       <div class="tk-head-icon">{{ task.title.slice(0, 2) }}</div>
       <div class="tk-head-main">
         <div class="tk-head-title-row">
           <h2>{{ task.title }}</h2>
-          <span class="tk-badge" :class="'tk-s-' + task.status">{{ WORK_STATUS_LABELS[task.status] }}</span>
+          <span class="tk-progress" :title="`进度由任务状态推导（${WORK_STATUS_LABELS[task.status]}）`">
+            <i :style="{ width: derivedProgress + '%' }" />
+          </span>
+          <span class="tk-progress-num">{{ derivedProgress }}%</span>
+        </div>
+        <div class="tk-head-meta">
+          <button v-if="!unbound" class="tk-project-link" title="返回项目详情" @click="openProject">
+            <UIcon name="i-heroicons-folder" :size="13" />{{ project?.name ?? '未知项目' }}
+          </button>
+          <span v-else><UIcon name="i-heroicons-folder" :size="13" />未绑定项目</span>
           <AppSelect
             v-if="!unbound"
             :model-value="task.moduleId ?? ''"
@@ -787,12 +913,6 @@ onBeforeUnmount(() => {
             aria-label="归属模块"
             @update:model-value="setModule"
           />
-        </div>
-        <div class="tk-head-meta">
-          <button v-if="!unbound" class="tk-project-link" title="返回项目详情" @click="openProject">
-            <UIcon name="i-heroicons-folder" :size="13" />{{ project?.name ?? '未知项目' }}
-          </button>
-          <span v-else><UIcon name="i-heroicons-folder" :size="13" />未绑定项目</span>
           <span><UIcon name="i-heroicons-flag" :size="13" />优先级 {{ PRIORITY_LABELS[task.priority] }}</span>
           <span><UIcon name="i-heroicons-clock" :size="13" />截止 {{ formatDate(task.endAt) }}</span>
           <span><UIcon name="i-heroicons-document-text" :size="13" />{{ entries.length }} 条提示词</span>
@@ -800,190 +920,212 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="tk-head-actions">
-        <div class="tk-mode-switch" role="group" aria-label="布局模式">
+        <div class="tk-seg" role="group" aria-label="任务状态">
           <button
-            :class="{ active: !isFocus }"
-            title="记录条 + 提示词列表，适合翻找"
-            @click="setMode('list')"
+            v-for="o in WORK_STATUS_OPTIONS"
+            :key="o.value"
+            :class="{ active: task.status === o.value }"
+            :aria-pressed="task.status === o.value"
+            @click="changeTaskStatus(o.value)"
           >
-            <UIcon name="i-heroicons-squares-2x2" :size="14" />列表模式
-          </button>
-          <button
-            :class="{ active: isFocus }"
-            title="记录编辑器撑满主区域，适合写长提示词"
-            @click="setMode('focus')"
-          >
-            <UIcon name="i-heroicons-pencil-square" :size="14" />聚焦编辑
+            {{ o.label }}
           </button>
         </div>
-        <template v-if="!isFocus">
-          <button class="tk-btn" @click="startEditTask">编辑任务</button>
-          <div class="tk-seg" role="group" aria-label="任务状态">
-            <button
-              v-for="o in WORK_STATUS_OPTIONS"
-              :key="o.value"
-              :class="{ active: task.status === o.value }"
-              :aria-pressed="task.status === o.value"
-              :disabled="statusSaving"
-              @click="changeTaskStatus(o.value)"
-            >
-              {{ o.label }}
+        <div class="tk-menu-wrap">
+          <button
+            class="tk-icon-btn tk-menu-trigger"
+            :class="{ active: openMenu === 'head' }"
+            title="更多操作"
+            aria-haspopup="menu"
+            @click.stop="toggleMenu('head')"
+          >
+            <UIcon name="i-heroicons-ellipsis-horizontal" :size="16" />
+          </button>
+          <div v-if="openMenu === 'head'" class="tk-menu" role="menu">
+            <button class="tk-menu-item" role="menuitem" @click="startEditTask">
+              <UIcon name="i-heroicons-pencil-square" :size="13" />编辑任务
+            </button>
+            <button class="tk-menu-item" role="menuitem" @click="closeMenu(); toggleFull()">
+              <UIcon :name="recordFull ? 'i-heroicons-arrows-pointing-in' : 'i-heroicons-arrows-pointing-out'" :size="13" />
+              {{ recordFull ? '退出全屏' : '编辑器全屏' }}
             </button>
           </div>
-        </template>
+        </div>
       </div>
     </div>
 
-    <!-- 提示词：记录条 + 搜索 + 列表（单栏） -->
-    <div class="tk-grid" :class="{ 'is-focus': isFocus }">
-      <section class="tk-pane tk-rec-pane" :class="{ 'is-focus': isFocus }">
-        <div class="tk-pane-head">
-          <h3>提示词</h3>
-          <div class="tk-pane-head-right">
-            <span>{{ visibleEntries.length }} / {{ entries.length }} 条</span>
-            <button class="tk-btn primary sm" @click="openRecord()">
-              <UIcon name="i-heroicons-plus" :size="12" />记录一条
-            </button>
-          </div>
+    <!-- 提示词：吸顶记录条 + 搜索排序 + 列表 -->
+    <section class="tk-pane tk-rec-pane">
+      <div class="tk-pane-head">
+        <h3>提示词</h3>
+        <div class="tk-pane-head-right">
+          <span>{{ visibleEntries.length }} / {{ entries.length }} 条</span>
+          <button class="tk-btn primary sm" type="button" @click="openRecord()">
+            <UIcon name="i-heroicons-plus" :size="12" />记录一条
+          </button>
         </div>
+      </div>
 
-        <!-- 记录条：折叠一行占位，展开才是编辑器 -->
-        <div class="tk-rec" :class="{ 'is-open': recordOpen }">
-          <div v-if="!recordOpen" class="tk-rec-bar" @click="openRecord()">
-            <UIcon name="i-heroicons-clipboard-document" :size="14" />
-            <span>粘贴或输入提示词，Enter 保存…（选中下方文字可插入到这里）</span>
-            <span class="tk-kbd">Ctrl V · Enter</span>
-          </div>
-          <div v-else class="tk-rec-body">
-            <PromptEditor
-              ref="recordEditorRef"
-              v-model="record.content"
-              :font-size="editorFontSize"
-              :assets="mentionAssets"
-              :scope="unbound ? 'public' : 'project'"
-              placeholder="粘贴一段提示词，或直接输入。首行会自动成为标题（可改）。"
-              :status="recordSaving ? '保存中…' : '草稿自动保留'"
-              @save="submitRecord"
-              @font-resize="stepFontSize"
-              @open-phrases="openBridge('insert', 'record')"
+      <!-- 记录条：折叠一行占位，展开才是编辑器；高度可拖拽，支持全屏 -->
+      <div
+        class="tk-rec"
+        :class="{ 'is-open': recordOpen, 'is-full': recordFull }"
+        :style="recordOpen && !recordFull ? { height: editorHeight + 'px' } : undefined"
+      >
+        <div v-if="!recordOpen" class="tk-rec-bar" @click="openRecord()">
+          <UIcon name="i-heroicons-clipboard-document" :size="14" />
+          <span>粘贴或输入提示词，Enter 保存…（选中下方文字可插入到这里）</span>
+          <span class="tk-kbd">Ctrl V · Enter</span>
+        </div>
+        <div v-else class="tk-rec-body">
+          <PromptEditor
+            ref="recordEditorRef"
+            v-model="record.content"
+            :font-size="editorFontSize"
+            :assets="mentionAssets"
+            :scope="unbound ? 'public' : 'project'"
+            placeholder="粘贴一段提示词，或直接输入。首行会自动成为标题（可改）。"
+            :status="recordSaving ? '保存中…' : '草稿自动保留'"
+            :show-save="false"
+            @save="submitRecord"
+            @font-resize="stepFontSize"
+            @open-phrases="openBridge('insert', 'record')"
+          />
+          <div class="tk-rec-meta">
+            <input
+              v-model="record.title"
+              class="tk-input"
+              placeholder="标题（自动取首行，可留空）"
+              maxlength="200"
+              @keydown.enter.prevent="submitRecord"
             />
-            <div class="tk-rec-meta">
-              <input
-                v-model="record.title"
-                class="tk-input"
-                placeholder="标题（自动取首行，可留空）"
-                maxlength="200"
-                @keydown.enter.prevent="submitRecord"
-              />
-              <AppSelect v-model="record.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-type" />
-              <span class="tk-rec-hint">{{ recordTitleHint }}</span>
-              <div class="tk-rec-btns">
-                <button class="tk-btn sm" @click="closeRecord">收起</button>
-                <button class="tk-btn primary sm" :disabled="recordSaving" @click="submitRecord">保存并记录</button>
-              </div>
+            <AppSelect v-model="record.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-type !w-[104px] shrink-0" />
+            <span class="tk-rec-hint">{{ recordTitleHint }}</span>
+            <div class="tk-rec-btns">
+              <button class="tk-btn sm" type="button" title="全屏编辑（Esc 退出）" @click="toggleFull">
+                {{ recordFull ? '退出全屏' : '全屏' }}
+              </button>
+              <button class="tk-btn sm" @click="closeRecord">收起</button>
+              <button
+                class="tk-btn primary sm"
+                type="button"
+                :disabled="recordSaving || recordJustOpened || !record.content.trim()"
+                @click="submitRecord"
+              >
+                保存并记录
+              </button>
             </div>
           </div>
         </div>
+      </div>
+      <div
+        v-if="recordOpen && !recordFull"
+        class="tk-rec-resizer"
+        title="拖动调整编辑器高度"
+        @mousedown.prevent="startResize"
+      >
+        <i />
+      </div>
 
-        <button v-if="isFocus" class="tk-rec-toggle" :class="{ open: listOpen }" @click="toggleList">
-          <UIcon :name="listOpen ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-right'" :size="14" />
-          <span class="tk-rec-toggle-title">提示词列表 · {{ visibleEntries.length }} 条</span>
-          <span class="tk-rec-toggle-action">{{ listOpen ? '收起' : '展开' }}</span>
-        </button>
+      <div class="tk-rec-tools">
+        <input v-model="query" class="tk-input" placeholder="搜索内容 / 标题 / 分类 / 序号…" />
+        <div class="tk-seg" role="group" aria-label="排序方式">
+          <button
+            v-for="o in ENTRY_SORT_OPTIONS"
+            :key="o.value"
+            :class="{ active: sortBy === o.value }"
+            :aria-pressed="sortBy === o.value"
+            @click="sortBy = o.value"
+          >
+            {{ o.label }}
+          </button>
+        </div>
+      </div>
 
-        <div v-show="!isFocus || listOpen" class="tk-rec-list-wrap">
-          <div class="tk-rec-tools">
-            <input v-model="query" class="tk-input" placeholder="搜索内容 / 标题 / 分类…" />
-            <div class="tk-seg" role="group" aria-label="排序方式">
+      <div class="tk-rec-list" tabindex="0" @keydown="onRecordKeydown">
+        <div
+          v-for="e in visibleEntries"
+          :key="e.id"
+          class="tk-rec-row"
+          :class="{
+            'is-active': activeId === e.id,
+            'is-expanded': expandedId === e.id,
+            'is-editing': editingId === e.id,
+            'is-menu': openMenu === e.id
+          }"
+          :data-entry="e.id"
+          @click="activeId = e.id"
+        >
+          <div class="tk-rec-head" @dblclick.stop="toggleExpand(e)">
+            <span class="tk-rec-ver">#{{ e.index }}</span>
+            <span class="tk-rec-title" :class="{ 'is-untitled': !e.title }">{{ e.title || '未命名提示词' }}</span>
+            <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
+            <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
+            <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
+            <div class="tk-rec-acts">
+              <button class="tk-btn ghost xs" @click.stop="toggleExpand(e)">
+                {{ expandedId === e.id ? '收起' : '展开全文' }}
+              </button>
               <button
-                v-for="o in ENTRY_SORT_OPTIONS"
-                :key="o.value"
-                :class="{ active: sortBy === o.value }"
-                :aria-pressed="sortBy === o.value"
-                @click="sortBy = o.value"
+                class="tk-icon-btn sm tk-menu-trigger"
+                :class="{ active: openMenu === e.id }"
+                title="更多操作"
+                aria-haspopup="menu"
+                @click.stop="toggleRowMenu(e, $event)"
               >
-                {{ o.label }}
+                <UIcon name="i-heroicons-ellipsis-horizontal" :size="15" />
               </button>
             </div>
           </div>
 
-          <div class="tk-rec-list" tabindex="0" @keydown="onRecordKeydown">
-            <div
-              v-for="e in visibleEntries"
-              :key="e.id"
-              class="tk-rec-row"
-              :class="{
-                'is-active': activeId === e.id,
-                'is-expanded': expandedId === e.id,
-                'is-editing': editingId === e.id
-              }"
-              :data-entry="e.id"
-              @click="activeId = e.id"
-            >
-              <div class="tk-rec-head" @dblclick.stop="toggleExpand(e)">
-                <span class="tk-rec-ver">#{{ e.index }}</span>
-                <span class="tk-rec-title" :class="{ 'is-untitled': !e.title }">{{ e.title || '未命名提示词' }}</span>
-                <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
-                <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
-                <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
-                <div class="tk-rec-acts">
-                  <button class="tk-btn ghost xs" @click.stop="copyText(e.content)">复制</button>
-                  <button class="tk-btn ghost xs" @click.stop="insertEntry(e)">插入</button>
-                  <button class="tk-btn ghost xs" @click.stop="toggleExpand(e)">
-                    {{ expandedId === e.id ? '收起' : '展开全文' }}
-                  </button>
-                  <button class="tk-btn ghost xs" @click.stop="startEditEntry(e)">编辑</button>
-                  <button class="tk-btn ghost xs danger" @click.stop="requestRemove(e)">删除</button>
-                </div>
+          <div v-if="expandedId !== e.id && editingId !== e.id" class="tk-rec-sum">
+            {{ e.summary || '（空内容）' }}
+          </div>
+
+          <div
+            v-if="expandedId === e.id && editingId !== e.id"
+            class="tk-full"
+            :data-ver="'#' + e.index"
+          >{{ e.content || '（空内容）' }}</div>
+
+          <div v-if="editingId === e.id" class="tk-rec-edit">
+            <PromptEditor
+              :ref="setEditEditorRef"
+              v-model="editForm.content"
+              :font-size="editorFontSize"
+              :assets="mentionAssets"
+              :scope="unbound ? 'public' : 'project'"
+              placeholder="记录结论、原因或最终确认的方案…"
+              :status="editSaving ? '保存中…' : '编辑中'"
+              :show-save="false"
+              @save="submitEntryEdit"
+              @font-resize="stepFontSize"
+              @open-phrases="openBridge('insert', 'edit')"
+            />
+            <div class="tk-rec-meta">
+              <input v-model="editForm.title" class="tk-input" placeholder="标题（可留空）" maxlength="200" />
+              <AppSelect v-model="editForm.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-type !w-[104px] shrink-0" />
+              <span class="tk-rec-hint">编辑中 · 修改后点右侧保存</span>
+              <div class="tk-rec-btns">
+                <button class="tk-btn sm" type="button" @click="cancelEditEntry">取消</button>
+                <button class="tk-btn primary sm" type="button" :disabled="editSaving" @click="submitEntryEdit">
+                  保存
+                </button>
               </div>
-
-              <div v-if="expandedId !== e.id && editingId !== e.id" class="tk-rec-sum">
-                {{ e.summary || '（空内容）' }}
-              </div>
-
-              <div
-                v-if="expandedId === e.id && editingId !== e.id"
-                class="tk-full"
-                :data-ver="'#' + e.index"
-              >{{ e.content || '（空内容）' }}</div>
-
-              <div v-if="editingId === e.id" class="tk-rec-edit">
-                <div class="tk-rec-edit-meta">
-                  <input v-model="editForm.title" class="tk-input" placeholder="标题（可留空）" maxlength="200" />
-                  <AppSelect v-model="editForm.type" :options="CHANGE_TYPE_OPTIONS" size="sm" class="tk-rec-edit-type" />
-                </div>
-                <PromptEditor
-                  :ref="setEditEditorRef"
-                  v-model="editForm.content"
-                  :font-size="editorFontSize"
-                  :assets="mentionAssets"
-                  :scope="unbound ? 'public' : 'project'"
-                  placeholder="记录结论、原因或最终确认的方案…"
-                  :status="editSaving ? '保存中…' : '编辑中'"
-                  @save="submitEntryEdit"
-                  @font-resize="stepFontSize"
-                  @open-phrases="openBridge('insert', 'edit')"
-                />
-                <div class="tk-rec-edit-acts">
-                  <button class="tk-btn sm" @click="cancelEditEntry">取消</button>
-                  <button class="tk-btn primary sm" :disabled="editSaving" @click="submitEntryEdit">保存</button>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="!visibleEntries.length" class="tk-empty" style="padding: 34px 12px">
-              {{ query ? '没有匹配的提示词' : '还没有提示词，点上方「记录一条」开始。' }}
             </div>
           </div>
         </div>
 
-        <div class="tk-pane-foot">
-          直接划选任意文字即浮出「插入 ↑」 · 双击行头或点「展开全文」看全 · ↑↓ 选择 · Enter 复制 · I 插入片段 · E 编辑
+        <div v-if="!visibleEntries.length" class="tk-empty" style="padding: 34px 12px">
+          {{ query ? '没有匹配的提示词' : '还没有提示词，点上方「记录一条」开始。' }}
         </div>
-      </section>
-    </div>
+      </div>
 
-    <!-- 任务编辑弹层 -->
+      <div class="tk-pane-foot">
+        划选任意文字即浮出「插入 ↑」 · 双击行头或「展开全文」看全 · ↑↓ 选择 · Enter 复制 · I 插入片段 · E 编辑 · 拖动记录条下沿改高度
+      </div>
+    </section>
+
     <ProjectModal :open="taskOpen" title="编辑任务" :subtitle="scopeLabel" @close="taskOpen = false">
       <div class="tk-form">
         <div class="tk-field">
@@ -1033,7 +1175,33 @@ onBeforeUnmount(() => {
       @confirm="confirmRemovePrompt"
     />
 
-    <!-- 选中片段后浮出的插入按钮：固定定位在选区上方，顶部放不下时翻到下方 -->
+    <!-- 行内菜单：Teleport 到 body + fixed，避免被列表滚动容器裁剪 -->
+    <Teleport to="body">
+      <div
+        v-if="openMenu && openMenu !== 'head' && menuEntry"
+        class="tk-menu tk-menu-fixed"
+        :style="{ left: menuPos.left + 'px', top: menuPos.top + 'px' }"
+        role="menu"
+      >
+        <button class="tk-menu-item" role="menuitem" @click.stop="insertEntry(menuEntry)">
+          <UIcon name="i-heroicons-arrow-up-tray" :size="13" />插入到记录条
+        </button>
+        <button class="tk-menu-item" role="menuitem" @click.stop="closeMenu(); copyText(menuEntry.content)">
+          <UIcon name="i-heroicons-clipboard" :size="13" />复制全文
+        </button>
+        <button class="tk-menu-item" role="menuitem" @click.stop="startEditEntry(menuEntry)">
+          <UIcon name="i-heroicons-pencil" :size="13" />编辑
+        </button>
+        <button class="tk-menu-item" role="menuitem" @click.stop="duplicateEntry(menuEntry)">
+          <UIcon name="i-heroicons-document-duplicate" :size="13" />另存为新记录
+        </button>
+        <button class="tk-menu-item danger" role="menuitem" @click.stop="requestRemove(menuEntry)">
+          <UIcon name="i-heroicons-trash" :size="13" />删除
+        </button>
+      </div>
+    </Teleport>
+
+    <!-- 选中片段后浮出的插入按钮 -->
     <Teleport to="body">
       <button
         v-if="selVisible"

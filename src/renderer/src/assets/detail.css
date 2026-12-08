@@ -564,7 +564,7 @@
   .pd-doc-grid { grid-template-columns: 1fr; }
   .pd-kanban { grid-template-columns: 1fr; }
 }
-﻿
+
 /* ——— 模块 Tab（2026-12-08 扁平化新增） ——— */
 .pd-color-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pd-color-dot {
