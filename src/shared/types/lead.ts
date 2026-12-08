@@ -114,10 +114,10 @@ export const PROJECT_DICT_SEED: ProjectDictSeed[] = [
   { type: 'project_tag', code: '实验', label: '实验', icon: 'i-heroicons-beaker', sortOrder: 800 },
 
   // 资料库分类（分类）
-  { type: 'asset_category', code: 'business', label: '业务逻辑', icon: 'i-heroicons-briefcase', sortOrder: 100 },
-  { type: 'asset_category', code: 'field', label: '字段', icon: 'i-heroicons-list-bullet', sortOrder: 200 },
-  { type: 'asset_category', code: 'api', label: '接口', icon: 'i-heroicons-arrows-right-left', sortOrder: 300 },
-  { type: 'asset_category', code: 'config', label: '配置', icon: 'i-heroicons-cog-6-tooth', sortOrder: 400 },
+  { type: 'asset_category', code: 'role', label: '角色', icon: 'i-heroicons-user-circle', sortOrder: 100 },
+  { type: 'asset_category', code: 'rule', label: '规则', icon: 'i-heroicons-no-symbol', sortOrder: 200 },
+  { type: 'asset_category', code: 'format', label: '格式', icon: 'i-heroicons-document-text', sortOrder: 300 },
+  { type: 'asset_category', code: 'context', label: '上下文', icon: 'i-heroicons-book-open', sortOrder: 400 },
   { type: 'asset_category', code: 'other', label: '其他', icon: 'i-heroicons-ellipsis-horizontal-circle', sortOrder: 500 },
 
   // 资料库标签（标记）

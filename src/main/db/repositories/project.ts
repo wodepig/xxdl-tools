@@ -68,6 +68,7 @@ type ProjectRow = BaseRow & {
 type TaskRow = BaseRow & {
   project_id: string | null
   module_id: string | null
+  seq: number
   title: string
   description: string
   status: string
@@ -107,11 +108,9 @@ type AssetRow = BaseRow & {
   project_id: string | null
   label: string
   category: string
-  ref_path: string
-  ref_line_start: number | null
-  ref_line_end: number | null
+  content: string
   note: string
-  tags_json: string
+  use_count: number
 }
 
 // ——— 公共工具 ———
@@ -225,6 +224,7 @@ function toTask(r: TaskRow): ProjectTask {
     id: r.id,
     projectId: r.project_id,
     moduleId: r.module_id,
+    seq: r.seq,
     title: r.title,
     description: r.description,
     status: r.status as ProjectTask['status'],
@@ -278,12 +278,10 @@ function toAsset(r: AssetRow): ProjectAsset {
     projectId: r.project_id,
     label: r.label,
     category: r.category as ProjectAsset['category'],
-    refPath: r.ref_path,
-    refLineStart: r.ref_line_start,
-    refLineEnd: r.ref_line_end,
+    content: r.content,
     note: r.note,
-    tags: parseTags(r.tags_json),
     sortOrder: r.sort_order,
+    useCount: r.use_count,
     isArchived: !!r.is_archived,
     archivedAt: r.archived_at,
     isDeleted: !!r.is_deleted,
@@ -345,11 +343,8 @@ const ASSET_COLUMNS: Readonly<Record<keyof ProjectAssetDraft & string, string>> 
   projectId: 'project_id',
   label: 'label',
   category: 'category',
-  refPath: 'ref_path',
-  refLineStart: 'ref_line_start',
-  refLineEnd: 'ref_line_end',
+  content: 'content',
   note: 'note',
-  tags: 'tags_json',
   sortOrder: 'sort_order'
 }
 
@@ -493,13 +488,14 @@ export function getTask(id: string): ProjectTask | null {
 export function createTask(draft: ProjectTaskDraft): ProjectTask {
   const t = now()
   const id = newProjectId('tsk')
+  const seq = nextTaskSeq(draft.projectId)
   getDb()
     .prepare(
       `INSERT INTO project_task
        (id, project_id, module_id, title, description, status, priority, progress,
-        start_at, end_at, actual_start_at, actual_end_at, sort_order,
+        start_at, end_at, actual_start_at, actual_end_at, sort_order, seq,
         is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
@@ -515,18 +511,41 @@ export function createTask(draft: ProjectTaskDraft): ProjectTask {
       draft.actualStartAt,
       draft.actualEndAt,
       draft.sortOrder,
+      seq,
       t,
       t
     )
   return getTask(id)!
 }
 
+/** 项目内序号：取同组 MAX + 1（未绑定项目的任务单独一组） */
+function nextTaskSeq(projectId: string | null): number {
+  const db = getDb()
+  const row = (
+    projectId
+      ? db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id = ?').get(projectId)
+      : db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id IS NULL').get()
+  ) as { m: number } | undefined
+  return Number(row?.m ?? 0) + 1
+}
+
 export function updateTask(id: string, patch: ProjectTaskPatch): ProjectTask | null {
+  const current = getTask(id)
+  if (!current) return null
   const built = buildUpdate(patch, TASK_COLUMNS)
-  if (!built) return getTask(id)
+  // 换项目时重排序号：目标项目取新号，源项目留空号（编号只增不减）
+  const targetProject = patch.projectId !== undefined ? patch.projectId : current.projectId
+  const moved = targetProject !== current.projectId
+  if (!built && !moved) return current
+  const sets: string[] = built ? [built.sql] : []
+  const values: SQLInputValue[] = built ? [...built.values] : []
+  if (moved) {
+    sets.push('seq = ?')
+    values.push(nextTaskSeq(targetProject))
+  }
   const res = getDb()
-    .prepare(`UPDATE project_task SET ${built.sql} WHERE id = ?`)
-    .run(...built.values, id)
+    .prepare(`UPDATE project_task SET ${sets.join(', ')} WHERE id = ?`)
+    .run(...values, id)
   return Number(res.changes ?? 0) > 0 ? getTask(id) : null
 }
 
@@ -725,21 +744,17 @@ export function createAsset(draft: ProjectAssetDraft): ProjectAsset {
   getDb()
     .prepare(
       `INSERT INTO project_asset
-       (id, project_id, label, category, ref_path, ref_line_start, ref_line_end, note,
-        tags_json, sort_order, is_archived, archived_at, is_deleted, deleted_at,
-        created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       (id, project_id, label, category, content, note, sort_order, use_count,
+        is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
       draft.projectId,
       draft.label,
       draft.category,
-      draft.refPath,
-      draft.refLineStart,
-      draft.refLineEnd,
+      draft.content,
       draft.note,
-      JSON.stringify(draft.tags),
       draft.sortOrder,
       t,
       t
@@ -754,6 +769,11 @@ export function updateAsset(id: string, patch: ProjectAssetPatch): ProjectAsset 
     .prepare(`UPDATE project_asset SET ${built.sql} WHERE id = ?`)
     .run(...built.values, id)
   return Number(res.changes ?? 0) > 0 ? getAsset(id) : null
+}
+
+/** @ 提及插入后累加使用次数（热度排序用，失败不影响编辑） */
+export function bumpAssetUseCount(id: string): void {
+  getDb().prepare('UPDATE project_asset SET use_count = use_count + 1 WHERE id = ?').run(id)
 }
 
 /** 资料删除走软删除（进回收站）；purge 由 IPC 层校验后物理删除 */

@@ -47,6 +47,7 @@ import {
   createAsset,
   updateAsset,
   setAssetFlags,
+  bumpAssetUseCount,
 } from '../db/repositories/project'
 import { pickDirectory } from '../utils/pick-directory'
 import { isObj, str } from '../utils/ipc-guard'
@@ -397,27 +398,19 @@ function parseAssetDraft(raw: unknown): ProjectAssetDraft | null {
   if (!isObj(raw)) return null
   const label = name(raw.label, TITLE_MAX)
   if (!label) return null
-  const refPath = name(raw.refPath, PATH_MAX)
-  if (!refPath) return null
   const projectId = 'projectId' in raw ? optionalPath(raw.projectId) : null
   if (projectId === undefined) return null
   if (!oneOf(raw.category, ASSET_CATEGORIES)) return null
+  const content = text(raw.content)
+  if (content === null) return null
   const note = text(raw.note)
   if (note === null) return null
-  const tags = 'tags' in raw ? optionalTags(raw.tags) : []
-  if (tags === null) return null
-  const lineStart = 'refLineStart' in raw ? optionalInt(raw.refLineStart, 1, 9_999_999) ?? null : null
-  const lineEnd = 'refLineEnd' in raw ? optionalInt(raw.refLineEnd, 1, 9_999_999) ?? null : null
-  if (lineEnd !== null && lineStart !== null && lineEnd < lineStart) return null
   return {
     projectId: projectId ?? null,
     label,
     category: raw.category,
-    refPath,
-    refLineStart: lineStart,
-    refLineEnd: lineEnd,
+    content,
     note,
-    tags,
     sortOrder: optionalInt(raw.sortOrder, 0, 999999) ?? 0
   }
 }
@@ -435,10 +428,10 @@ function parseAssetPatch(raw: unknown): ProjectAssetPatch | null {
     if (!n) return null
     patch.label = n
   }
-  if ('refPath' in raw) {
-    const p = name(raw.refPath, PATH_MAX)
-    if (!p) return null
-    patch.refPath = p
+  if ('content' in raw) {
+    const t = text(raw.content)
+    if (t === null) return null
+    patch.content = t
   }
   if ('category' in raw) {
     if (!oneOf(raw.category, ASSET_CATEGORIES)) return null
@@ -449,22 +442,7 @@ function parseAssetPatch(raw: unknown): ProjectAssetPatch | null {
     if (t === null) return null
     patch.note = t
   }
-  if ('tags' in raw) {
-    const t = optionalTags(raw.tags)
-    if (t === null) return null
-    patch.tags = t
-  }
-  for (const k of ['refLineStart', 'refLineEnd'] as const) {
-    if (k in raw) {
-      const v = raw[k]
-      if (v === null) patch[k] = null
-      else {
-        const n = optionalInt(v, 1, 9_999_999)
-        if (n === undefined) return null
-        patch[k] = n
-      }
-    }
-  }
+
   if ('sortOrder' in raw) {
     const v = optionalInt(raw.sortOrder, 0, 999999)
     if (v === undefined) return null
@@ -642,6 +620,17 @@ export function registerProjectHandlers(): void {
     if (!id || !patch) return fail('资料参数不合法')
     const item = updateAsset(id, patch)
     return item ? { ok: true, item } : fail('资料不存在')
+  })
+  // 资料被 @ 插入后累加使用次数（热度排序用）
+  ipcMain.handle(PROJECT_IPC.BUMP_ASSET_USE, (_e, raw: unknown) => {
+    const id = idOf(isObj(raw) ? raw.id : undefined)
+    if (!id) return fail('资料不存在')
+    try {
+      bumpAssetUseCount(id)
+      return { ok: true }
+    } catch {
+      return fail('使用次数更新失败')
+    }
   })
   ipcMain.handle(PROJECT_IPC.DELETE_ASSET, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)

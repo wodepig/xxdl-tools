@@ -3079,3 +3079,89 @@ select.pf-select:hover {
 }
 /* 行内编辑的 meta 行与记录条保持同一节奏：按钮右对齐、提示占位 */
 .tk-rec-edit .tk-rec-meta .tk-input { max-width: 260px; }
+﻿
+/* —— 任务序号（项目内 #N）与短码 —— */
+.pd-seq {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 6px;
+  font-family: var(--ds-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ds-text-3);
+}
+.tk-seq {
+  margin-right: 8px;
+  font-family: var(--ds-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ds-text-3);
+}
+.tk-short-id {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ds-panel-2);
+  font-family: var(--ds-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--ds-text-3);
+}
+﻿
+/* —— 选中浮层（两按钮）与「加入资料」气泡 —— */
+.tk-sel-actions {
+  position: fixed;
+  z-index: 80;
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ds-panel);
+  box-shadow: 0 6px 18px rgba(16, 20, 28, 0.18);
+}
+.tk-sel-actions .tk-sel-btn { position: static; box-shadow: none; }
+.tk-sel-btn.is-ghost {
+  background: var(--ds-panel-2);
+  color: var(--ds-text-2);
+}
+.tk-sel-btn.is-ghost:hover { color: var(--ds-text); }
+
+.tk-asset-pop {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 210;
+  width: 420px;
+  max-width: calc(100vw - 48px);
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
+  background: var(--ds-panel);
+  box-shadow: 0 24px 60px rgba(16, 20, 28, 0.28);
+  overflow: hidden;
+}
+.tk-asset-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ds-line-soft);
+  font-size: 13px;
+  color: var(--ds-text);
+}
+.tk-asset-pop-head .tk-icon-btn { margin-left: auto; }
+.tk-asset-pop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+}
+.tk-asset-pop-body label { font-size: 11.5px; color: var(--ds-text-3); }
+.tk-asset-pop-body .tk-textarea { min-height: 96px; }
+.tk-asset-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel-2);
+}

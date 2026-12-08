@@ -297,7 +297,7 @@ async function submit(): Promise<void> {
           <UIcon v-if="t.status === 'completed'" name="i-heroicons-check" :size="13" />
         </button>
         <div class="tk-task-main">
-          <div class="tk-task-title">{{ t.title }}</div>
+          <div class="tk-task-title"><span class="tk-seq">#{{ t.seq }}</span>{{ t.title }}</div>
           <div class="tk-task-desc">{{ t.description || '暂无描述' }}</div>
           <div class="tk-task-sub">
             <span><UIcon name="i-heroicons-folder" :size="12" />{{ projectName(t.projectId) }}</span>

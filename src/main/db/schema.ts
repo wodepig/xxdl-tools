@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS project_task (
   actual_start_at INTEGER,
   actual_end_at INTEGER,
   sort_order INTEGER NOT NULL DEFAULT 0,
+  /** 项目内创建序号（1 起，只增不减，删除留空号） */
+  seq INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
   archived_at INTEGER,
   module_id TEXT,
@@ -223,13 +225,11 @@ CREATE TABLE IF NOT EXISTS project_asset (
   project_id TEXT,
   label TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'other'
-    CHECK (category IN ('business','field','api','config','other')),
-  ref_path TEXT NOT NULL,
-  ref_line_start INTEGER,
-  ref_line_end INTEGER,
+    CHECK (category IN ('role','rule','format','context','other')),
+  content TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
-  tags_json TEXT NOT NULL DEFAULT '[]',
   sort_order INTEGER NOT NULL DEFAULT 0,
+  use_count INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
   archived_at INTEGER,
   is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
@@ -238,9 +238,10 @@ CREATE TABLE IF NOT EXISTS project_asset (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_project_asset_project
-  ON project_asset (project_id, sort_order, id);
+  ON project_asset (project_id, is_deleted, sort_order);
+CREATE INDEX IF NOT EXISTS idx_project_asset_use
+  ON project_asset (use_count DESC, updated_at DESC);
 
--- 字典表：本期只建表、不 seed、不提供维护 UI，枚举走 shared/types/project.ts 常量
 CREATE TABLE IF NOT EXISTS project_dict (
   type TEXT NOT NULL,
   code TEXT NOT NULL,
@@ -500,6 +501,18 @@ export function ensureSchema(): void {
   const problems = validateToolIds()
   if (problems.length) mwarn('db', 'TOOL_IDS 自检未通过', problems)
 
+  // 资料库改为文本片段库（2026-12-08）：旧表有 ref_path / 无 content，直接重建
+  {
+    const exists = db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'project_asset'").get()
+    if (exists) {
+      const cols = db.prepare('PRAGMA table_info(project_asset)').all() as unknown as { name: string }[]
+      const isLegacy = cols.some((c) => c.name === 'ref_path') || !cols.some((c) => c.name === 'content')
+      if (isLegacy) {
+        db.exec('DROP TABLE IF EXISTS project_asset')
+        mwarn('db', '已重建 project_asset（资料库改为文本片段库）')
+      }
+    }
+  }
   db.exec(GLOBAL_DDL)
   db.exec(EXCLUSIVE_DDL)
   // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
@@ -519,6 +532,7 @@ export function ensureSchema(): void {
   // 任务域扁平化（2026-12-08）：工作项层已移除，提示词改挂任务。
   // 不写迁移、不升 SCHEMA_VERSION：直接幂等删表，旧数据不保留（用户已确认）。
   const legacy = ['project_change', 'project_work_item']
+  // 资料库改为文本片段库（2026-12-08）：旧的 ref_path/行号字段不再使用，直接重建
   for (const table of legacy) {
     const row = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
     if (row) {
@@ -530,6 +544,36 @@ export function ensureSchema(): void {
   // 索引必须晚于补列：老库的 project_task 原本没有 module_id
   db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_module
     ON project_task (module_id, sort_order, id)`)
+
+  // 任务序号（2026-12-08）：项目内 1 起，只增不减；老库按创建时间一次性回填
+  ensureColumn('project_task', 'seq', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_seq
+    ON project_task (project_id, seq)`)
+  const seqFilled = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM project_task t
+       WHERE t.seq = 0
+         AND EXISTS (SELECT 1 FROM project_task x WHERE x.id = t.id)`
+    )
+    .get() as { n: number } | undefined
+  if (Number(seqFilled?.n ?? 0) > 0) {
+    db.exec(`UPDATE project_task SET seq = (
+      SELECT COUNT(*) FROM project_task t2
+      WHERE COALESCE(t2.project_id, '') = COALESCE(project_task.project_id, '')
+        AND (t2.created_at < project_task.created_at
+             OR (t2.created_at = project_task.created_at AND t2.id <= project_task.id))
+    ) WHERE seq = 0`)
+    mlog('db', `已为 ${seqFilled?.n ?? 0} 个历史任务回填序号`)
+  }
+  // 资料库分类改口径（2026-12-08）：清掉旧的 business/field/api/config，由 seedGlobal 补新值
+  {
+    const removed = db
+      .prepare("DELETE FROM project_dict WHERE type = 'asset_category' AND code NOT IN ('role','rule','format','context','other')")
+      .run()
+    if (Number(removed.changes ?? 0) > 0) {
+      mlog('db', `已清理 ${removed.changes} 条旧资料分类字典`)
+    }
+  }
   seedGlobal()
   mlog('db', `ensureSchema 完成 · ${TOOL_IDS.length} 个工具 · config/dir_history 已收敛为统一表`)
 }

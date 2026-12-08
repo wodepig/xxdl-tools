@@ -27,10 +27,12 @@ import {
   WORK_STATUS_OPTIONS,
   PRIORITY_SELECT_OPTIONS,
   CHANGE_TYPE_OPTIONS,
+  ASSET_CATEGORY_OPTIONS,
   tsToDateInput,
   dateInputToTs,
   formatDate,
-  formatDateTime
+  formatDateTime,
+  shortId
 } from './form-utils'
 import { WORK_STATUS_LABELS, PRIORITY_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
 import type {
@@ -41,7 +43,8 @@ import type {
   ProjectPromptPatch,
   WorkStatus,
   Priority,
-  ChangeType
+  ChangeType,
+  AssetCategory
 } from '../../../../shared/types/project'
 
 const emit = defineEmits<{ back: [] }>()
@@ -68,11 +71,11 @@ const unbound = computed(() => !task.value?.projectId)
 const scopeLabel = computed(() =>
   unbound.value ? '未绑定项目' : `所属项目：${project.value?.name ?? '未知项目'}`
 )
-const mentionAssets = computed(() =>
-  unbound.value
-    ? store.publicAssets.value
-    : store.assets.value.filter((a) => a.projectId === task.value?.projectId)
-)
+/** @ 候选：本项目资料 + 公共资料库（公共片段跨项目可用） */
+const mentionAssets = computed(() => {
+  const projectId = task.value?.projectId ?? null
+  return store.assets.value.filter((a) => a.projectId === null || (projectId !== null && a.projectId === projectId))
+})
 
 // ——— 进度：由任务状态推导（不手工填写） ———
 
@@ -708,6 +711,57 @@ function insertSelection(): void {
   insertSnippet(selText.value, selVer.value ? `来自 ${selVer.value}` : '片段')
   selVisible.value = false
 }
+
+// ——— 加入资料库（把选中的提示词片段存成可 @ 引入的资料） ———
+
+const ASSET_CATEGORY_KEY = 'xxdl-tools:asset-category'
+const saveAssetOpen = ref(false)
+const assetSaving = ref(false)
+const assetForm = reactive<{ label: string; category: AssetCategory; content: string }>({
+  label: '',
+  category: 'other',
+  content: ''
+})
+
+function openSaveAsset(): void {
+  const text = selText.value
+  const first = text.split(/\r?\n/).map((s) => s.trim()).find((s) => s.length > 0) ?? ''
+  const remembered = window.localStorage.getItem(ASSET_CATEGORY_KEY) as AssetCategory | null
+  assetForm.label = first.slice(0, 40)
+  assetForm.category = remembered ?? 'other'
+  assetForm.content = text
+  saveAssetOpen.value = true
+  selVisible.value = false
+}
+
+async function submitAsset(): Promise<void> {
+  const t = task.value
+  if (!t || assetSaving.value) return
+  const label = assetForm.label.trim()
+  const content = assetForm.content.trim()
+  if (!label || !content) {
+    notify('名称与正文都不能为空', 'info')
+    return
+  }
+  assetSaving.value = true
+  try {
+    const res = await store.createAsset({
+      projectId: t.projectId,
+      label: label.slice(0, 200),
+      category: assetForm.category,
+      content,
+      note: '',
+      sortOrder: 0
+    })
+    if (res.ok) {
+      notify(`已加入资料库 · ${label}`)
+      window.localStorage.setItem(ASSET_CATEGORY_KEY, assetForm.category)
+      saveAssetOpen.value = false
+    } else notify(res.error ?? '保存失败', 'error')
+  } finally {
+    assetSaving.value = false
+  }
+}
 function insertEntry(e: PromptEntry): void {
   closeMenu()
   activeId.value = e.id
@@ -892,7 +946,7 @@ onBeforeUnmount(() => {
       <div class="tk-head-icon">{{ task.title.slice(0, 2) }}</div>
       <div class="tk-head-main">
         <div class="tk-head-title-row">
-          <h2>{{ task.title }}</h2>
+          <h2><span class="tk-seq" :title="`本项目的第 ${task.seq} 个任务`">#{{ task.seq }}</span>{{ task.title }}</h2>
           <span class="tk-progress" :title="`进度由任务状态推导（${WORK_STATUS_LABELS[task.status]}）`">
             <i :style="{ width: derivedProgress + '%' }" />
           </span>
@@ -916,6 +970,7 @@ onBeforeUnmount(() => {
           <span><UIcon name="i-heroicons-flag" :size="13" />优先级 {{ PRIORITY_LABELS[task.priority] }}</span>
           <span><UIcon name="i-heroicons-clock" :size="13" />截止 {{ formatDate(task.endAt) }}</span>
           <span><UIcon name="i-heroicons-document-text" :size="13" />{{ entries.length }} 条提示词</span>
+          <span class="tk-short-id" :title="`任务 ID：${task.id}`">{{ shortId(task.id) }}</span>
           <span v-if="task.description" class="tk-head-desc">{{ task.description }}</span>
         </div>
       </div>
@@ -988,6 +1043,7 @@ onBeforeUnmount(() => {
             :status="recordSaving ? '保存中…' : '草稿自动保留'"
             :show-save="false"
             @save="submitRecord"
+            @asset-used="(id) => store.bumpAssetUse(id)"
             @font-resize="stepFontSize"
             @open-phrases="openBridge('insert', 'record')"
           />
@@ -1099,6 +1155,7 @@ onBeforeUnmount(() => {
               :status="editSaving ? '保存中…' : '编辑中'"
               :show-save="false"
               @save="submitEntryEdit"
+              @asset-used="(id) => store.bumpAssetUse(id)"
               @font-resize="stepFontSize"
               @open-phrases="openBridge('insert', 'edit')"
             />
@@ -1201,18 +1258,62 @@ onBeforeUnmount(() => {
       </div>
     </Teleport>
 
+    <!-- 加入资料：内联气泡，不跳转页面 -->
+    <Teleport to="body">
+      <div v-if="saveAssetOpen" class="tk-asset-pop">
+        <div class="tk-asset-pop-head">
+          <UIcon name="i-heroicons-document-plus" :size="14" />
+          <b>加入资料库</b>
+          <button class="tk-icon-btn sm" title="关闭" @click="saveAssetOpen = false">
+            <UIcon name="i-heroicons-x-mark" :size="14" />
+          </button>
+        </div>
+        <div class="tk-asset-pop-body">
+          <label>名称</label>
+          <input v-model="assetForm.label" class="tk-input" maxlength="200" />
+          <label>分类</label>
+          <AppSelect v-model="assetForm.category" :options="ASSET_CATEGORY_OPTIONS" size="sm" />
+          <label>正文</label>
+          <textarea v-model="assetForm.content" class="tk-textarea" rows="5" />
+        </div>
+        <div class="tk-asset-pop-foot">
+          <button class="tk-btn sm" type="button" @click="saveAssetOpen = false">取消</button>
+          <button
+            class="tk-btn primary sm"
+            type="button"
+            :disabled="assetSaving || !assetForm.label.trim() || !assetForm.content.trim()"
+            @click="submitAsset"
+          >
+            保存
+          </button>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- 选中片段后浮出的插入按钮 -->
     <Teleport to="body">
-      <button
+      <div
         v-if="selVisible"
-        class="tk-sel-btn"
+        class="tk-sel-actions"
         :style="{ left: selPos.x + 'px', top: selPos.y + 'px' }"
-        title="插入到上方记录条的光标处"
-        @mousedown.prevent
-        @click="insertSelection"
       >
-        插入 ↑ {{ selText.length }}
-      </button>
+        <button
+          class="tk-sel-btn"
+          title="插入到上方记录条的光标处"
+          @mousedown.prevent
+          @click="insertSelection"
+        >
+          插入 ↑ {{ selText.length }}
+        </button>
+        <button
+          class="tk-sel-btn is-ghost"
+          title="把这段文字存成资料，之后在编辑器输入 @ 就能引入"
+          @mousedown.prevent
+          @click="openSaveAsset"
+        >
+          加入资料
+        </button>
+      </div>
     </Teleport>
   </div>
 </template>

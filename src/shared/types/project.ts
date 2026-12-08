@@ -71,14 +71,15 @@ export const CHANGE_TYPE_LABELS: Record<ChangeType, string> = {
   other: '其他'
 }
 
-export const ASSET_CATEGORIES = ['business', 'field', 'api', 'config', 'other'] as const
+export const ASSET_CATEGORIES = ['role', 'rule', 'format', 'context', 'other'] as const
 export type AssetCategory = (typeof ASSET_CATEGORIES)[number]
 
+/** 资料库分类：按写提示词时的用途划分 */
 export const ASSET_CATEGORY_LABELS: Record<AssetCategory, string> = {
-  business: '业务逻辑',
-  field: '字段',
-  api: '接口',
-  config: '配置',
+  role: '角色',
+  rule: '规则',
+  format: '格式',
+  context: '上下文',
   other: '其他'
 }
 
@@ -123,6 +124,8 @@ export interface ProjectTask extends ProjectTimeFields, ProjectFlags {
   projectId: string | null
   /** 归属模块（可空 = 未归属；模块属于项目，未绑定项目的任务恒为空） */
   moduleId: string | null
+  /** 项目内创建序号（1 起，只增不减，删除留空号） */
+  seq: number
   title: string
   description: string
   status: WorkStatus
@@ -159,18 +162,19 @@ export interface ProjectPrompt {
   updatedAt: number
 }
 
+/** 资料库条目：一条提示词片段（不是文件引用） */
 export interface ProjectAsset extends ProjectFlags {
   id: string
   /** 可空 = 公共资料库 */
   projectId: string | null
   label: string
   category: AssetCategory
-  refPath: string
-  refLineStart: number | null
-  refLineEnd: number | null
+  /** 正文（片段本体，@ 提及时插入这段文字） */
+  content: string
   note: string
-  tags: string[]
   sortOrder: number
+  /** 被 @ 插入的次数，用于热度排序（后端维护） */
+  useCount: number
   createdAt: number
   updatedAt: number
 }
@@ -246,11 +250,8 @@ export interface ProjectAssetDraft {
   projectId: string | null
   label: string
   category: AssetCategory
-  refPath: string
-  refLineStart: number | null
-  refLineEnd: number | null
+  content: string
   note: string
-  tags: string[]
   sortOrder: number
 }
 
@@ -352,6 +353,7 @@ export const PROJECT_IPC = {
   CREATE_ASSET: 'project:create-asset',
   UPDATE_ASSET: 'project:update-asset',
   DELETE_ASSET: 'project:delete-asset',
+  BUMP_ASSET_USE: 'project:bump-asset-use',
 
   // 分类 / 标记字典（project_dict，只读）
   GET_DICTS: 'project:get-dicts',

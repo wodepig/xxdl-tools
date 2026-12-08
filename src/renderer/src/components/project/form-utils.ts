@@ -28,6 +28,15 @@ export const ASSET_CATEGORY_OPTIONS = ASSET_CATEGORIES.map((v) => ({
   label: ASSET_CATEGORY_LABELS[v]
 }))
 
+/**
+ * 从实体 id 派生 6 位短码（取随机尾段），用于跨项目口头指代。
+ * 例：tsk-mxbhggvz-ujsc89i → UJSC89
+ */
+export function shortId(id: string): string {
+  const tail = id.split('-').pop() ?? ''
+  return tail.slice(-6).toUpperCase()
+}
+
 /** 毫秒时间戳 → <input type="date"> 的 YYYY-MM-DD（本地时区） */
 export function tsToDateInput(ts: number | null): string {
   if (ts === null || ts === undefined) return ''
@@ -96,35 +105,21 @@ export function priorityTone(p: Priority): string {
   }
 }
 
-type AssetRefFields = Pick<ProjectAsset, 'refPath' | 'refLineStart' | 'refLineEnd'>
-
-/** 资料库条目的规范引用文本：路径 + 可选行号/行区间 */
-export function assetRefLabel(a: AssetRefFields): string {
-  // 用户可能直接把 #L1401 写进路径字段，此时不再重复拼接行号
-  if (a.refLineStart === null || /#L\d+/.test(a.refPath)) return a.refPath
-  const line = a.refLineEnd && a.refLineEnd !== a.refLineStart
-    ? `#L${a.refLineStart}-L${a.refLineEnd}`
-    : `#L${a.refLineStart}`
-  return `${a.refPath}${line}`
-}
-
-/** @ 选中条目后插入的文本：名称 + 规范引用，不加任何自动展开内容 */
-export function assetMentionText(
-  a: Pick<ProjectAsset, 'label'> & AssetRefFields
-): string {
-  return `${a.label} @${assetRefLabel(a)}`
+/** @ 选中条目后插入的文本：资料正文（正文为空时退回名称） */
+export function assetMentionText(a: Pick<ProjectAsset, 'label' | 'content'>): string {
+  const body = a.content.trim()
+  return body || a.label
 }
 
 /**
  * 资料库搜索评分。返回 0 表示未命中；所有关键词都必须命中任意字段。
- * 名称权重最高，其次是路径 / 标签 / 备注 / 类型，空关键词返回 1（展示全部）。
+ * 名称权重最高，其次是正文 / 备注 / 分类，空关键词返回 1（展示全部）。
  */
 export function scoreProjectAsset(a: ProjectAsset, query: string): number {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (!terms.length) return 1
   const label = a.label.toLowerCase()
-  const ref = assetRefLabel(a).toLowerCase()
-  const tags = a.tags.join(' ').toLowerCase()
+  const content = a.content.toLowerCase()
   const note = a.note.toLowerCase()
   const category = ASSET_CATEGORY_LABELS[a.category].toLowerCase()
   let total = 0
@@ -133,9 +128,8 @@ export function scoreProjectAsset(a: ProjectAsset, query: string): number {
     if (label === term) best = 100
     else if (label.startsWith(term)) best = 85
     else if (label.includes(term)) best = 70
-    if (ref.includes(term)) best = Math.max(best, 45)
-    if (tags.includes(term)) best = Math.max(best, 25)
-    if (note.includes(term)) best = Math.max(best, 20)
+    if (content.includes(term)) best = Math.max(best, 50)
+    if (note.includes(term)) best = Math.max(best, 25)
     if (category.includes(term)) best = Math.max(best, 15)
     if (!best) return 0
     total += best

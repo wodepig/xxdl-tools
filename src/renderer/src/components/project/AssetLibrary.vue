@@ -1,16 +1,19 @@
 <script setup lang="ts">
 /**
- * 资料库独立维护：记录项目中的字段 / 代码位置索引。
- * 支持在主提示词输入 @ 时检索并插入本项目资料；仍不解析引用、不跳转文件。
- * projectId 为空的资料是「公共资料库」，跨项目可见。
+ * 资料库（一级菜单）：提示词片段库。
+ *
+ * 与「项目详情 · 资料库 Tab」共用同一套卡片与表单结构，区别是这里可以跨项目查看，
+ * 并区分「公共资料库」（projectId 为空）与「当前项目」。
+ *
+ * @ 提及时插入的是 content（正文），不是名称或路径。
  */
 import { computed, reactive, ref } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
-import { ASSET_CATEGORY_OPTIONS, assetRefLabel } from './form-utils'
-import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
+import { ASSET_CATEGORY_OPTIONS } from './form-utils'
+import { ASSET_CATEGORIES, ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
 import type { ProjectAsset, AssetCategory, ProjectAssetDraft } from '../../../../shared/types/project'
 
 const store = useProjectStore()
@@ -20,49 +23,66 @@ const scope = ref<'all' | 'public' | 'project'>('all')
 const currentProjectId = computed(() => store.currentProjectId.value)
 const projects = computed(() => store.projects.value)
 
-/** 项目下拉：空值代表公共资料库 */
 const projectSelectOptions = computed(() => [
   { value: '', label: '公共资料库' },
   ...projects.value.map((p) => ({ value: p.id, label: p.name }))
 ])
 
-const list = computed(() => {
-  if (scope.value === 'public') return store.publicAssets.value
-  if (scope.value === 'project') {
-    return currentProjectId.value ? store.projectAssets.value : []
-  }
-  return store.assets.value
+/** 范围过滤 + 搜索 + 分类，最后按「热度 → 最近更新」排序 */
+const query = ref('')
+const categoryFilter = ref<'' | AssetCategory>('')
+
+const list = computed<ProjectAsset[]>(() => {
+  let arr: ProjectAsset[]
+  if (scope.value === 'public') arr = store.publicAssets.value
+  else if (scope.value === 'project') arr = currentProjectId.value ? store.projectAssets.value : []
+  else arr = store.assets.value
+
+  const kw = query.value.trim().toLowerCase()
+  return arr
+    .filter((a) => !categoryFilter.value || a.category === categoryFilter.value)
+    .filter((a) => {
+      if (!kw) return true
+      return (
+        a.label.toLowerCase().includes(kw) ||
+        a.content.toLowerCase().includes(kw) ||
+        a.note.toLowerCase().includes(kw)
+      )
+    })
+    .sort((a, b) => b.useCount - a.useCount || b.updatedAt - a.updatedAt)
 })
 
-const open = ref(false)
-const editing = ref<ProjectAsset | null>(null)
-const saving = ref(false)
+const categoryCounts = computed(() => {
+  const base = scope.value === 'public' ? store.publicAssets.value : scope.value === 'project' ? store.projectAssets.value : store.assets.value
+  const out: Record<string, number> = {}
+  for (const a of base) out[a.category] = (out[a.category] ?? 0) + 1
+  return out
+})
+
+// ——— 新建 / 编辑 ———
 
 interface AssetForm {
   projectId: string
   label: string
   category: AssetCategory
-  refPath: string
-  refLineStart: string
-  refLineEnd: string
+  content: string
   note: string
-  tagsText: string
   sortOrder: number
 }
 function blank(): AssetForm {
   return {
     projectId: currentProjectId.value ?? '',
     label: '',
-    category: 'business',
-    refPath: '',
-    refLineStart: '',
-    refLineEnd: '',
+    category: 'other',
+    content: '',
     note: '',
-    tagsText: '',
     sortOrder: 0
   }
 }
 const form = reactive<AssetForm>(blank())
+const open = ref(false)
+const editing = ref<ProjectAsset | null>(null)
+const saving = ref(false)
 
 function startCreate(): void {
   editing.value = null
@@ -75,50 +95,26 @@ function startEdit(a: ProjectAsset): void {
     projectId: a.projectId ?? '',
     label: a.label,
     category: a.category,
-    refPath: a.refPath,
-    refLineStart: a.refLineStart ? String(a.refLineStart) : '',
-    refLineEnd: a.refLineEnd ? String(a.refLineEnd) : '',
+    content: a.content,
     note: a.note,
-    tagsText: a.tags.join(', '),
     sortOrder: a.sortOrder
   })
   open.value = true
 }
 
-function lineNum(v: string): number | null {
-  if (!v.trim()) return null
-  const n = Number(v)
-  return Number.isInteger(n) && n > 0 ? n : null
-}
-
-function draft(): ProjectAssetDraft {
-  return {
-    projectId: form.projectId || null,
-    label: form.label.trim(),
-    category: form.category,
-    refPath: form.refPath.trim(),
-    refLineStart: lineNum(form.refLineStart),
-    refLineEnd: lineNum(form.refLineEnd),
-    note: form.note,
-    tags: form.tagsText
-      .split(/[,，]/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 30),
-    sortOrder: Number(form.sortOrder) || 0
-  }
-}
-
-const canSubmit = computed(() => !!form.label.trim() && !!form.refPath.trim())
+const canSubmit = computed(() => !!form.label.trim() && !!form.content.trim())
 
 async function submit(): Promise<void> {
   if (!canSubmit.value || saving.value) return
   saving.value = true
   try {
-    const d = draft()
-    if (d.refLineStart !== null && d.refLineEnd !== null && d.refLineEnd < d.refLineStart) {
-      notify('结束行号不能小于起始行号', 'error')
-      return
+    const d: ProjectAssetDraft = {
+      projectId: form.projectId || null,
+      label: form.label.trim(),
+      category: form.category,
+      content: form.content,
+      note: form.note,
+      sortOrder: Number(form.sortOrder) || 0
     }
     const res = editing.value
       ? await store.updateAsset(editing.value.id, d)
@@ -132,13 +128,26 @@ async function submit(): Promise<void> {
   }
 }
 
+// ——— 复制 / 删除 ———
+
+async function copyContent(a: ProjectAsset): Promise<void> {
+  if (!a.content) {
+    notify('这条资料没有正文', 'info')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(a.content)
+    notify(`已复制「${a.label}」正文`)
+  } catch {
+    notify('复制失败', 'error')
+  }
+}
+
 const pendingRemove = ref<ProjectAsset | null>(null)
 const removing = ref(false)
-
 function askRemove(a: ProjectAsset): void {
   pendingRemove.value = a
 }
-
 async function confirmRemove(): Promise<void> {
   const a = pendingRemove.value
   if (!a || removing.value) return
@@ -157,6 +166,7 @@ function projectName(id: string | null): string {
   return projects.value.find((p) => p.id === id)?.name ?? '未知项目'
 }
 
+defineExpose({ startCreate })
 </script>
 
 <template>
@@ -165,10 +175,10 @@ function projectName(id: string | null): string {
       <div>
         <h2 class="text-[16px] font-semibold">资料库</h2>
         <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
-          记录项目中字段或代码的位置索引；主提示词输入 @ 可检索并插入本项目资料，不做文件跳转。
+          存提示词片段（角色 / 规则 / 格式 / 上下文），写提示词时输入 @ 直接引入正文。
         </p>
       </div>
-      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">添加资料</UButton>
+      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">添加片段</UButton>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">
@@ -189,9 +199,29 @@ function projectName(id: string | null): string {
       <span class="ml-auto text-[12px]" :style="{ color: 'var(--text-muted)' }">共 {{ list.length }} 条</span>
     </div>
 
+    <div class="flex flex-wrap items-center gap-2">
+      <input v-model="query" class="pf-input max-w-[280px]" placeholder="搜索名称 / 正文 / 备注…" />
+      <button class="pf-tab" :class="{ 'pf-tab-active': !categoryFilter }" @click="categoryFilter = ''">
+        全部
+      </button>
+      <button
+        v-for="c in ASSET_CATEGORIES"
+        :key="c"
+        class="pf-tab"
+        :class="{ 'pf-tab-active': categoryFilter === c }"
+        @click="categoryFilter = c"
+      >
+        {{ ASSET_CATEGORY_LABELS[c] }}<span v-if="categoryCounts[c]" class="ml-1 opacity-60">{{ categoryCounts[c] }}</span>
+      </button>
+    </div>
+
     <div v-if="!list.length" class="pf-empty !space-y-3">
-      <p class="!m-0">暂无资料。添加一条，例如「后端获取详情的逻辑」+ 文件路径与行号。</p>
-      <UButton icon="i-heroicons-plus" size="sm" @click="startCreate">添加资料</UButton>
+      <p class="!m-0">
+        {{ query || categoryFilter ? '没有匹配的片段' : '还没有资料。添加一条，例如「资深前端」+「你是一名有 10 年经验的前端架构师」。' }}
+      </p>
+      <UButton v-if="!query && !categoryFilter" icon="i-heroicons-plus" size="sm" @click="startCreate">
+        添加片段
+      </UButton>
     </div>
 
     <div v-else class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(340px, 1fr))">
@@ -201,27 +231,27 @@ function projectName(id: string | null): string {
             <h3 class="truncate text-[14px] font-semibold">{{ a.label }}</h3>
             <p class="mt-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">
               {{ projectName(a.projectId) }} · {{ ASSET_CATEGORY_LABELS[a.category] }}
+              <span v-if="a.useCount"> · 已用 {{ a.useCount }} 次</span>
             </p>
           </div>
           <span class="pf-chip shrink-0">{{ ASSET_CATEGORY_LABELS[a.category] }}</span>
         </div>
 
         <div
-          class="mt-3 rounded-lg px-2.5 py-2 text-[11px] break-all"
+          class="mt-3 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed"
           :style="{ backgroundColor: 'var(--bg-base)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }"
-          :title="assetRefLabel(a)"
+          :title="a.content"
         >
-          {{ assetRefLabel(a) }}
+          <span v-if="a.content" class="line-clamp-2 whitespace-pre-wrap break-words">{{ a.content }}</span>
+          <span v-else :style="{ color: 'var(--text-muted)' }">（空正文）</span>
         </div>
 
         <p v-if="a.note" class="mt-2 text-[12px] leading-relaxed" :style="{ color: 'var(--text-secondary)' }">
           {{ a.note }}
         </p>
-        <div v-if="a.tags.length" class="mt-2 flex flex-wrap gap-1">
-          <span v-for="t in a.tags" :key="t" class="pf-chip">{{ t }}</span>
-        </div>
 
         <div class="mt-3 flex items-center gap-2 border-t pt-2.5" :style="{ borderColor: 'var(--border)' }">
+          <UButton color="neutral" variant="ghost" size="xs" @click="copyContent(a)">复制</UButton>
           <UButton color="neutral" variant="ghost" size="xs" @click="startEdit(a)">编辑</UButton>
           <UButton color="error" variant="ghost" size="xs" @click="askRemove(a)">删除</UButton>
         </div>
@@ -230,61 +260,48 @@ function projectName(id: string | null): string {
 
     <ProjectModal
       :open="open"
-      :title="editing ? '编辑资料' : '添加资料'"
-      subtitle="位置引用只作为文本记录，本期不读取文件内容、不做点击跳转。"
+      :title="editing ? '编辑片段' : '添加片段'"
+      subtitle="只存文本；写提示词时输入 @ 即可引入这段正文。"
       @close="open = false"
     >
       <div class="space-y-4">
         <div>
-          <label class="pf-label">资料名称 *</label>
-          <input v-model="form.label" class="pf-input" placeholder="例如：后端获取详情的逻辑" maxlength="200" />
+          <label class="pf-label">名称 *</label>
+          <input v-model="form.label" class="pf-input" placeholder="例如：资深前端 / 输出格式" maxlength="200" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="pf-label">归属（留空 = 公共资料库）</label>
+            <AppSelect v-model="form.projectId" :options="projectSelectOptions" />
+          </div>
+          <div>
+            <label class="pf-label">分类</label>
+            <AppSelect v-model="form.category" :options="ASSET_CATEGORY_OPTIONS" />
+          </div>
         </div>
         <div>
-          <label class="pf-label">归属（留空 = 公共资料库）</label>
-          <AppSelect v-model="form.projectId" :options="projectSelectOptions" />
-        </div>
-        <div>
-          <label class="pf-label">类型</label>
-          <AppSelect v-model="form.category" :options="ASSET_CATEGORY_OPTIONS" />
-        </div>
-        <div>
-          <label class="pf-label">位置引用 *</label>
-          <input
-            v-model="form.refPath"
-            class="pf-input"
-            placeholder="//server/seentao-router/Isx/SeentaoIsxService.ts"
-            maxlength="4000"
+          <label class="pf-label">正文 *</label>
+          <textarea
+            v-model="form.content"
+            class="pf-textarea"
+            rows="7"
+            placeholder="你是一名有 10 年经验的前端架构师，回答要简洁、只给结论和关键步骤。"
           />
-        </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="pf-label">起始行号</label>
-            <input v-model="form.refLineStart" type="number" min="1" class="pf-input" placeholder="1401" />
-          </div>
-          <div>
-            <label class="pf-label">结束行号（可选）</label>
-            <input v-model="form.refLineEnd" type="number" min="1" class="pf-input" placeholder="1420" />
-          </div>
+          <p class="mt-1 text-[11px]" :style="{ color: 'var(--text-muted)' }">{{ form.content.length }} 字符</p>
         </div>
         <div>
-          <label class="pf-label">补充说明</label>
-          <textarea v-model="form.note" class="pf-textarea" rows="2" placeholder="入参、返回值、注意事项…" />
+          <label class="pf-label">补充说明（可选）</label>
+          <textarea v-model="form.note" class="pf-textarea" rows="2" placeholder="什么时候用这条片段…" />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="pf-label">标签（逗号分隔）</label>
-            <input v-model="form.tagsText" class="pf-input" placeholder="用户, 班级" />
-          </div>
-          <div>
-            <label class="pf-label">排序值</label>
-            <input v-model.number="form.sortOrder" type="number" min="0" class="pf-input" />
-          </div>
+        <div>
+          <label class="pf-label">排序值</label>
+          <input v-model.number="form.sortOrder" type="number" min="0" class="pf-input" />
         </div>
       </div>
       <template #footer>
         <UButton color="neutral" variant="outline" size="sm" @click="open = false">取消</UButton>
         <UButton size="sm" :loading="saving" :disabled="!canSubmit" @click="submit">
-          {{ editing ? '保存修改' : '添加资料' }}
+          {{ editing ? '保存修改' : '添加片段' }}
         </UButton>
       </template>
     </ProjectModal>

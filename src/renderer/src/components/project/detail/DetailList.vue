@@ -4,7 +4,7 @@
  * 点击行下钻到任务详情（提示词界面）；新建走 project:create-task，成功后刷新单例 store，
  * 父组件的概览 / 看板 / 侧栏计数会随之自动更新。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_SELECT_OPTIONS } from '../form-utils'
 import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
 import type {
@@ -52,6 +52,10 @@ const moduleOptions = computed(() => [
   ...props.modules.map((m) => ({ value: m.id, label: m.name }))
 ])
 
+/** 首页最多展示这么多条，避免任务多了把页面拉成一条长列 */
+const PAGE_SIZE = 20
+const showAll = ref(false)
+
 const rows = computed(() =>
   props.tasks.map((t) => ({
     task: t,
@@ -64,6 +68,15 @@ const rows = computed(() =>
 
 const formOpen = ref(false)
 const saving = ref(false)
+const shownRows = computed(() => (showAll.value ? rows.value : rows.value.slice(0, PAGE_SIZE)))
+const hiddenCount = computed(() => Math.max(0, rows.value.length - PAGE_SIZE))
+watch(
+  () => props.tasks,
+  () => {
+    showAll.value = false
+  }
+)
+
 const form = reactive({
   title: '',
   status: 'pending' as WorkStatus,
@@ -118,6 +131,9 @@ async function submit(): Promise<void> {
     saving.value = false
   }
 }
+
+/** 供父级「＋ 新建」调用 */
+defineExpose({ openForm })
 </script>
 
 <template>
@@ -169,10 +185,10 @@ async function submit(): Promise<void> {
         <span>提示词</span>
         <span>状态</span>
       </div>
-      <div v-for="r in rows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
+      <div v-for="r in shownRows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
         <div class="pd-lt-first">
           <div style="min-width: 0">
-            <div class="pd-lt-title">{{ r.task.title }}</div>
+            <div class="pd-lt-title"><span class="pd-seq">#{{ r.task.seq }}</span>{{ r.task.title }}</div>
             <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
           </div>
           <button
@@ -194,6 +210,10 @@ async function submit(): Promise<void> {
         <span class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">{{ WORK_STATUS_LABELS[r.task.status] }}</span>
       </div>
       <div v-if="!rows.length" class="pd-empty">暂无任务</div>
+      <div v-else-if="hiddenCount" class="pd-list-more">
+        还有 {{ hiddenCount }} 条未显示
+        <button class="pd-btn sm" type="button" @click="showAll = true">显示全部</button>
+      </div>
     </div>
   </div>
 </template>

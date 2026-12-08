@@ -101,6 +101,9 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
       invokeIpc(PROJECT_IPC.UPDATE_ASSET, { id, patch }),
     deleteAsset: (id: string, purge = false): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, purge }),
+    /** 资料被 @ 插入后累加使用次数（热度排序用） */
+    bumpAssetUse: (id: string): Promise<ProjectOperationResult> =>
+      invokeIpc(PROJECT_IPC.BUMP_ASSET_USE, { id }),
     restoreAsset: (id: string): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, restore: true }),
 

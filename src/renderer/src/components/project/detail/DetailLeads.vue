@@ -51,10 +51,6 @@ const sourceOptions = computed(() => options('lead_source', LEAD_SOURCES, LEAD_S
 const statusOptions = computed(() => options('lead_status', LEAD_STATUSES, LEAD_STATUS_LABELS))
 const priorityOptions = computed(() => options('lead_priority', LEAD_PRIORITIES, LEAD_PRIORITY_LABELS))
 
-const statusFilters = computed(() => [
-  { value: 'all' as const, label: '全部' },
-  ...LEAD_STATUSES.map((s) => ({ value: s, label: LEAD_STATUS_LABELS[s] }))
-])
 
 function labelOf(list: { value: string; label: string }[], code: string): string {
   return list.find((o) => o.value === code)?.label ?? code
@@ -116,10 +112,6 @@ async function submit(): Promise<void> {
   }
 }
 
-async function changeStatus(s: LeadStatus | 'all'): Promise<void> {
-  await store.setStatus(s)
-  emit('changed')
-}
 
 async function changeView(v: 'active' | 'trash'): Promise<void> {
   await store.setView(v)
@@ -166,20 +158,14 @@ watch(
     await store.setProject(id)
   }
 )
+
+/** 供父级「＋ 新建」调用 */
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div>
     <div class="pd-filters">
-      <button
-        v-for="f in statusFilters"
-        :key="f.value"
-        class="pd-chip"
-        :class="{ active: store.status.value === f.value && store.view.value === 'active' }"
-        @click="changeStatus(f.value)"
-      >
-        {{ f.label }}
-      </button>
       <button
         class="pd-chip"
         :class="{ active: store.view.value === 'trash' }"

@@ -1,14 +1,13 @@
 <script setup lang="ts">
 /**
  * 项目详情头部：图标 / 名称 / 状态 / 分类 / 描述 / 可编辑标签 / 元信息。
- * 右侧操作：刷新 + 编辑（复用 ProjectModal）+ 归档 / 恢复（归档后由父级返回列表）。
+ * 右侧操作：编辑 + ⋯（刷新数据 / 归档）；状态徽章可直接点选切换。
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useProjectStore } from '../../../stores/projectStore'
 import { useToast } from '../../../composables/useToast'
 import { ipcClient } from '../../../ipc/client'
 import {
-  formatDate,
   KIND_OPTIONS,
   STATUS_OPTIONS,
   tsToDateInput,
@@ -25,19 +24,41 @@ import ProjectModal from '../ProjectModal.vue'
 
 const props = defineProps<{
   project: Project | null
-  taskCount: number
-  promptCount: number
-  moduleCount: number
-  leadCount: number
-  tagOptions: string[]
 }>()
 const emit = defineEmits<{ updated: []; archived: [] }>()
+
+/** 状态点选菜单（点头部状态徽章直接改状态，不用进编辑弹层） */
+const statusOpen = ref(false)
+/** 右上「⋯」菜单：刷新数据 / 归档 */
+const moreOpen = ref(false)
+const statusSaving = ref(false)
+
+async function changeStatus(next: ProjectStatus): Promise<void> {
+  const p = props.project
+  statusOpen.value = false
+  if (!p || p.status === next || statusSaving.value) return
+  statusSaving.value = true
+  try {
+    const res = await store.updateProject(p.id, { status: next })
+    notify(res.ok ? `状态已改为「${PROJECT_STATUS_LABELS[next]}」` : res.error ?? '状态更新失败', res.ok ? 'success' : 'error')
+    if (res.ok) emit('updated')
+  } finally {
+    statusSaving.value = false
+  }
+}
 const store = useProjectStore()
+
+/** 点击菜单以外的地方关闭状态 / 更多菜单 */
+function onDocClick(e: MouseEvent): void {
+  const t = e.target as HTMLElement | null
+  if (t?.closest('.pd-menu-wrap')) return
+  statusOpen.value = false
+  moreOpen.value = false
+}
+onMounted(() => document.addEventListener('click', onDocClick))
+onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 const { notify } = useToast()
 
-const addingTag = ref(false)
-const tagDraft = ref('')
-const saving = ref(false)
 
 const STATUS_CLASS: Record<ProjectStatus, string> = {
   planning: 's-plan',
@@ -48,47 +69,6 @@ const STATUS_CLASS: Record<ProjectStatus, string> = {
 const initials = computed(() => (props.project?.name ?? '').trim().slice(0, 2).toUpperCase())
 const statusClass = computed(() => STATUS_CLASS[props.project?.status ?? 'planning'])
 const statusLabel = computed(() => PROJECT_STATUS_LABELS[props.project?.status ?? 'planning'])
-const tags = computed(() => props.project?.tags ?? [])
-
-async function saveTags(next: string[]): Promise<void> {
-  if (!props.project || saving.value) return
-  saving.value = true
-  try {
-    const res = await ipcClient.project.updateProject(props.project.id, { tags: next.slice(0, 30) })
-    if (res.ok) {
-      await store.refresh()
-      emit('updated')
-    } else {
-      notify(res.error ?? '标签保存失败', 'error')
-    }
-  } finally {
-    saving.value = false
-  }
-}
-
-function openTagInput(): void {
-  tagDraft.value = ''
-  addingTag.value = true
-}
-
-async function commitTag(): Promise<void> {
-  const v = tagDraft.value.trim()
-  if (!v) {
-    addingTag.value = false
-    return
-  }
-  if (tags.value.includes(v)) {
-    notify('该标签已存在', 'error')
-    return
-  }
-  addingTag.value = false
-  await saveTags([...tags.value, v])
-}
-
-async function removeTag(tag: string): Promise<void> {
-  await saveTags(tags.value.filter((t) => t !== tag))
-}
-
 // ——— 编辑项目 ———
 
 interface EditForm {
@@ -222,67 +202,60 @@ async function toggleArchive(): Promise<void> {
     <div class="pd-head-main">
       <div class="pd-title-row">
         <div class="pd-title">{{ project.name }}</div>
-        <span class="pd-badge" :class="statusClass">{{ statusLabel }}</span>
-        <span v-if="project.category" class="pd-badge s-plan">{{ project.category }}</span>
+        <div class="pd-menu-wrap">
+          <button
+            class="pd-badge pd-badge-btn"
+            :class="statusClass"
+            title="点击切换项目状态"
+            :disabled="statusSaving"
+            @click="statusOpen = !statusOpen"
+          >
+            {{ statusLabel }}
+            <UIcon name="i-heroicons-chevron-down" :size="10" />
+          </button>
+          <div v-if="statusOpen" class="pd-menu">
+            <button
+              v-for="o in STATUS_OPTIONS"
+              :key="o.value"
+              class="pd-menu-item"
+              :class="{ active: project.status === o.value }"
+              @click="changeStatus(o.value)"
+            >
+              {{ o.label }}
+            </button>
+          </div>
+        </div>
+
         <span v-if="project.kind === 'local'" class="pd-badge s-maintain">本地路径</span>
       </div>
-      <div class="pd-desc">{{ project.description || '暂无项目描述' }}</div>
+      <div v-if="project.description" class="pd-desc">{{ project.description }}</div>
 
-      <!-- 项目标签：从 project_tag 字典取候选，可直接输入自定义 -->
-      <div class="pd-head-tags">
-        <span
-          v-for="t in tags"
-          :key="t"
-          class="pd-tag"
-          :title="'点击移除标签 ' + t"
-          style="cursor: pointer"
-          @click="removeTag(t)"
-        >
-          {{ t }} ×
-        </span>
-        <input
-          v-if="addingTag"
-          v-model="tagDraft"
-          class="pd-tag-input"
-          :list="'pd-tag-options'"
-          placeholder="输入标签"
-          autofocus
-          @keydown.enter.prevent="commitTag"
-          @keydown.esc="addingTag = false"
-          @blur="commitTag"
-        />
-        <datalist id="pd-tag-options">
-          <option v-for="o in tagOptions" :key="o" :value="o" />
-        </datalist>
-        <button v-if="!addingTag" class="pd-tag pd-tag-add" @click="openTagInput">+ 标签</button>
-      </div>
-
-      <div class="pd-meta">
-        <span><UIcon name="i-heroicons-calendar" :size="14" />创建 {{ formatDate(project.createdAt) }}</span>
-        <span><UIcon name="i-heroicons-flag" :size="14" />计划 {{ formatDate(project.startAt) }} ~ {{ formatDate(project.endAt) }}</span>
-        <span><UIcon name="i-heroicons-rectangle-stack" :size="14" />{{ taskCount }} 个任务</span>
-        <span><UIcon name="i-heroicons-document-text" :size="14" />{{ promptCount }} 条提示词</span>
-<span><UIcon name="i-heroicons-cube" :size="14" />{{ moduleCount }} 个模块</span>
-        <span><UIcon name="i-heroicons-light-bulb" :size="14" />{{ leadCount }} 条线索</span>
-        <span v-if="project.rootPath" :title="project.rootPath">
-          <UIcon name="i-heroicons-folder" :size="14" />{{ project.rootPath }}
-        </span>
-      </div>
     </div>
     <div class="pd-head-actions">
-      <button class="pd-btn sm" @click="store.refresh()">
-        <UIcon name="i-heroicons-arrow-path" :size="14" />刷新
-      </button>
       <button class="pd-btn sm" @click="openEdit">
         <UIcon name="i-heroicons-pencil-square" :size="14" />编辑
       </button>
-      <button class="pd-btn sm" :disabled="archiving" @click="toggleArchive">
-        <UIcon
-          :name="project.isArchived ? 'i-heroicons-arrow-uturn-left' : 'i-heroicons-archive-box'"
-          :size="14"
-        />
-        {{ project.isArchived ? '恢复' : '归档' }}
-      </button>
+      <div class="pd-menu-wrap">
+        <button class="pd-icon-btn" title="更多操作" @click="moreOpen = !moreOpen">
+          <UIcon name="i-heroicons-ellipsis-horizontal" :size="16" />
+        </button>
+        <div v-if="moreOpen" class="pd-menu pd-menu-right">
+          <button class="pd-menu-item" @click="store.refresh(); moreOpen = false">
+            <UIcon name="i-heroicons-arrow-path" :size="13" />刷新数据
+          </button>
+          <button
+            class="pd-menu-item"
+            :disabled="archiving"
+            @click="toggleArchive(); moreOpen = false"
+          >
+            <UIcon
+              :name="project.isArchived ? 'i-heroicons-arrow-uturn-left' : 'i-heroicons-archive-box'"
+              :size="13"
+            />
+            {{ project.isArchived ? '恢复到日常' : '归档项目' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <ProjectModal

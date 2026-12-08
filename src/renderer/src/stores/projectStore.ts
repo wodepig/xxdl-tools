@@ -240,6 +240,12 @@ function useProjectStoreInternal() {
     return out
   }
 
+  /** 资料被 @ 插入后累加热度；失败不影响编辑，只刷新资料列表 */
+  async function bumpAssetUse(id: string): Promise<void> {
+    const res = await ipcClient.project.bumpAssetUse(id)
+    if (res.ok) await loadAssets()
+  }
+
   async function createAsset(draft: ProjectAssetDraft): Promise<MutationOutcome> {
     const out = unwrap(await ipcClient.project.createAsset(draft))
     if (out.ok) await refresh()
@@ -302,6 +308,7 @@ function useProjectStoreInternal() {
     updatePrompt,
     deletePrompt,
     createAsset,
+    bumpAssetUse,
     updateAsset,
     deleteAsset,
     restoreAsset

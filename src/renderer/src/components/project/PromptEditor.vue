@@ -23,7 +23,8 @@ import {
 import { openSearchPanel } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import type { ProjectAsset } from '../../../../shared/types/project'
-import { assetMentionText, assetRefLabel, scoreProjectAsset } from './form-utils'
+import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
+import { assetMentionText, scoreProjectAsset } from './form-utils'
 
 const props = withDefaults(
   defineProps<{
@@ -51,6 +52,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  /** @ 提及插入了某条资料：父级据此累加使用热度 */
+  'asset-used': [assetId: string]
   save: []
   fontResize: [delta: number]
   openPhrases: []
@@ -225,12 +228,24 @@ const mentionSource: CompletionSource = (context) => {
     .slice(0, 60)
     .map(({ asset }) => ({
       label: asset.label,
-      detail: assetRefLabel(asset),
-      apply: `${assetMentionText(asset)} `,
+      // 详情展示：正文前 40 字 + 分类，便于判断是不是要的那段
+      detail: `${asset.content.trim().slice(0, 40) || '（空正文）'} · ${ASSET_CATEGORY_LABELS[asset.category]}`,
+      // 用函数形式 apply：插入正文并通知父级累加该资料的使用热度
+      apply: (view, _completion, from, to) => {
+        const text = assetMentionText(asset)
+        view.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          scrollIntoView: true
+        })
+        emit('asset-used', asset.id)
+      },
       type: 'text' as const
     }))
   if (!options.length) return null
-  return { from: from + 1, options, validFor: /^[^\s@]*$/ }
+  // from 含 @：选中后整段 `@查询词` 被替换成资料正文，不留孤立的 @
+  // 替换范围从 @ 起：validFor 允许开头的 @；filter:false 关掉 CM6 用 `@xxx` 做默认过滤（我们已按 query 打分）
+  return { from, options, validFor: /^@?[^\s@]*$/, filter: false }
 }
 
 // ——— 编辑动作 ———

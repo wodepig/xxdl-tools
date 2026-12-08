@@ -118,6 +118,9 @@ async function confirmRemove(): Promise<void> {
     removing.value = false
   }
 }
+
+/** 供父级「＋ 新建」调用 */
+defineExpose({ startCreate })
 </script>
 
 <template>
