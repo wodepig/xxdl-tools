@@ -3,17 +3,17 @@ import { ipcClient } from '../ipc/client'
 import type {
   Project,
   ProjectTask,
-  WorkItem,
-  WorkItemChange,
+  ProjectModule,
+  ProjectPrompt,
   ProjectAsset,
   ProjectDraft,
   ProjectPatch,
   ProjectTaskDraft,
   ProjectTaskPatch,
-  WorkItemDraft,
-  WorkItemPatch,
-  WorkItemChangeDraft,
-  WorkItemChangePatch,
+  ProjectModuleDraft,
+  ProjectModulePatch,
+  ProjectPromptDraft,
+  ProjectPromptPatch,
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
@@ -25,7 +25,8 @@ import type {
 /**
  * 项目与工作管理单例 store（手写单例，项目无 Pinia）。
  *
- * 页面内的所有数据都在这里，写操作成功后统一 reload 对应列表，
+ * 数据模型（2026-12-08 扁平化后）：项目 → 任务 → 提示词；任务可选归属「模块」。
+ * 页面内所有数据都在这里，写操作成功后统一 reload 对应列表，
  * 避免各处维护局部副本造成不一致。视图（active/archived/trash）是全局切换。
  */
 
@@ -37,15 +38,20 @@ interface MutationOutcome {
 function useProjectStoreInternal() {
   const projects = ref<Project[]>([])
   const tasks = ref<ProjectTask[]>([])
-  const workItems = ref<WorkItem[]>([])
-  const changes = ref<WorkItemChange[]>([])
-  /** 按工作项聚合的重要变更条数，供任务列表统计提示词记录数 */
-  const changeCounts = ref<Record<string, number>>({})
+  /** 全部未删除模块（按 projectId 过滤交给使用方，切换项目不必重新请求） */
+  const modules = ref<ProjectModule[]>([])
+  /** 当前任务下的提示词（TaskWorkbench 用） */
+  const prompts = ref<ProjectPrompt[]>([])
+  /** 按任务聚合的提示词条数，供任务列表 / 看板统计 */
+  const promptCounts = ref<Record<string, number>>({})
+  /** 项目级提示词（项目详情 / 看板 / 动态用，按需加载） */
+  const projectPrompts = ref<ProjectPrompt[]>([])
   const assets = ref<ProjectAsset[]>([])
 
   const view = ref<ProjectView>('active')
   const currentProjectId = ref<string | null>(null)
-  const currentWorkItemId = ref<string | null>(null)
+  /** 当前任务 id：提示词按它加载 */
+  const currentTaskId = ref<string | null>(null)
 
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -55,17 +61,14 @@ function useProjectStoreInternal() {
   const currentProject = computed<Project | null>(
     () => projects.value.find((p) => p.id === currentProjectId.value) ?? null
   )
-  const currentWorkItem = computed<WorkItem | null>(
-    () => workItems.value.find((w) => w.id === currentWorkItemId.value) ?? null
-  )
   const projectTasks = computed<ProjectTask[]>(() =>
     currentProjectId.value
       ? tasks.value.filter((t) => t.projectId === currentProjectId.value)
       : []
   )
-  const projectWorkItems = computed<WorkItem[]>(() =>
+  const projectModules = computed<ProjectModule[]>(() =>
     currentProjectId.value
-      ? workItems.value.filter((w) => w.projectId === currentProjectId.value)
+      ? modules.value.filter((m) => m.projectId === currentProjectId.value)
       : []
   )
   const publicAssets = computed<ProjectAsset[]>(() => assets.value.filter((a) => a.projectId === null))
@@ -73,6 +76,10 @@ function useProjectStoreInternal() {
     currentProjectId.value
       ? assets.value.filter((a) => a.projectId === currentProjectId.value)
       : []
+  )
+  /** 模块名解析（任务卡片 / 列表展示用） */
+  const moduleOf = computed(() => (id: string | null): ProjectModule | null =>
+    id ? modules.value.find((m) => m.id === id) ?? null : null
   )
 
   // ——— 加载 ———
@@ -85,33 +92,37 @@ function useProjectStoreInternal() {
     tasks.value = await ipcClient.project.getTasks({ view: view.value })
   }
 
-  async function loadWorkItems(): Promise<void> {
-    workItems.value = await ipcClient.project.getWorkItems({ view: view.value })
+  async function loadModules(): Promise<void> {
+    modules.value = await ipcClient.project.listModules({})
   }
 
   async function loadAssets(): Promise<void> {
     assets.value = await ipcClient.project.getAssets({ view: view.value })
   }
 
-  async function loadChanges(workItemId: string | null): Promise<void> {
-    changes.value = workItemId ? await ipcClient.project.getChanges(workItemId) : []
+  async function loadPrompts(taskId: string | null): Promise<void> {
+    prompts.value = taskId ? await ipcClient.project.listPrompts({ taskId }) : []
   }
 
-  async function loadChangeCounts(): Promise<void> {
-    changeCounts.value = await ipcClient.project.getChangeCounts()
+  async function loadProjectPrompts(projectId: string | null): Promise<void> {
+    projectPrompts.value = projectId ? await ipcClient.project.listPrompts({ projectId }) : []
+  }
+
+  async function loadPromptCounts(): Promise<void> {
+    promptCounts.value = await ipcClient.project.getPromptCounts()
   }
 
   async function refresh(): Promise<void> {
     loading.value = true
     error.value = null
     try {
-      await Promise.all([loadProjects(), loadTasks(), loadWorkItems(), loadAssets(), loadChangeCounts()])
-      await loadChanges(currentWorkItemId.value)
+      await Promise.all([loadProjects(), loadTasks(), loadModules(), loadAssets(), loadPromptCounts()])
+      await loadPrompts(currentTaskId.value)
       // 当前选中项若已不在列表（被归档/删除），清空选中
       if (currentProjectId.value && !currentProject.value) currentProjectId.value = null
-      if (currentWorkItemId.value && !currentWorkItem.value) {
-        currentWorkItemId.value = null
-        changes.value = []
+      if (currentTaskId.value && !tasks.value.some((t) => t.id === currentTaskId.value)) {
+        currentTaskId.value = null
+        prompts.value = []
       }
       dataVersion.value++
     } catch (e) {
@@ -125,20 +136,21 @@ function useProjectStoreInternal() {
     if (view.value === next) return
     view.value = next
     currentProjectId.value = null
-    currentWorkItemId.value = null
-    changes.value = []
+    currentTaskId.value = null
+    prompts.value = []
     await refresh()
   }
 
   async function selectProject(id: string | null): Promise<void> {
     currentProjectId.value = id
-    currentWorkItemId.value = null
-    changes.value = []
+    currentTaskId.value = null
+    prompts.value = []
   }
 
-  async function selectWorkItem(id: string | null): Promise<void> {
-    currentWorkItemId.value = id
-    await loadChanges(id)
+  /** 进入某个任务的提示词界面 */
+  async function selectTask(id: string | null): Promise<void> {
+    currentTaskId.value = id
+    await loadPrompts(id)
   }
 
   // ——— 写操作 ———
@@ -148,15 +160,13 @@ function useProjectStoreInternal() {
   }
 
   async function createProject(draft: ProjectDraft): Promise<MutationOutcome> {
-    const res = await ipcClient.project.createProject(draft)
-    const out = unwrap(res)
+    const out = unwrap(await ipcClient.project.createProject(draft))
     if (out.ok) await refresh()
     return out
   }
 
   async function updateProject(id: string, patch: ProjectPatch): Promise<MutationOutcome> {
-    const res = await ipcClient.project.updateProject(id, patch)
-    const out = unwrap(res)
+    const out = unwrap(await ipcClient.project.updateProject(id, patch))
     if (out.ok) await refresh()
     return out
   }
@@ -185,54 +195,48 @@ function useProjectStoreInternal() {
     return out
   }
 
-  async function createWorkItem(draft: WorkItemDraft): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.createWorkItem(draft))
-    if (out.ok) await refresh()
+  async function createModule(draft: ProjectModuleDraft): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.createModule(draft))
+    if (out.ok) await loadModules()
     return out
   }
 
-  async function updateWorkItem(id: string, patch: WorkItemPatch): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.updateWorkItem(id, patch))
-    if (out.ok) await refresh()
+  async function updateModule(id: string, patch: ProjectModulePatch): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.updateModule(id, patch))
+    if (out.ok) await loadModules()
     return out
   }
 
-  async function setWorkItemFlags(id: string, patch: ProjectFlagsPatch): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.setWorkItemFlags(id, patch))
-    if (out.ok) await refresh()
-    return out
-  }
-
-  async function copyWorkItemPrompt(id: string): Promise<{ ok: boolean; text?: string }> {
-    const res = await ipcClient.project.copyWorkItemPrompt(id)
-    if (!res.ok || res.text === undefined) return { ok: false }
-    try {
-      await navigator.clipboard.writeText(res.text)
-      return { ok: true, text: res.text }
-    } catch {
-      // 剪贴板 API 失败时仍回传文本，交给调用方用 textarea 兜底
-      return { ok: true, text: res.text }
+  async function deleteModule(id: string): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.deleteModule(id))
+    if (out.ok) {
+      await loadModules()
+      await loadTasks()
     }
-  }
-
-  async function createChange(
-    workItemId: string,
-    draft: WorkItemChangeDraft
-  ): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.createChange(workItemId, draft))
-    if (out.ok) await loadChanges(workItemId)
     return out
   }
 
-  async function updateChange(id: string, patch: WorkItemChangePatch): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.updateChange(id, patch))
-    if (out.ok) await loadChanges(currentWorkItemId.value)
+  async function createPrompt(taskId: string, draft: ProjectPromptDraft): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.createPrompt(taskId, draft))
+    if (out.ok) {
+      await loadPrompts(taskId)
+      await loadPromptCounts()
+    }
     return out
   }
 
-  async function deleteChange(id: string): Promise<MutationOutcome> {
-    const out = unwrap(await ipcClient.project.deleteChange(id))
-    if (out.ok) await loadChanges(currentWorkItemId.value)
+  async function updatePrompt(id: string, patch: ProjectPromptPatch): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.updatePrompt(id, patch))
+    if (out.ok) await loadPrompts(currentTaskId.value)
+    return out
+  }
+
+  async function deletePrompt(id: string): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.deletePrompt(id))
+    if (out.ok) {
+      await loadPrompts(currentTaskId.value)
+      await loadPromptCounts()
+    }
     return out
   }
 
@@ -263,39 +267,40 @@ function useProjectStoreInternal() {
   return {
     projects,
     tasks,
-    workItems,
-    changes,
-    changeCounts,
+    modules,
+    prompts,
+    promptCounts,
+    projectPrompts,
     assets,
     view,
     currentProjectId,
-    currentWorkItemId,
+    currentTaskId,
     loading,
     error,
     dataVersion,
     currentProject,
-    currentWorkItem,
     projectTasks,
-    projectWorkItems,
+    projectModules,
     publicAssets,
     projectAssets,
+    moduleOf,
+    loadProjectPrompts,
     refresh,
     setView,
     selectProject,
-    selectWorkItem,
+    selectTask,
     createProject,
     updateProject,
     setProjectFlags,
     createTask,
     updateTask,
     setTaskFlags,
-    createWorkItem,
-    updateWorkItem,
-    setWorkItemFlags,
-    copyWorkItemPrompt,
-    createChange,
-    updateChange,
-    deleteChange,
+    createModule,
+    updateModule,
+    deleteModule,
+    createPrompt,
+    updatePrompt,
+    deletePrompt,
     createAsset,
     updateAsset,
     deleteAsset,

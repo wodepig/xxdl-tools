@@ -56,14 +56,14 @@ function blank(): FormState {
 
 const form = reactive<FormState>(blank())
 
-const summaries = ref<Record<string, { taskCount: number; workItemCount: number; completedCount: number }>>({})
+const summaries = ref<Record<string, { taskCount: number; promptCount: number; moduleCount: number; completedCount: number }>>({})
 
 const list = computed(() => store.projects.value)
 
 function completionOf(p: Project): number {
   const s = summaries.value[p.id]
-  if (!s || s.workItemCount <= 0) return 0
-  return Math.round((s.completedCount / s.workItemCount) * 100)
+  if (!s || s.taskCount <= 0) return 0
+  return Math.round((s.completedCount / s.taskCount) * 100)
 }
 
 /** DevDesk 状态 pill 类名（与首页看板同一套映射） */
@@ -236,7 +236,7 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
           <div class="ds-progress">
             <div class="ds-progress-bar"><i :style="{ width: completionOf(p) + '%' }" /></div>
             <div class="ds-progress-meta">
-              <span>任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 工作项 {{ summaries[p.id]?.workItemCount ?? 0 }}</span>
+              <span>任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 提示词 {{ summaries[p.id]?.promptCount ?? 0 }}</span>
               <span>{{ completionOf(p) }}%</span>
             </div>
           </div>

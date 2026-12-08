@@ -28,19 +28,19 @@ export interface DashboardProjectRow {
   color: string | null
   description: string
   taskCount: number
-  workItemCount: number
+  promptCount: number
   completedCount: number
-  /** 按工作项完成率计算的百分比 0-100 */
+  /** 按任务完成率计算的百分比 0-100 */
   progress: number
   updatedAt: number
 }
 
-/** 最近重要变更（跟随工作项，工作项不在 active 视图内则不出现） */
+/** 最近提示词（跟随任务，任务不在 active 视图内则不出现） */
 export interface DashboardChangeRow {
   id: string
   title: string
   type: ChangeType
-  workItemTitle: string
+  taskTitle: string
   projectId: string | null
   projectName: string
   createdAt: number
@@ -52,10 +52,10 @@ export interface DashboardActivityPoint {
   date: string
   /** MM-DD */
   label: string
-  /** 当日新建工作项 */
-  workItems: number
-  /** 当日新增重要变更 */
-  changes: number
+  /** 当日新建提示词 */
+  prompts: number
+  /** 当日更新过的提示词（不含当天新建） */
+  promptsUpdated: number
   /** 当日工具目录历史记录数，作为工具侧操作活跃度 */
   toolOps: number
 }
@@ -78,16 +78,16 @@ export interface DashboardProjectStats {
   byStatus: DashboardCount[]
   /** active 任务（含未绑定项目） */
   taskTotal: number
-  /** active 工作项（含未绑定项目） */
-  workItemTotal: number
-  /** 完整 4 状态序列，按工作项 status 聚合 */
-  byWorkStatus: DashboardCount[]
-  /** 已完成 / 全部工作项，0-100 整数 */
+  /** active 提示词（含未绑定项目） */
+  promptTotal: number
+  /** 完整 4 状态序列，按任务 status 聚合 */
+  byTaskStatus: DashboardCount[]
+  /** 已完成 / 全部任务，0-100 整数 */
   completionRate: number
   assetTotal: number
   changeTotal: number
   unboundTaskCount: number
-  unboundWorkItemCount: number
+  unboundPromptCount: number
   /** 完整 5 类序列 */
   changeByType: DashboardCount[]
   /** 按 updatedAt 倒序，最多 5 条 */

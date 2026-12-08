@@ -15,10 +15,10 @@ import type {
   ProjectPatch,
   ProjectTaskDraft,
   ProjectTaskPatch,
-  WorkItemDraft,
-  WorkItemPatch,
-  WorkItemChangeDraft,
-  WorkItemChangePatch,
+  ProjectModuleDraft,
+  ProjectModulePatch,
+  ProjectPromptDraft,
+  ProjectPromptPatch,
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch
@@ -34,21 +34,19 @@ import {
   createTask,
   updateTask,
   setTaskFlags,
-  listWorkItems,
-  getWorkItem,
-  createWorkItem,
-  updateWorkItem,
-  setWorkItemFlags,
-  listChanges,
-  getChangeCounts,
-  createChange,
-  updateChange,
-  deleteChange,
+  listModules,
+  createModule,
+  updateModule,
+  deleteModule,
+  listPrompts,
+  createPrompt,
+  updatePrompt,
+  deletePrompt,
+  getPromptCounts,
   listAssets,
   createAsset,
   updateAsset,
   setAssetFlags,
-  getTask as repoGetTask
 } from '../db/repositories/project'
 import { pickDirectory } from '../utils/pick-directory'
 import { isObj, str } from '../utils/ipc-guard'
@@ -234,6 +232,8 @@ function parseTaskDraft(raw: unknown): ProjectTaskDraft | null {
   if (!title) return null
   const projectId = 'projectId' in raw ? optionalPath(raw.projectId) : null
   if (projectId === undefined) return null
+  const moduleId = 'moduleId' in raw ? optionalPath(raw.moduleId) : null
+  if (moduleId === undefined) return null
   const status = oneOf(raw.status, WORK_STATUSES) ? raw.status : undefined
   if (!status) return null
   const priority = isInt(raw.priority) && (PRIORITIES as readonly number[]).includes(raw.priority)
@@ -249,6 +249,7 @@ function parseTaskDraft(raw: unknown): ProjectTaskDraft | null {
   if (times.some((t) => t === undefined)) return null
   return {
     projectId: projectId ?? null,
+    moduleId: moduleId ?? null,
     title,
     description,
     status,
@@ -269,6 +270,11 @@ function parseTaskPatch(raw: unknown): ProjectTaskPatch | null {
     const p = optionalPath(raw.projectId)
     if (p === undefined) return null
     patch.projectId = p
+  }
+  if ('moduleId' in raw) {
+    const m = optionalPath(raw.moduleId)
+    if (m === undefined) return null
+    patch.moduleId = m
   }
   if ('title' in raw) {
     const n = name(raw.title, TITLE_MAX)
@@ -308,42 +314,53 @@ function parseTaskPatch(raw: unknown): ProjectTaskPatch | null {
   return patch
 }
 
-function parseWorkItemDraft(raw: unknown): WorkItemDraft | null {
-  const base = parseTaskDraft(raw)
-  if (!base || !isObj(raw)) return null
-  const prompt = text(raw.prompt)
-  if (prompt === null) return null
-  const taskId = 'taskId' in raw ? optionalPath(raw.taskId) : null
-  if (taskId === undefined) return null
-  return { ...base, taskId: taskId ?? null, prompt }
+function parseModuleDraft(raw: unknown): ProjectModuleDraft | null {
+  if (!isObj(raw)) return null
+  const projectId = 'projectId' in raw ? optionalPath(raw.projectId) : null
+  if (!projectId) return null
+  const moduleName = name(raw.name, TITLE_MAX)
+  if (!moduleName) return null
+  const color = optionalColor(raw.color)
+  if (color === undefined) return null
+  return {
+    projectId,
+    name: moduleName,
+    color: color ?? null,
+    sortOrder: optionalInt(raw.sortOrder, 0, 999999) ?? 0
+  }
 }
 
-function parseWorkItemPatch(raw: unknown): WorkItemPatch | null {
-  const base = parseTaskPatch(raw)
-  if (!base || !isObj(raw)) return null
-  const patch: WorkItemPatch = { ...base }
-  if ('prompt' in raw) {
-    const p = text(raw.prompt)
-    if (p === null) return null
-    patch.prompt = p
+function parseModulePatch(raw: unknown): ProjectModulePatch | null {
+  if (!isObj(raw)) return null
+  const patch: ProjectModulePatch = {}
+  if ('name' in raw) {
+    const n = name(raw.name, TITLE_MAX)
+    if (!n) return null
+    patch.name = n
   }
-  if ('taskId' in raw) {
-    const t = optionalPath(raw.taskId)
-    if (t === undefined) return null
-    patch.taskId = t
+  if ('color' in raw) {
+    const c = optionalColor(raw.color)
+    if (c === undefined) return null
+    patch.color = c
+  }
+  if ('sortOrder' in raw) {
+    const v = optionalInt(raw.sortOrder, 0, 999999)
+    if (v === undefined) return null
+    patch.sortOrder = v
   }
   return patch
 }
 
-function parseChangeDraft(raw: unknown): WorkItemChangeDraft | null {
+function parsePromptDraft(raw: unknown): ProjectPromptDraft | null {
   if (!isObj(raw)) return null
-  // 提示词记录支持不输入标题：空串合法，仅限制长度上限
+  // 提示词支持不输入标题：空串合法，仅限制长度上限
   const title = str(raw.title).trim()
   if (title.length > TITLE_MAX) return null
   const content = text(raw.content)
   if (content === null) return null
   if (!oneOf(raw.type, CHANGE_TYPES)) return null
   return {
+    taskId: '',
     title,
     content,
     type: raw.type,
@@ -351,11 +368,10 @@ function parseChangeDraft(raw: unknown): WorkItemChangeDraft | null {
   }
 }
 
-function parseChangePatch(raw: unknown): WorkItemChangePatch | null {
+function parsePromptPatch(raw: unknown): ProjectPromptPatch | null {
   if (!isObj(raw)) return null
-  const patch: WorkItemChangePatch = {}
+  const patch: ProjectPromptPatch = {}
   if ('title' in raw) {
-    // 与 draft 一致：允许清空标题，只校验长度上限
     const t = str(raw.title).trim()
     if (t.length > TITLE_MAX) return null
     patch.title = t
@@ -469,13 +485,6 @@ function parseFlags(raw: unknown): ProjectFlagsPatch | null {
 }
 
 /** 工作项 / 任务的跨项目一致性：taskId 非空时，其任务的 projectId 必须与传入一致 */
-function projectMatchesTask(taskId: string | null, projectId: string | null): boolean {
-  if (!taskId) return true
-  const task = repoGetTask(taskId)
-  if (!task) return false
-  return (task.projectId ?? null) === (projectId ?? null)
-}
-
 // ——— 注册 ———
 
 export function registerProjectHandlers(): void {
@@ -524,7 +533,7 @@ export function registerProjectHandlers(): void {
   })
   ipcMain.handle(PROJECT_IPC.GET_PROJECT_SUMMARY, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)
-    return id ? getProjectSummary(id) : { taskCount: 0, workItemCount: 0, completedCount: 0 }
+    return id ? getProjectSummary(id) : { taskCount: 0, completedCount: 0, promptCount: 0, moduleCount: 0 }
   })
 
   // 任务
@@ -532,6 +541,7 @@ export function registerProjectHandlers(): void {
     const o = isObj(raw) ? raw : {}
     return listTasks({
       projectId: 'projectId' in o ? str(o.projectId) || null : null,
+      moduleId: 'moduleId' in o ? str(o.moduleId) || null : null,
       view: viewOf(o.view)
     })
   })
@@ -553,79 +563,64 @@ export function registerProjectHandlers(): void {
     return setTaskFlags(id, patch) ? { ok: true } : fail('操作失败')
   })
 
-  // 工作项
-  ipcMain.handle(PROJECT_IPC.GET_WORK_ITEMS, (_e, raw?: unknown) => {
+  // 模块
+  ipcMain.handle(PROJECT_IPC.LIST_MODULES, (_e, raw?: unknown) => {
     const o = isObj(raw) ? raw : {}
-    return listWorkItems({
+    return listModules({
       projectId: 'projectId' in o ? str(o.projectId) || null : null,
-      taskId: 'taskId' in o ? str(o.taskId) || null : null,
-      view: viewOf(o.view)
+      includeDeleted: isBool(o.includeDeleted) ? o.includeDeleted : false
     })
   })
-  ipcMain.handle(PROJECT_IPC.GET_WORK_ITEM, (_e, raw: unknown) => {
-    const id = idOf(isObj(raw) ? raw.id : undefined)
-    return id ? getWorkItem(id) : null
+  ipcMain.handle(PROJECT_IPC.CREATE_MODULE, (_e, raw: unknown) => {
+    const draft = parseModuleDraft(isObj(raw) ? raw.draft : undefined)
+    return draft ? { ok: true, item: createModule(draft) } : fail('模块参数不合法')
   })
-  ipcMain.handle(PROJECT_IPC.CREATE_WORK_ITEM, (_e, raw: unknown) => {
-    const draft = parseWorkItemDraft(isObj(raw) ? raw.draft : undefined)
-    if (!draft) return fail('工作项参数不合法')
-    if (!projectMatchesTask(draft.taskId, draft.projectId)) return fail('任务与项目归属不一致')
-    return { ok: true, item: createWorkItem(draft) }
-  })
-  ipcMain.handle(PROJECT_IPC.UPDATE_WORK_ITEM, (_e, raw: unknown) => {
+  ipcMain.handle(PROJECT_IPC.UPDATE_MODULE, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)
-    const patch = parseWorkItemPatch(isObj(raw) ? raw.patch : undefined)
-    if (!id || !patch) return fail('工作项参数不合法')
-    const current = getWorkItem(id)
-    if (!current) return fail('工作项不存在')
-    const taskId = patch.taskId !== undefined ? patch.taskId : current.taskId
-    const projectId = patch.projectId !== undefined ? patch.projectId : current.projectId
-    if (!projectMatchesTask(taskId, projectId)) return fail('任务与项目归属不一致')
-    const item = updateWorkItem(id, patch)
-    return item ? { ok: true, item } : fail('工作项不存在')
+    const patch = parseModulePatch(isObj(raw) ? raw.patch : undefined)
+    if (!id || !patch) return fail('模块参数不合法')
+    const item = updateModule(id, patch)
+    return item ? { ok: true, item } : fail('模块不存在')
   })
-  ipcMain.handle(PROJECT_IPC.SET_WORK_ITEM_FLAGS, (_e, raw: unknown) => {
+  ipcMain.handle(PROJECT_IPC.DELETE_MODULE, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)
-    const patch = parseFlags(isObj(raw) ? raw.patch : undefined)
-    if (!id || !patch) return fail('参数不合法')
-    return setWorkItemFlags(id, patch) ? { ok: true } : fail('操作失败')
-  })
-  ipcMain.handle(PROJECT_IPC.COPY_WORK_ITEM_PROMPT, (_e, raw: unknown) => {
-    const id = idOf(isObj(raw) ? raw.id : undefined)
-    const item = id ? getWorkItem(id) : null
-    return item ? { ok: true, text: item.prompt } : fail('工作项不存在')
+    return id && deleteModule(id) ? { ok: true } : fail('模块不存在')
   })
 
-  // 重要变更
-  ipcMain.handle(PROJECT_IPC.GET_CHANGES, (_e, raw: unknown) => {
-    const id = idOf(isObj(raw) ? raw.workItemId : undefined)
-    return id ? listChanges(id) : []
+  // 提示词
+  ipcMain.handle(PROJECT_IPC.LIST_PROMPTS, (_e, raw?: unknown) => {
+    const o = isObj(raw) ? raw : {}
+    return listPrompts({
+      taskId: 'taskId' in o ? str(o.taskId) || null : null,
+      projectId: 'projectId' in o ? str(o.projectId) || null : null
+    })
+  })
+  ipcMain.handle(PROJECT_IPC.CREATE_PROMPT, (_e, raw: unknown) => {
+    const o = isObj(raw) ? raw : {}
+    const taskId = idOf(o.taskId)
+    const draft = parsePromptDraft(o.draft)
+    if (!taskId || !draft) return fail('提示词参数不合法')
+    const item = createPrompt({ ...draft, taskId })
+    return item ? { ok: true, item } : fail('任务不存在')
+  })
+  ipcMain.handle(PROJECT_IPC.UPDATE_PROMPT, (_e, raw: unknown) => {
+    const id = idOf(isObj(raw) ? raw.id : undefined)
+    const patch = parsePromptPatch(isObj(raw) ? raw.patch : undefined)
+    if (!id || !patch) return fail('提示词参数不合法')
+    const item = updatePrompt(id, patch)
+    return item ? { ok: true, item } : fail('提示词不存在')
+  })
+  ipcMain.handle(PROJECT_IPC.DELETE_PROMPT, (_e, raw: unknown) => {
+    const id = idOf(isObj(raw) ? raw.id : undefined)
+    return id && deletePrompt(id) ? { ok: true } : fail('提示词不存在')
   })
   // 任务列表提示词统计：无参只读聚合，失败时返回空对象而非抛错
-  ipcMain.handle(PROJECT_IPC.GET_CHANGE_COUNTS, () => {
+  ipcMain.handle(PROJECT_IPC.GET_PROMPT_COUNTS, () => {
     try {
-      return getChangeCounts()
+      return getPromptCounts()
     } catch {
       return {} as Record<string, number>
     }
-  })
-  ipcMain.handle(PROJECT_IPC.CREATE_CHANGE, (_e, raw: unknown) => {
-    const workItemId = idOf(isObj(raw) ? raw.workItemId : undefined)
-    const draft = parseChangeDraft(isObj(raw) ? raw.draft : undefined)
-    if (!workItemId || !draft) return fail('变更参数不合法')
-    const item = createChange(workItemId, draft)
-    return item ? { ok: true, item } : fail('工作项不存在')
-  })
-  ipcMain.handle(PROJECT_IPC.UPDATE_CHANGE, (_e, raw: unknown) => {
-    const id = idOf(isObj(raw) ? raw.id : undefined)
-    const patch = parseChangePatch(isObj(raw) ? raw.patch : undefined)
-    if (!id || !patch) return fail('变更参数不合法')
-    const item = updateChange(id, patch)
-    return item ? { ok: true, item } : fail('变更不存在')
-  })
-  ipcMain.handle(PROJECT_IPC.DELETE_CHANGE, (_e, raw: unknown) => {
-    const id = idOf(isObj(raw) ? raw.id : undefined)
-    return id && deleteChange(id) ? { ok: true } : fail('变更不存在')
   })
 
   // 资料库

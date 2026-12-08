@@ -8,7 +8,8 @@ import type { Project } from '../../../../../shared/types/project'
 const props = defineProps<{
   project: Project | null
   taskCount: number
-  workItemCount: number
+  promptCount: number
+  moduleCount: number
   assetCount: number
   leadCount: number
   progress: number
@@ -25,8 +26,9 @@ const rows = computed(() => {
     { k: '计划开始', v: formatDate(p.startAt) },
     { k: '计划截止', v: formatDate(p.endAt) },
     { k: '整体进度', v: `${props.progress}%` },
-    { k: '任务 / 工作项', v: `${props.taskCount} / ${props.workItemCount}` },
-    { k: '资料 / 线索', v: `${props.assetCount} / ${props.leadCount}` }
+    { k: '任务 / 提示词', v: `${props.taskCount} / ${props.promptCount}` },
+    { k: '模块 / 线索', v: `${props.moduleCount} / ${props.leadCount}` },
+    { k: '资料数', v: `${props.assetCount}` }
   ]
 })
 const tags = computed(() => props.project?.tags ?? [])

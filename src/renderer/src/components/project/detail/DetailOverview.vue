@@ -10,8 +10,9 @@ const props = defineProps<{
   progress: number
   taskBy: { todo: number; doing: number; done: number }
   taskTotal: number
-  wiBy: { todo: number; doing: number; done: number }
-  wiTotal: number
+  /** 模块任务分布（最多 5 个模块 + 未归属） */
+  moduleBars: { label: string; value: number; color: string }[]
+  moduleTotal: number
   promptTotal: number
   leadBy: Record<LeadStatus, number>
   leadTotal: number
@@ -24,13 +25,12 @@ const arc = computed(() => ((Math.min(100, Math.max(0, props.progress)) / 100) *
 const rest = computed(() => (C - Number(arc.value)).toFixed(1))
 
 const taskRate = computed(() => (props.taskTotal ? Math.round((props.taskBy.done / props.taskTotal) * 100) : 0))
-const wiRate = computed(() => (props.wiTotal ? Math.round((props.wiBy.done / props.wiTotal) * 100) : 0))
 const leadConv = computed(() => (props.leadTotal ? Math.round((props.leadConverted / props.leadTotal) * 100) : 0))
 
 const metrics = computed(() => [
   { label: '任务完成率', val: `${taskRate.value}%`, sub: `${props.taskBy.done}/${props.taskTotal} 任务`, color: 'var(--pd-sky)' },
-  { label: '工作项完成率', val: `${wiRate.value}%`, sub: `${props.wiBy.done}/${props.wiTotal} 工作项`, color: 'var(--ds-accent)' },
-  { label: '提示词记录', val: String(props.promptTotal), sub: '手写主提示词', color: 'var(--pd-purple)' },
+  { label: '提示词记录', val: String(props.promptTotal), sub: '手写提示词', color: 'var(--pd-purple)' },
+  { label: '模块', val: String(props.moduleTotal), sub: '任务分类维度', color: 'var(--ds-accent)' },
   { label: '线索转化率', val: `${leadConv.value}%`, sub: `${props.leadConverted}/${props.leadTotal} 线索`, color: 'var(--pd-green)' }
 ])
 
@@ -61,13 +61,7 @@ function bars(rows: { label: string; value: number; color: string }[]) {
   return rows.map((r) => ({ ...r, width: `${(r.value / max) * 100}%` }))
 }
 
-const wiBars = computed(() =>
-  bars([
-    { label: '待办', value: props.wiBy.todo, color: 'var(--pd-amber)' },
-    { label: '进行中', value: props.wiBy.doing, color: 'var(--ds-accent)' },
-    { label: '已完成', value: props.wiBy.done, color: 'var(--pd-sky)' }
-  ])
-)
+const moduleRows = computed(() => bars(props.moduleBars))
 const leadBars = computed(() =>
   bars([
     { label: '新线索', value: props.leadBy.new, color: 'var(--pd-sky)' },
@@ -149,18 +143,18 @@ const leadBars = computed(() =>
       </div>
     </div>
 
-    <!-- 工作项完成情况 -->
+    <!-- 模块任务分布 -->
     <div class="pd-card pd-span-4">
-      <div class="pd-card-head"><h3>工作项完成情况</h3></div>
+      <div class="pd-card-head"><h3>模块任务分布</h3></div>
       <div class="pd-card-body">
-        <div v-if="wiTotal" class="pd-hbar">
-          <div v-for="b in wiBars" :key="b.label" class="pd-hbar-row">
+        <div v-if="moduleRows.length" class="pd-hbar">
+          <div v-for="b in moduleRows" :key="b.label" class="pd-hbar-row">
             <span class="pd-hb-label">{{ b.label }}</span>
             <div class="pd-hbar-track"><i :style="{ width: b.width, background: b.color }" /></div>
             <span class="pd-hb-val">{{ b.value }}</span>
           </div>
         </div>
-        <div v-else class="pd-empty" style="padding: 18px">暂无工作项</div>
+        <div v-else class="pd-empty" style="padding: 18px">还没有模块，去「模块」Tab 建一个</div>
       </div>
     </div>
 

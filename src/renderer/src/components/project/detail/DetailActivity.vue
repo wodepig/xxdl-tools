@@ -1,19 +1,18 @@
 <script setup lang="ts">
 /**
- * 项目详情「动态」Tab：从项目内任务 / 工作项 / 资料 / 线索 / 重要变更的时间戳
+ * 项目详情「动态」Tab：从项目内任务 / 提示词 / 资料 / 线索的时间戳
  * 派生一条只读时间线（本系统无独立操作日志表，不额外建表）。
  */
 import { computed, ref } from 'vue'
 import { formatDateTime } from '../form-utils'
-import type { ProjectTask, WorkItem, ProjectAsset, WorkItemChange } from '../../../../../shared/types/project'
+import type { ProjectTask, ProjectPrompt, ProjectAsset } from '../../../../../shared/types/project'
 import type { ProjectLead } from '../../../../../shared/types/lead'
 
 const props = defineProps<{
   tasks: ProjectTask[]
-  workItems: WorkItem[]
+  prompts: ProjectPrompt[]
   assets: ProjectAsset[]
   leads: ProjectLead[]
-  changes: WorkItemChange[]
 }>()
 
 type ActType = 'task' | 'prompt' | 'doc' | 'status' | 'lead'
@@ -57,18 +56,21 @@ const all = computed<Act[]>(() => {
       out.push({ id: `ts-${t.id}`, type: 'status', text: `任务「${t.title}」已完成`, time: t.updatedAt })
     }
   }
-  for (const w of props.workItems) {
-    if (w.prompt.trim()) {
-      out.push({ id: `w-${w.id}`, type: 'prompt', text: `记录主提示词「${w.title}」`, time: w.updatedAt })
-    }
-  }
-  for (const c of props.changes) {
+  for (const p of props.prompts) {
     out.push({
-      id: `c-${c.id}`,
+      id: `p-${p.id}`,
       type: 'prompt',
-      text: c.title ? `重要变更「${c.title}」` : '记录一条重要变更',
-      time: c.createdAt
+      text: p.title ? `记录提示词「${p.title}」` : '记录一条提示词',
+      time: p.createdAt
     })
+    if (p.updatedAt > p.createdAt + 1000) {
+      out.push({
+        id: `pu-${p.id}`,
+        type: 'prompt',
+        text: p.title ? `更新提示词「${p.title}」` : '更新一条提示词',
+        time: p.updatedAt
+      })
+    }
   }
   for (const a of props.assets) {
     out.push({ id: `a-${a.id}`, type: 'doc', text: `登记资料「${a.label}」`, time: a.createdAt })

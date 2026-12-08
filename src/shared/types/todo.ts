@@ -1,7 +1,7 @@
 /**
  * 工作台「待办」正式契约。
  *
- * 独立新表 todo_item，不复用 project_task / project_work_item：
+ * 独立新表 todo_item，不复用 project_task / project_prompt：
  * 项目里的工作项是「手写主提示词的载体」，待办只是轻量勾选清单。
  * 数据落 workbench.db，todo:* 一共 7 个 IPC channel，全部只读 / 白名单写入。
  */

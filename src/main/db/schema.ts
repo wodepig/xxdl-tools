@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS project_task (
   sort_order INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
   archived_at INTEGER,
+  module_id TEXT,
   is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
   deleted_at INTEGER,
   created_at INTEGER NOT NULL,
@@ -185,38 +186,26 @@ CREATE TABLE IF NOT EXISTS project_task (
 CREATE INDEX IF NOT EXISTS idx_project_task_project
   ON project_task (project_id, sort_order, id);
 
-CREATE TABLE IF NOT EXISTS project_work_item (
+CREATE TABLE IF NOT EXISTS project_module (
   id TEXT PRIMARY KEY,
-  project_id TEXT,
-  task_id TEXT,
-  title TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  prompt TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending','in_progress','completed','cancelled')),
-  priority INTEGER NOT NULL DEFAULT 0,
-  progress INTEGER NOT NULL DEFAULT 0,
-  start_at INTEGER,
-  end_at INTEGER,
-  actual_start_at INTEGER,
-  actual_end_at INTEGER,
+  project_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  color TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
-  archived_at INTEGER,
   is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
   deleted_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_project_work_item_project
-  ON project_work_item (project_id, sort_order, id);
-CREATE INDEX IF NOT EXISTS idx_project_work_item_task
-  ON project_work_item (task_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_project_module_project
+  ON project_module (project_id, is_deleted, sort_order);
 
-CREATE TABLE IF NOT EXISTS project_change (
+-- 提示词直接挂在任务上（工作项层已移除）；project_id 冗余用于按项目汇总
+CREATE TABLE IF NOT EXISTS project_prompt (
   id TEXT PRIMARY KEY,
-  work_item_id TEXT NOT NULL,
-  title TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  project_id TEXT,
+  title TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   type TEXT NOT NULL DEFAULT 'other'
     CHECK (type IN ('bug_fix','requirement','optimization','tech_adjust','other')),
@@ -224,8 +213,10 @@ CREATE TABLE IF NOT EXISTS project_change (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_project_change_item
-  ON project_change (work_item_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_project_prompt_task
+  ON project_prompt (task_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_project_prompt_project
+  ON project_prompt (project_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS project_asset (
   id TEXT PRIMARY KEY,
@@ -525,6 +516,20 @@ export function ensureSchema(): void {
   ensureColumn('tool_quick_phrase_groups', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_items', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_quick_phrase_item_stats', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
+  // 任务域扁平化（2026-12-08）：工作项层已移除，提示词改挂任务。
+  // 不写迁移、不升 SCHEMA_VERSION：直接幂等删表，旧数据不保留（用户已确认）。
+  const legacy = ['project_change', 'project_work_item']
+  for (const table of legacy) {
+    const row = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    if (row) {
+      db.exec(`DROP TABLE IF EXISTS ${table}`)
+      mwarn('db', `已移除旧表 ${table}（任务域扁平化）`)
+    }
+  }
+  ensureColumn('project_task', 'module_id', 'TEXT')
+  // 索引必须晚于补列：老库的 project_task 原本没有 module_id
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_module
+    ON project_task (module_id, sort_order, id)`)
   seedGlobal()
   mlog('db', `ensureSchema 完成 · ${TOOL_IDS.length} 个工具 · config/dir_history 已收敛为统一表`)
 }

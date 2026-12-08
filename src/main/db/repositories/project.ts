@@ -5,22 +5,24 @@ import { mlog } from '../../utils/logger'
 import type {
   Project,
   ProjectTask,
-  WorkItem,
-  WorkItemChange,
+  ProjectModule,
+  ProjectPrompt,
   ProjectAsset,
   ProjectDraft,
   ProjectPatch,
   ProjectTaskDraft,
   ProjectTaskPatch,
-  WorkItemDraft,
-  WorkItemPatch,
-  WorkItemChangeDraft,
-  WorkItemChangePatch,
+  ProjectModuleDraft,
+  ProjectModulePatch,
+  ProjectPromptDraft,
+  ProjectPromptPatch,
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
   ProjectView,
-  ProjectSummary
+  ProjectSummary,
+  ListModulesParams,
+  ListPromptsParams
 } from '../../../shared/types/project'
 
 /**
@@ -31,7 +33,7 @@ import type {
  *  - 领域对象 camelCase ↔ 数据库 snake_case，转换集中在本文件。
  *  - 软删除：is_deleted / is_archived 只打标记；上级状态通过查询时 EXISTS 判断，
  *    不批量改写子记录，保证恢复父级时子项原有状态不被覆盖。
- *  - project_change 无独立删除标记，生命周期跟随所属工作项。
+ *  - project_prompt 直接挂任务，删除任务时随任务物理删除；模块软删除，失效模块由查询侧判断。
  *  - project_dict / project_link 本期只建表，本文件不提供读写。
  */
 
@@ -65,6 +67,7 @@ type ProjectRow = BaseRow & {
 
 type TaskRow = BaseRow & {
   project_id: string | null
+  module_id: string | null
   title: string
   description: string
   status: string
@@ -76,14 +79,22 @@ type TaskRow = BaseRow & {
   actual_end_at: number | null
 }
 
-type WorkItemRow = TaskRow & {
-  task_id: string | null
-  prompt: string
+type ModuleRow = {
+  id: string
+  project_id: string
+  name: string
+  color: string | null
+  sort_order: number
+  is_deleted: number
+  deleted_at: number | null
+  created_at: number
+  updated_at: number
 }
 
-type ChangeRow = {
+type PromptRow = {
   id: string
-  work_item_id: string
+  task_id: string
+  project_id: string | null
   title: string
   content: string
   type: string
@@ -213,6 +224,7 @@ function toTask(r: TaskRow): ProjectTask {
   return {
     id: r.id,
     projectId: r.project_id,
+    moduleId: r.module_id,
     title: r.title,
     description: r.description,
     status: r.status as ProjectTask['status'],
@@ -232,21 +244,28 @@ function toTask(r: TaskRow): ProjectTask {
   }
 }
 
-function toWorkItem(r: WorkItemRow): WorkItem {
+function toModule(r: ModuleRow): ProjectModule {
   return {
-    ...toTask(r as TaskRow),
-    taskId: r.task_id,
-    prompt: r.prompt
+    id: r.id,
+    projectId: r.project_id,
+    name: r.name,
+    color: r.color,
+    sortOrder: r.sort_order,
+    isDeleted: !!r.is_deleted,
+    deletedAt: r.deleted_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at
   }
 }
 
-function toChange(r: ChangeRow): WorkItemChange {
+function toPrompt(r: PromptRow): ProjectPrompt {
   return {
     id: r.id,
-    workItemId: r.work_item_id,
+    taskId: r.task_id,
+    projectId: r.project_id,
     title: r.title,
     content: r.content,
-    type: r.type as WorkItemChange['type'],
+    type: r.type as ProjectPrompt['type'],
     sortOrder: r.sort_order,
     createdAt: r.created_at,
     updatedAt: r.updated_at
@@ -294,6 +313,7 @@ const PROJECT_COLUMNS: Readonly<Record<keyof ProjectDraft & string, string>> = {
 
 const TASK_COLUMNS: Readonly<Record<keyof ProjectTaskDraft & string, string>> = {
   projectId: 'project_id',
+  moduleId: 'module_id',
   title: 'title',
   description: 'description',
   status: 'status',
@@ -306,13 +326,15 @@ const TASK_COLUMNS: Readonly<Record<keyof ProjectTaskDraft & string, string>> = 
   sortOrder: 'sort_order'
 }
 
-const WORK_ITEM_COLUMNS: Readonly<Record<keyof WorkItemDraft & string, string>> = {
-  ...TASK_COLUMNS,
-  taskId: 'task_id',
-  prompt: 'prompt'
+const MODULE_COLUMNS: Readonly<Record<keyof ProjectModuleDraft & string, string>> = {
+  projectId: 'project_id',
+  name: 'name',
+  color: 'color',
+  sortOrder: 'sort_order'
 }
 
-const CHANGE_COLUMNS: Readonly<Record<keyof WorkItemChangeDraft & string, string>> = {
+const PROMPT_COLUMNS: Readonly<Record<keyof ProjectPromptDraft & string, string>> = {
+  taskId: 'task_id',
   title: 'title',
   content: 'content',
   type: 'type',
@@ -428,39 +450,36 @@ export function setProjectFlags(id: string, patch: ProjectFlagsPatch): boolean {
 export function getProjectSummary(projectId: string): ProjectSummary {
   const db = getDb()
   const active = effectiveCondition('t', 'active')
-  const taskRow = db
-    .prepare(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active}`)
-    .get(projectId) as { n: number } | undefined
-  const wiActive = effectiveCondition('w', 'active')
-  const wiRow = db
-    .prepare(`SELECT COUNT(*) AS n FROM project_work_item w WHERE w.project_id = ? AND ${wiActive}`)
-    .get(projectId) as { n: number } | undefined
-  const doneRow = db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM project_work_item w
-       WHERE w.project_id = ? AND ${wiActive} AND w.status = 'completed'`
-    )
-    .get(projectId) as { n: number } | undefined
+  const count = (sql: string): number => {
+    const row = db.prepare(sql).get(projectId) as { n: number } | undefined
+    return Number(row?.n ?? 0)
+  }
   return {
-    taskCount: Number(taskRow?.n ?? 0),
-    workItemCount: Number(wiRow?.n ?? 0),
-    completedCount: Number(doneRow?.n ?? 0)
+    taskCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active}`),
+    completedCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active} AND t.status = 'completed'`),
+    promptCount: count(`SELECT COUNT(*) AS n FROM project_prompt p WHERE p.project_id = ?`),
+    moduleCount: count(`SELECT COUNT(*) AS n FROM project_module m WHERE m.project_id = ? AND m.is_deleted = 0`)
   }
 }
 
 // ——— 任务 ———
 
-export function listTasks(params: { projectId?: string | null; view?: ProjectView } = {}): ProjectTask[] {
+export function listTasks(
+  params: { projectId?: string | null; moduleId?: string | null; view?: ProjectView } = {}
+): ProjectTask[] {
   const view = params.view ?? 'active'
-  const cond = effectiveCondition('t', view)
-  const sql = params.projectId
-    ? `SELECT t.* FROM project_task t WHERE t.project_id = ? AND ${cond} ORDER BY t.sort_order, t.id`
-    : `SELECT t.* FROM project_task t WHERE ${cond} ORDER BY t.sort_order, t.id`
-  const rows = (
-    params.projectId
-      ? getDb().prepare(sql).all(params.projectId)
-      : getDb().prepare(sql).all()
-  ) as unknown as TaskRow[]
+  const where: string[] = [effectiveCondition('t', view)]
+  const values: SQLInputValue[] = []
+  if (params.projectId) {
+    where.push('t.project_id = ?')
+    values.push(params.projectId)
+  }
+  if (params.moduleId) {
+    where.push('t.module_id = ?')
+    values.push(params.moduleId)
+  }
+  const sql = `SELECT t.* FROM project_task t WHERE ${where.join(' AND ')} ORDER BY t.sort_order, t.id`
+  const rows = getDb().prepare(sql).all(...values) as unknown as TaskRow[]
   return rows.map(toTask)
 }
 
@@ -477,14 +496,15 @@ export function createTask(draft: ProjectTaskDraft): ProjectTask {
   getDb()
     .prepare(
       `INSERT INTO project_task
-       (id, project_id, title, description, status, priority, progress,
+       (id, project_id, module_id, title, description, status, priority, progress,
         start_at, end_at, actual_start_at, actual_end_at, sort_order,
         is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
       draft.projectId,
+      draft.moduleId,
       draft.title,
       draft.description,
       draft.status,
@@ -518,8 +538,7 @@ export function setTaskFlags(id: string, patch: ProjectFlagsPatch): boolean {
         | { is_deleted: number }
         | undefined
       if (!row || !row.is_deleted) return false
-      db.prepare('DELETE FROM project_change WHERE work_item_id IN (SELECT id FROM project_work_item WHERE task_id = ?)').run(id)
-      db.prepare('DELETE FROM project_work_item WHERE task_id = ?').run(id)
+      db.prepare('DELETE FROM project_prompt WHERE task_id = ?').run(id)
       db.prepare('DELETE FROM project_task WHERE id = ?').run(id)
       return true
     })
@@ -541,178 +560,133 @@ export function setTaskFlags(id: string, patch: ProjectFlagsPatch): boolean {
   return Number(res.changes ?? 0) > 0
 }
 
-// ——— 工作项 ———
+// ——— 模块 ———
 
-/** 工作项还要判断 task 上级：task_id 非空时不得指向已删除 / 已归档的任务 */
-function workItemCondition(alias: string, view: ProjectView): string {
-  const base = effectiveCondition(alias, view)
-  if (view === 'trash') return base
-  return `${base} AND NOT EXISTS (SELECT 1 FROM project_task k WHERE k.id = ${alias}.task_id
-    AND (k.is_deleted = 1 OR k.is_archived = 1))`
+export function listModules(params: ListModulesParams = {}): ProjectModule[] {
+  const cond = params.includeDeleted ? '1 = 1' : 'm.is_deleted = 0'
+  const sql = params.projectId
+    ? `SELECT m.* FROM project_module m WHERE m.project_id = ? AND ${cond} ORDER BY m.sort_order, m.id`
+    : `SELECT m.* FROM project_module m WHERE ${cond} ORDER BY m.project_id, m.sort_order, m.id`
+  const rows = (
+    params.projectId
+      ? getDb().prepare(sql).all(params.projectId)
+      : getDb().prepare(sql).all()
+  ) as unknown as ModuleRow[]
+  return rows.map(toModule)
 }
 
-export function listWorkItems(
-  params: { projectId?: string | null; taskId?: string | null; view?: ProjectView } = {}
-): WorkItem[] {
-  const view = params.view ?? 'active'
-  const cond = workItemCondition('w', view)
-  const clauses = [cond]
-  const values: SQLInputValue[] = []
-  if (params.projectId) {
-    clauses.push('w.project_id = ?')
-    values.push(params.projectId)
-  }
-  if (params.taskId) {
-    clauses.push('w.task_id = ?')
-    values.push(params.taskId)
-  }
-  const rows = getDb()
-    .prepare(
-      `SELECT w.* FROM project_work_item w WHERE ${clauses.join(' AND ')}
-       ORDER BY w.sort_order, w.id`
-    )
-    .all(...values) as unknown as WorkItemRow[]
-  return rows.map(toWorkItem)
-}
-
-export function getWorkItem(id: string): WorkItem | null {
-  const row = getDb().prepare('SELECT * FROM project_work_item WHERE id = ?').get(id) as
-    | WorkItemRow
+export function getModule(id: string): ProjectModule | null {
+  const row = getDb().prepare('SELECT * FROM project_module WHERE id = ?').get(id) as
+    | ModuleRow
     | undefined
-  return row ? toWorkItem(row) : null
+  return row ? toModule(row) : null
 }
 
-export function createWorkItem(draft: WorkItemDraft): WorkItem {
+export function createModule(draft: ProjectModuleDraft): ProjectModule {
   const t = now()
-  const id = newProjectId('wki')
+  const id = newProjectId('mod')
   getDb()
     .prepare(
-      `INSERT INTO project_work_item
-       (id, project_id, task_id, title, description, prompt, status, priority, progress,
-        start_at, end_at, actual_start_at, actual_end_at, sort_order,
-        is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+      `INSERT INTO project_module
+       (id, project_id, name, color, sort_order, is_deleted, deleted_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?)`
+    )
+    .run(id, draft.projectId, draft.name, draft.color, draft.sortOrder, t, t)
+  return getModule(id)!
+}
+
+export function updateModule(id: string, patch: ProjectModulePatch): ProjectModule | null {
+  const built = buildUpdate(patch, MODULE_COLUMNS)
+  if (!built) return getModule(id)
+  const res = getDb()
+    .prepare(`UPDATE project_module SET ${built.sql} WHERE id = ?`)
+    .run(...built.values, id)
+  return Number(res.changes ?? 0) > 0 ? getModule(id) : null
+}
+
+/** 模块软删除：任务上的 module_id 不清理，查询侧判断模块存活 */
+export function deleteModule(id: string): boolean {
+  const res = getDb()
+    .prepare('UPDATE project_module SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND is_deleted = 0')
+    .run(now(), now(), id)
+  return Number(res.changes ?? 0) > 0
+}
+
+// ——— 提示词（直接挂任务） ———
+
+export function listPrompts(params: ListPromptsParams = {}): ProjectPrompt[] {
+  const where: string[] = ['1 = 1']
+  const values: SQLInputValue[] = []
+  if (params.taskId) {
+    where.push('p.task_id = ?')
+    values.push(params.taskId)
+  }
+  if (params.projectId) {
+    where.push('p.project_id = ?')
+    values.push(params.projectId)
+  }
+  const sql = `SELECT p.* FROM project_prompt p WHERE ${where.join(' AND ')} ORDER BY p.sort_order, p.created_at, p.id`
+  const rows = getDb().prepare(sql).all(...values) as unknown as PromptRow[]
+  return rows.map(toPrompt)
+}
+
+export function getPrompt(id: string): ProjectPrompt | null {
+  const row = getDb().prepare('SELECT * FROM project_prompt WHERE id = ?').get(id) as
+    | PromptRow
+    | undefined
+  return row ? toPrompt(row) : null
+}
+
+/** 创建提示词：project_id 由任务带出，任务不存在直接返回 null（IPC 层给错误提示） */
+export function createPrompt(draft: ProjectPromptDraft): ProjectPrompt | null {
+  const task = getDb()
+    .prepare('SELECT project_id FROM project_task WHERE id = ?')
+    .get(draft.taskId) as { project_id: string | null } | undefined
+  if (!task) return null
+  const t = now()
+  const id = newProjectId('prm')
+  getDb()
+    .prepare(
+      `INSERT INTO project_prompt
+       (id, task_id, project_id, title, content, type, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       id,
-      draft.projectId,
       draft.taskId,
+      task.project_id,
       draft.title,
-      draft.description,
-      draft.prompt,
-      draft.status,
-      draft.priority,
-      draft.progress,
-      draft.startAt,
-      draft.endAt,
-      draft.actualStartAt,
-      draft.actualEndAt,
+      draft.content,
+      draft.type,
       draft.sortOrder,
       t,
       t
     )
-  return getWorkItem(id)!
+  return getPrompt(id)
 }
 
-export function updateWorkItem(id: string, patch: WorkItemPatch): WorkItem | null {
-  const built = buildUpdate(patch, WORK_ITEM_COLUMNS)
-  if (!built) return getWorkItem(id)
+export function updatePrompt(id: string, patch: ProjectPromptPatch): ProjectPrompt | null {
+  const built = buildUpdate(patch, PROMPT_COLUMNS)
+  if (!built) return getPrompt(id)
   const res = getDb()
-    .prepare(`UPDATE project_work_item SET ${built.sql} WHERE id = ?`)
+    .prepare(`UPDATE project_prompt SET ${built.sql} WHERE id = ?`)
     .run(...built.values, id)
-  return Number(res.changes ?? 0) > 0 ? getWorkItem(id) : null
+  return Number(res.changes ?? 0) > 0 ? getPrompt(id) : null
 }
 
-export function setWorkItemFlags(id: string, patch: ProjectFlagsPatch): boolean {
-  const db = getDb()
-  if (patch.purge) {
-    return withTransaction(() => {
-      const row = db.prepare('SELECT is_deleted FROM project_work_item WHERE id = ?').get(id) as
-        | { is_deleted: number }
-        | undefined
-      if (!row || !row.is_deleted) return false
-      db.prepare('DELETE FROM project_change WHERE work_item_id = ?').run(id)
-      db.prepare('DELETE FROM project_work_item WHERE id = ?').run(id)
-      return true
-    })
-  }
-  const parts: string[] = []
-  const values: SQLInputValue[] = []
-  if (patch.archived !== undefined) {
-    parts.push('is_archived = ?', 'archived_at = ?')
-    values.push(patch.archived ? 1 : 0, patch.archived ? now() : null)
-  }
-  if (patch.deleted !== undefined) {
-    parts.push('is_deleted = ?', 'deleted_at = ?')
-    values.push(patch.deleted ? 1 : 0, patch.deleted ? now() : null)
-  }
-  if (!parts.length) return false
-  parts.push('updated_at = ?')
-  values.push(now(), id)
-  const res = db
-    .prepare(`UPDATE project_work_item SET ${parts.join(', ')} WHERE id = ?`)
-    .run(...values)
+export function deletePrompt(id: string): boolean {
+  const res = getDb().prepare('DELETE FROM project_prompt WHERE id = ?').run(id)
   return Number(res.changes ?? 0) > 0
 }
 
-// ——— 重要变更 ———
-
-export function listChanges(workItemId: string): WorkItemChange[] {
-  const cond = workItemCondition('w', 'active')
+/** 任务列表「提示词统计」：按 task_id 聚合，只读 */
+export function getPromptCounts(): Record<string, number> {
   const rows = getDb()
-    .prepare(
-      `SELECT c.* FROM project_change c
-       JOIN project_work_item w ON w.id = c.work_item_id
-       WHERE c.work_item_id = ? AND ${cond}
-       ORDER BY c.sort_order, c.id`
-    )
-    .all(workItemId) as unknown as ChangeRow[]
-  return rows.map(toChange)
-}
-
-/** 任务列表「提示词统计」用：按工作项聚合重要变更条数，只读、不建表 */
-export function getChangeCounts(): Record<string, number> {
-  const rows = getDb()
-    .prepare('SELECT work_item_id, COUNT(*) AS n FROM project_change GROUP BY work_item_id')
-    .all() as unknown as { work_item_id: string; n: number }[]
+    .prepare('SELECT task_id, COUNT(*) AS n FROM project_prompt GROUP BY task_id')
+    .all() as unknown as { task_id: string; n: number }[]
   const out: Record<string, number> = {}
-  for (const r of rows) out[r.work_item_id] = Number(r.n) || 0
+  for (const r of rows) out[r.task_id] = Number(r.n)
   return out
-}
-
-export function createChange(workItemId: string, draft: WorkItemChangeDraft): WorkItemChange | null {
-  if (!getWorkItem(workItemId)) return null
-  const t = now()
-  const id = newProjectId('chg')
-  getDb()
-    .prepare(
-      `INSERT INTO project_change
-       (id, work_item_id, title, content, type, sort_order, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(id, workItemId, draft.title, draft.content, draft.type, draft.sortOrder, t, t)
-  return getChange(id)
-}
-
-export function getChange(id: string): WorkItemChange | null {
-  const row = getDb().prepare('SELECT * FROM project_change WHERE id = ?').get(id) as
-    | ChangeRow
-    | undefined
-  return row ? toChange(row) : null
-}
-
-export function updateChange(id: string, patch: WorkItemChangePatch): WorkItemChange | null {
-  const built = buildUpdate(patch, CHANGE_COLUMNS)
-  if (!built) return getChange(id)
-  const res = getDb()
-    .prepare(`UPDATE project_change SET ${built.sql} WHERE id = ?`)
-    .run(...built.values, id)
-  return Number(res.changes ?? 0) > 0 ? getChange(id) : null
-}
-
-export function deleteChange(id: string): boolean {
-  const res = getDb().prepare('DELETE FROM project_change WHERE id = ?').run(id)
-  return Number(res.changes ?? 0) > 0
 }
 
 // ——— 资料库 ———

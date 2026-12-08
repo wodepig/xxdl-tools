@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 项目详情「任务」Tab：任务表格 + 行内新建。
- * 点击行下钻到任务工作台；新建走 project:create-task，成功后刷新单例 store，
+ * 点击行下钻到任务详情（提示词界面）；新建走 project:create-task，成功后刷新单例 store，
  * 父组件的概览 / 看板 / 侧栏计数会随之自动更新。
  */
 import { computed, reactive, ref } from 'vue'
@@ -9,7 +9,8 @@ import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_SELECT_OPTIONS } from '../for
 import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
 import type {
   ProjectTask,
-  WorkItem,
+  ProjectPrompt,
+  ProjectModule,
   WorkStatus,
   ProjectTaskDraft,
   Priority
@@ -21,7 +22,8 @@ import { useToast } from '../../../composables/useToast'
 
 const props = defineProps<{
   tasks: ProjectTask[]
-  workItems: WorkItem[]
+  prompts: ProjectPrompt[]
+  modules: ProjectModule[]
   projectId: string | null
 }>()
 const emit = defineEmits<{ open: [id: string] }>()
@@ -45,15 +47,17 @@ const STATUS_CLASS: Record<WorkStatus, string> = {
 }
 const PRIO_CLASS: Record<number, string> = { 0: 'p-low', 1: 'p-low', 2: 'p-mid', 3: 'p-high' }
 
+const moduleOptions = computed(() => [
+  { value: '', label: '未归属模块' },
+  ...props.modules.map((m) => ({ value: m.id, label: m.name }))
+])
+
 const rows = computed(() =>
-  props.tasks.map((t) => {
-    const items = props.workItems.filter((w) => w.taskId === t.id)
-    return {
-      task: t,
-      itemCount: items.length,
-      promptCount: items.filter((w) => w.prompt.trim()).length
-    }
-  })
+  props.tasks.map((t) => ({
+    task: t,
+    promptCount: props.prompts.filter((p) => p.taskId === t.id).length,
+    moduleName: t.moduleId ? props.modules.find((m) => m.id === t.moduleId)?.name ?? '未归属' : ''
+  }))
 )
 
 // ——— 行内新建任务 ———
@@ -63,13 +67,15 @@ const saving = ref(false)
 const form = reactive({
   title: '',
   status: 'pending' as WorkStatus,
-  priority: 2 as Priority
+  priority: 2 as Priority,
+  moduleId: ''
 })
 
 function openForm(): void {
   form.title = ''
   form.status = 'pending'
   form.priority = 2
+  form.moduleId = ''
   formOpen.value = true
 }
 
@@ -88,6 +94,7 @@ async function submit(): Promise<void> {
   try {
     const draft: ProjectTaskDraft = {
       projectId: props.projectId,
+      moduleId: form.moduleId || null,
       title,
       description: '',
       status: form.status,
@@ -141,6 +148,10 @@ async function submit(): Promise<void> {
             <label>优先级</label>
             <AppSelect v-model="form.priority" :options="PRIORITY_SELECT_OPTIONS" />
           </div>
+          <div class="pd-field">
+            <label>模块</label>
+            <AppSelect v-model="form.moduleId" :options="moduleOptions" />
+          </div>
         </div>
         <div class="pd-form-actions">
           <button class="pd-btn" @click="formOpen = false">取消</button>
@@ -154,7 +165,7 @@ async function submit(): Promise<void> {
         <span>任务</span>
         <span>优先级</span>
         <span>截止</span>
-        <span>工作项</span>
+        <span>模块</span>
         <span>提示词</span>
         <span>状态</span>
       </div>
@@ -178,7 +189,7 @@ async function submit(): Promise<void> {
         </div>
         <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
         <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>
-        <span class="pd-due">{{ r.itemCount }} 项</span>
+        <span class="pd-due">{{ r.moduleName || '—' }}</span>
         <span class="pd-due">{{ r.promptCount }} 条</span>
         <span class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">{{ WORK_STATUS_LABELS[r.task.status] }}</span>
       </div>

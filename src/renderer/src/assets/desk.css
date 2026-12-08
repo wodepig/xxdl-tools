@@ -2894,3 +2894,6 @@ select.pf-select:hover {
 .tk-wi-status-wrap .as-trigger:focus-visible,
 .tk-wi-status-wrap.is-open .as-trigger { border: 0; box-shadow: none; color: inherit; }
 .tk-wi-status-wrap .as-arrow { width: 9px; height: 9px; background-size: 9px 9px; opacity: 0.7; }
+﻿
+/* —— 任务头部：模块归属选择器（与标题同一行） —— */
+.tk-module-select { width: 132px; flex: none; }

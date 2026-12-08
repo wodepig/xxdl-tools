@@ -77,11 +77,11 @@ const projectSegments = computed(() =>
     color: PROJECT_COLORS[s.key] ?? 'var(--ds-accent)'
   }))
 )
-const weekNewWorkItems = computed(() =>
-  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.workItems, 0)
+const weekNewPrompts = computed(() =>
+  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.prompts, 0)
 )
-const weekChanges = computed(() =>
-  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.changes, 0)
+const weekUpdatedPrompts = computed(() =>
+  (overview.value?.activity ?? []).slice(-7).reduce((n, p) => n + p.promptsUpdated, 0)
 )
 const recentProjects = computed(() => pStats.value?.recentProjects ?? [])
 const recentChanges = computed(() => pStats.value?.recentChanges ?? [])
@@ -197,17 +197,17 @@ onMounted(async () => {
                 <UIcon name="i-heroicons-chart-bar" :size="16" :style="{ color: 'var(--ds-accent)' }" />
                 任务完成趋势
               </div>
-              <div class="ds-card-sub">近 14 天 · 新建工作项 / 重要变更 / 工具操作，按本地日期堆叠</div>
+              <div class="ds-card-sub">近 14 天 · 新建提示词 / 更新提示词 / 工具操作，按本地日期堆叠</div>
             </div>
             <span class="ds-section-label">每日统计</span>
           </div>
           <DeskTrend :points="overview?.activity ?? []" />
           <div class="ds-grid-2 mt-4 border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
             <div class="ds-kv !border-b-0 !py-1">
-              <span class="k">本周新增工作项</span><span class="v">{{ weekNewWorkItems }}</span>
+              <span class="k">本周新增提示词</span><span class="v">{{ weekNewPrompts }}</span>
             </div>
             <div class="ds-kv !border-b-0 !py-1">
-              <span class="k">本周重要变更</span><span class="v">{{ weekChanges }}</span>
+              <span class="k">本周更新提示词</span><span class="v">{{ weekUpdatedPrompts }}</span>
             </div>
           </div>
         </div>
@@ -257,7 +257,7 @@ onMounted(async () => {
             </span>
           </div>
           <div class="ds-stat-num">{{ todoStats?.completedThisWeek ?? 0 }}</div>
-          <div class="ds-stat-trend"><span class="up">工作项完成率 {{ pStats?.completionRate ?? 0 }}%</span></div>
+          <div class="ds-stat-trend"><span class="up">任务完成率 {{ pStats?.completionRate ?? 0 }}%</span></div>
         </div>
 
         <div class="ds-stat ds-span-3">
@@ -321,12 +321,12 @@ onMounted(async () => {
               />
               <div class="ds-feed-body">
                 <div class="ds-feed-text">
-                  <b>{{ c.projectName || '独立工作项' }}</b> {{ c.workItemTitle }} · {{ CHANGE_TYPE_LABELS[c.type] }}
+                  <b>{{ c.projectName || '未绑定项目' }}</b> {{ c.taskTitle }} · {{ CHANGE_TYPE_LABELS[c.type] }}
                 </div>
                 <div class="ds-feed-time">{{ formatRelative(c.createdAt) }}</div>
               </div>
             </div>
-            <div v-if="!recentChanges.length" class="ds-empty">最近没有重要变更。</div>
+            <div v-if="!recentChanges.length" class="ds-empty">最近没有提示词记录。</div>
           </div>
         </div>
 

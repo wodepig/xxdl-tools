@@ -18,8 +18,8 @@ const PLOT_W = W - PAD_L - PAD_R
 const PLOT_H = H - PAD_T - PAD_B
 
 const SERIES = [
-  { key: 'workItems' as const, label: '新建工作项', color: 'var(--ds-accent)' },
-  { key: 'changes' as const, label: '重要变更', color: 'var(--ds-purple)' },
+  { key: 'prompts' as const, label: '新建提示词', color: 'var(--ds-accent)' },
+  { key: 'promptsUpdated' as const, label: '更新提示词', color: 'var(--ds-purple)' },
   { key: 'toolOps' as const, label: '工具操作', color: 'var(--ds-green)' }
 ]
 
@@ -27,7 +27,7 @@ const niceMax = computed(() =>
   Math.max(
     4,
     Math.ceil(
-      props.points.reduce((m, p) => Math.max(m, p.workItems + p.changes + p.toolOps), 0) / 4
+      props.points.reduce((m, p) => Math.max(m, p.prompts + p.promptsUpdated + p.toolOps), 0) / 4
     ) * 4
   )
 )
@@ -57,12 +57,12 @@ const bars = computed(() =>
       label: p.label,
       showLabel: i % 2 === 0 || i === props.points.length - 1,
       segs,
-      detail: `${p.date} · 工作项 ${p.workItems} · 变更 ${p.changes} · 工具 ${p.toolOps}`
+      detail: `${p.date} · 新建 ${p.prompts} · 更新 ${p.promptsUpdated} · 工具 ${p.toolOps}`
     }
   })
 )
 const hasActivity = computed(() =>
-  props.points.some((p) => p.workItems + p.changes + p.toolOps > 0)
+  props.points.some((p) => p.prompts + p.promptsUpdated + p.toolOps > 0)
 )
 </script>
 

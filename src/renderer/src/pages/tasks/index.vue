@@ -2,14 +2,14 @@
 /**
  * 一级「任务」菜单：跨项目任务列表（参考 DevDesk `#tasks`）。
  *
- * 页头新建 + 状态/优先级筛选 + 所属项目筛选 + 搜索；列表展示描述 / 优先级 /
- * 工作项数 / 提示词记录数。点击行用 `?task=<id>` 下钻到 TaskWorkbench 两栏界面，
+ * 页头新建 + 状态/优先级筛选 + 所属项目 / 模块筛选 + 搜索；列表展示描述 / 优先级 /
+ * 模块 / 提示词数。点击行用 `?task=<id>` 下钻到 TaskWorkbench 任务→提示词界面，
  * 与项目详情「看板 / 任务」Tab 复用同一组件（页面内下钻，不新增路由）。
  *
  * 数据范围：active 视图项目下的任务 + 未绑定项目任务；归档 / 回收站项目任务不展示。
  * 原「待办」(todo_item 表) 完全独立，互不影响。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -83,18 +83,26 @@ const FILTERS: { key: FilterKey; label: string }[] = [
 ]
 const filter = ref<FilterKey>('all')
 const projectFilter = ref('')
+const moduleFilter = ref('')
 const search = ref('')
+/** 模块筛选跟随项目筛选：未选具体项目时禁用（跨项目模块重名会误导） */
+const moduleFilterOptions = computed(() => {
+  const pid = projectFilter.value && projectFilter.value !== '__unbound__' ? projectFilter.value : null
+  const list = pid ? store.modules.value.filter((m) => m.projectId === pid) : []
+  return [{ value: '', label: '全部模块' }, ...list.map((m) => ({ value: m.id, label: m.name }))]
+})
+watch(projectFilter, () => {
+  moduleFilter.value = ''
+})
 
-function itemCount(t: ProjectTask): number {
-  return store.workItems.value.filter((w) => w.taskId === t.id).length
+
+/** 任务下的提示词条数（store 里按任务聚合，只读） */
+function promptCountOf(t: ProjectTask): number {
+  return store.promptCounts.value[t.id] ?? 0
 }
-/** 提示词记录 = 有主提示词的工作项数 + 重要变更条数 */
-function recordCount(t: ProjectTask): number {
-  const items = store.workItems.value.filter((w) => w.taskId === t.id)
-  return (
-    items.filter((w) => w.prompt.trim()).length +
-    items.reduce((n, w) => n + (store.changeCounts.value[w.id] ?? 0), 0)
-  )
+function moduleName(id: string | null): string {
+  if (!id) return ''
+  return store.modules.value.find((m) => m.id === id)?.name ?? ''
 }
 const PRIO_CLASS: Record<number, string> = { 0: 'p-low', 1: 'p-low', 2: 'p-mid', 3: 'p-high' }
 
@@ -106,6 +114,7 @@ const rows = computed<ProjectTask[]>(() => {
     if (projectFilter.value === '__unbound__' && t.projectId !== null) return false
     if (projectFilter.value && projectFilter.value !== '__unbound__' && t.projectId !== projectFilter.value)
       return false
+    if (moduleFilter.value && t.moduleId !== moduleFilter.value) return false
     if (!kw) return true
     return (
       t.title.toLowerCase().includes(kw) ||
@@ -142,6 +151,7 @@ async function toggleDone(t: ProjectTask): Promise<void> {
   const next: WorkStatus = t.status === 'completed' ? 'pending' : 'completed'
   const draft: ProjectTaskDraft = {
     projectId: t.projectId,
+    moduleId: t.moduleId,
     title: t.title,
     description: t.description,
     status: next,
@@ -165,15 +175,31 @@ const form = reactive({
   title: '',
   description: '',
   projectId: '',
+  moduleId: '',
   status: 'pending' as WorkStatus,
   priority: 2 as Priority,
   endAt: ''
 })
+/** 表单模块选项：跟随所选项目 */
+const formModuleOptions = computed(() => [
+  { value: '', label: '不归属模块' },
+  ...store.modules.value
+    .filter((m) => m.projectId === form.projectId)
+    .map((m) => ({ value: m.id, label: m.name }))
+])
+/** 表单换项目后，旧模块 id 不再属于该项目，直接清空 */
+watch(
+  () => form.projectId,
+  () => {
+    form.moduleId = ''
+  }
+)
 function startCreate(): void {
   Object.assign(form, {
     title: '',
     description: '',
     projectId: '',
+    moduleId: '',
     status: 'pending',
     priority: 2,
     endAt: ''
@@ -186,6 +212,7 @@ async function submit(): Promise<void> {
   try {
     const draft: ProjectTaskDraft = {
       projectId: form.projectId || null,
+      moduleId: form.moduleId || null,
       title: form.title.trim(),
       description: form.description,
       status: form.status,
@@ -218,7 +245,7 @@ async function submit(): Promise<void> {
     <div class="ds-page-head">
       <div>
         <h1 class="ds-page-title">任务列表</h1>
-        <p class="ds-page-desc">按项目、优先级与推进状态管理全部任务；点击任务进入工作项与提示词记录。</p>
+        <p class="ds-page-desc">按项目、模块、优先级与推进状态管理全部任务；点击任务进入它的提示词。</p>
       </div>
       <button class="tk-btn primary" @click="startCreate">
         <UIcon name="i-heroicons-plus" :size="14" />新建任务
@@ -243,9 +270,17 @@ async function submit(): Promise<void> {
           v-model="projectFilter"
           :options="projectOptions"
           size="sm"
-          class="!w-[180px]"
+          class="!w-[170px]"
           title="按所属项目筛选"
           searchable
+        />
+        <AppSelect
+          v-model="moduleFilter"
+          :options="moduleFilterOptions"
+          size="sm"
+          class="!w-[140px]"
+          :disabled="!moduleFilterOptions.length || moduleFilterOptions.length === 1"
+          title="按模块筛选（先选具体项目）"
         />
         <input v-model="search" class="tk-input tk-search" placeholder="搜索任务 / 描述 / 项目…" />
       </div>
@@ -268,7 +303,8 @@ async function submit(): Promise<void> {
             <span><UIcon name="i-heroicons-folder" :size="12" />{{ projectName(t.projectId) }}</span>
             <span class="tk-prio" :class="PRIO_CLASS[t.priority]">{{ PRIORITY_LABELS[t.priority] }}优先级</span>
             <span><UIcon name="i-heroicons-clock" :size="12" />{{ formatDate(t.endAt) }}</span>
-            <span><UIcon name="i-heroicons-squares-2x2" :size="12" />{{ itemCount(t) }} 工作项 · {{ recordCount(t) }} 提示词</span>
+            <span v-if="moduleName(t.moduleId)"><UIcon name="i-heroicons-cube" :size="12" />{{ moduleName(t.moduleId) }}</span>
+            <span><UIcon name="i-heroicons-document-text" :size="12" />{{ promptCountOf(t) }} 条提示词</span>
           </div>
         </div>
         <button
@@ -285,7 +321,7 @@ async function submit(): Promise<void> {
         <span class="tk-badge" :class="'tk-s-' + t.status">{{ WORK_STATUS_LABELS[t.status] }}</span>
       </div>
       <div v-if="!rows.length" class="tk-empty" style="padding: 40px 14px">
-        {{ search || filter !== 'all' || projectFilter ? '没有符合条件的任务' : '还没有任务' }}
+        {{ search || filter !== 'all' || projectFilter || moduleFilter ? '没有符合条件的任务' : '还没有任务' }}
       </div>
     </div>
 
@@ -299,9 +335,20 @@ async function submit(): Promise<void> {
           <label>描述</label>
           <textarea v-model="form.description" class="tk-textarea" rows="2" />
         </div>
-        <div class="tk-field">
-          <label>所属项目</label>
-          <AppSelect v-model="form.projectId" :options="formProjectOptions" />
+        <div class="tk-form-row">
+          <div class="tk-field">
+            <label>所属项目</label>
+            <AppSelect v-model="form.projectId" :options="formProjectOptions" />
+          </div>
+          <div class="tk-field">
+            <label>模块（可选）</label>
+            <AppSelect
+              v-model="form.moduleId"
+              :options="formModuleOptions"
+              :disabled="!form.projectId"
+              placeholder="不归属模块"
+            />
+          </div>
         </div>
         <div class="tk-form-row">
           <div class="tk-field">

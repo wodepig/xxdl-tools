@@ -4,7 +4,7 @@ import type { DashboardActivityPoint } from '../../../../shared/types/dashboard'
 
 /**
  * 近 14 天活跃趋势：纯 SVG 堆叠柱。
- * 三项数据都来自真实时间戳（工作项 / 重要变更创建时间、工具目录历史 used_at），
+ * 三项数据都来自真实时间戳（提示词创建 / 更新时间、工具目录历史 used_at），
  * 不做任何推测或插值。柱高按当天三项之和，0 值不画矩形。
  */
 const props = defineProps<{ points: DashboardActivityPoint[] }>()
@@ -19,14 +19,14 @@ const PLOT_W = W - PAD_L - PAD_R
 const PLOT_H = H - PAD_T - PAD_B
 
 const SERIES = [
-  { key: 'workItems' as const, label: '新建工作项', color: 'var(--db-series-1)' },
-  { key: 'changes' as const, label: '重要变更', color: 'var(--db-series-2)' },
+  { key: 'prompts' as const, label: '新建提示词', color: 'var(--db-series-1)' },
+  { key: 'promptsUpdated' as const, label: '更新提示词', color: 'var(--db-series-2)' },
   { key: 'toolOps' as const, label: '工具操作', color: 'var(--db-series-3)' }
 ]
 
 const niceMax = computed(() => {
   const peak = props.points.reduce(
-    (m, p) => Math.max(m, p.workItems + p.changes + p.toolOps),
+    (m, p) => Math.max(m, p.prompts + p.promptsUpdated + p.toolOps),
     0
   )
   return Math.max(4, Math.ceil(peak / 4) * 4)
@@ -79,7 +79,7 @@ const bars = computed<Bar[]>(() => {
       label: p.label,
       showLabel: i % 2 === 0 || i === props.points.length - 1,
       segs,
-      detail: `${p.date} · 新建工作项 ${p.workItems} · 重要变更 ${p.changes} · 工具操作 ${p.toolOps}`
+      detail: `${p.date} · 新建提示词 ${p.prompts} · 更新提示词 ${p.promptsUpdated} · 工具操作 ${p.toolOps}`
     }
   })
 })
@@ -90,7 +90,7 @@ const barWidth = computed(() => {
 })
 
 const hasActivity = computed(() =>
-  props.points.some((p) => p.workItems + p.changes + p.toolOps > 0)
+  props.points.some((p) => p.prompts + p.promptsUpdated + p.toolOps > 0)
 )
 </script>
 

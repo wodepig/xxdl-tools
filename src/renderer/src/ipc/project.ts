@@ -2,17 +2,17 @@ import { PROJECT_IPC } from '../../../shared/types/project'
 import type {
   Project,
   ProjectTask,
-  WorkItem,
-  WorkItemChange,
+  ProjectModule,
+  ProjectPrompt,
   ProjectAsset,
   ProjectDraft,
   ProjectPatch,
   ProjectTaskDraft,
   ProjectTaskPatch,
-  WorkItemDraft,
-  WorkItemPatch,
-  WorkItemChangeDraft,
-  WorkItemChangePatch,
+  ProjectModuleDraft,
+  ProjectModulePatch,
+  ProjectPromptDraft,
+  ProjectPromptPatch,
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
@@ -45,7 +45,7 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
       invokeIpc(PROJECT_IPC.GET_PROJECT_SUMMARY, { id }),
 
     // 任务
-    getTasks: (params: { projectId?: string; view?: ProjectView } = {}): Promise<ProjectTask[]> =>
+    getTasks: (params: { projectId?: string; moduleId?: string; view?: ProjectView } = {}): Promise<ProjectTask[]> =>
       invokeIpc(PROJECT_IPC.GET_TASKS, params),
     createTask: (draft: ProjectTaskDraft): Promise<ProjectMutationResult<ProjectTask>> =>
       invokeIpc(PROJECT_IPC.CREATE_TASK, { draft }),
@@ -54,39 +54,39 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     setTaskFlags: (id: string, patch: ProjectFlagsPatch): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.SET_TASK_FLAGS, { id, patch }),
 
-    // 工作项
-    getWorkItems: (
-      params: { projectId?: string; taskId?: string; view?: ProjectView } = {}
-    ): Promise<WorkItem[]> => invokeIpc(PROJECT_IPC.GET_WORK_ITEMS, params),
-    getWorkItem: (id: string): Promise<WorkItem | null> =>
-      invokeIpc(PROJECT_IPC.GET_WORK_ITEM, { id }),
-    createWorkItem: (draft: WorkItemDraft): Promise<ProjectMutationResult<WorkItem>> =>
-      invokeIpc(PROJECT_IPC.CREATE_WORK_ITEM, { draft }),
-    updateWorkItem: (id: string, patch: WorkItemPatch): Promise<ProjectMutationResult<WorkItem>> =>
-      invokeIpc(PROJECT_IPC.UPDATE_WORK_ITEM, { id, patch }),
-    setWorkItemFlags: (id: string, patch: ProjectFlagsPatch): Promise<ProjectOperationResult> =>
-      invokeIpc(PROJECT_IPC.SET_WORK_ITEM_FLAGS, { id, patch }),
-    copyWorkItemPrompt: (id: string): Promise<{ ok: boolean; text?: string; error?: string }> =>
-      invokeIpc(PROJECT_IPC.COPY_WORK_ITEM_PROMPT, { id }),
-
-    // 重要变更
-    getChanges: (workItemId: string): Promise<WorkItemChange[]> =>
-      invokeIpc(PROJECT_IPC.GET_CHANGES, { workItemId }),
-    /** 任务列表提示词统计：{ workItemId: 变更条数 }，只读聚合 */
-    getChangeCounts: (): Promise<Record<string, number>> =>
-      invokeIpc(PROJECT_IPC.GET_CHANGE_COUNTS),
-    createChange: (
-      workItemId: string,
-      draft: WorkItemChangeDraft
-    ): Promise<ProjectMutationResult<WorkItemChange>> =>
-      invokeIpc(PROJECT_IPC.CREATE_CHANGE, { workItemId, draft }),
-    updateChange: (
+    // 模块
+    listModules: (
+      params: { projectId?: string; includeDeleted?: boolean } = {}
+    ): Promise<ProjectModule[]> => invokeIpc(PROJECT_IPC.LIST_MODULES, params),
+    createModule: (draft: ProjectModuleDraft): Promise<ProjectMutationResult<ProjectModule>> =>
+      invokeIpc(PROJECT_IPC.CREATE_MODULE, { draft }),
+    updateModule: (
       id: string,
-      patch: WorkItemChangePatch
-    ): Promise<ProjectMutationResult<WorkItemChange>> =>
-      invokeIpc(PROJECT_IPC.UPDATE_CHANGE, { id, patch }),
-    deleteChange: (id: string): Promise<ProjectOperationResult> =>
-      invokeIpc(PROJECT_IPC.DELETE_CHANGE, { id }),
+      patch: ProjectModulePatch
+    ): Promise<ProjectMutationResult<ProjectModule>> =>
+      invokeIpc(PROJECT_IPC.UPDATE_MODULE, { id, patch }),
+    deleteModule: (id: string): Promise<ProjectOperationResult> =>
+      invokeIpc(PROJECT_IPC.DELETE_MODULE, { id }),
+
+    // 提示词（直接挂任务）
+    listPrompts: (
+      params: { taskId?: string; projectId?: string } = {}
+    ): Promise<ProjectPrompt[]> => invokeIpc(PROJECT_IPC.LIST_PROMPTS, params),
+    createPrompt: (
+      taskId: string,
+      draft: ProjectPromptDraft
+    ): Promise<ProjectMutationResult<ProjectPrompt>> =>
+      invokeIpc(PROJECT_IPC.CREATE_PROMPT, { taskId, draft }),
+    updatePrompt: (
+      id: string,
+      patch: ProjectPromptPatch
+    ): Promise<ProjectMutationResult<ProjectPrompt>> =>
+      invokeIpc(PROJECT_IPC.UPDATE_PROMPT, { id, patch }),
+    deletePrompt: (id: string): Promise<ProjectOperationResult> =>
+      invokeIpc(PROJECT_IPC.DELETE_PROMPT, { id }),
+    /** 任务列表提示词统计：{ taskId: 条数 }，只读聚合 */
+    getPromptCounts: (): Promise<Record<string, number>> =>
+      invokeIpc(PROJECT_IPC.GET_PROMPT_COUNTS),
 
     // 资料库
     getAssets: (

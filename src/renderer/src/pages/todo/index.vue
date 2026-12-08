@@ -2,7 +2,7 @@
 /**
  * 工作台「待办」页（DevDesk `#todos`）。
  *
- * 数据来自独立 todo_item 表，不复用 project_task / project_work_item；
+ * 数据来自独立 todo_item 表，不复用 project_task / project_prompt；
  * 支持常驻快捷创建（回车提交）、优先级 / 截止日期 / 关联项目、勾选完成、
  * 行内编辑、软删除与回收站，以及「转任务」（真实创建 project_task 后归档原待办）。
  */
@@ -259,6 +259,7 @@ async function submitConvert(): Promise<void> {
     const priority: Priority = t.priority === 'high' ? 3 : t.priority === 'mid' ? 2 : 1
     const draft: ProjectTaskDraft = {
       projectId: convertForm.projectId || null,
+      moduleId: null,
       title: convertForm.title.trim(),
       description: convertForm.description,
       status: 'pending',

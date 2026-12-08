@@ -39,7 +39,7 @@ const emit = defineEmits<{ open: [id: string]; create: [] }>()
         </div>
         <div class="mt-1 truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
           {{ row.description || '暂无描述' }} · {{ row.taskCount }} 个任务 /
-          {{ row.workItemCount }} 个工作项 · {{ formatRelative(row.updatedAt) }}更新
+          {{ row.promptCount }} 个工作项 · {{ formatRelative(row.updatedAt) }}更新
         </div>
         <div class="mt-2 flex items-center gap-2">
           <div class="db-bar-track flex-1">

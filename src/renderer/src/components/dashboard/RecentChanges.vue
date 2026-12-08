@@ -35,7 +35,7 @@ const TONE: Record<ChangeType, string> = {
           {{ row.title }}
         </div>
         <div class="mt-0.5 truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          {{ row.projectName }} · {{ row.workItemTitle }}
+          {{ row.projectName }} · {{ row.taskTitle }}
         </div>
       </div>
       <span class="shrink-0 text-[10px]" :style="{ color: 'var(--text-muted)' }">

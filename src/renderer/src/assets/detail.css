@@ -564,3 +564,27 @@
   .pd-doc-grid { grid-template-columns: 1fr; }
   .pd-kanban { grid-template-columns: 1fr; }
 }
+﻿
+/* ——— 模块 Tab（2026-12-08 扁平化新增） ——— */
+.pd-color-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pd-color-dot {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s;
+}
+.pd-color-dot:hover { transform: scale(1.12); }
+.pd-color-dot.on { border-color: var(--ds-text); }
+.pd-color-dot.sm { width: 14px; height: 14px; }
+.pd-color-dot.static { cursor: default; flex: none; }
+.pd-color-dot.static:hover { transform: none; }
+
+/* 模块表格：模块名 / 任务数 / 提示词数 / 操作 */
+.pd-lt-row.pd-lt-module { grid-template-columns: minmax(0, 1fr) 80px 90px 168px; }
+.pd-lt-row.pd-lt-module .pd-lt-first { gap: 10px; }
+.pd-lt-row.pd-lt-module .pd-input { flex: 1; min-width: 80px; }
+.pd-row-acts { display: flex; gap: 4px; justify-content: flex-end; }
+.pd-hint { margin: 10px 2px 0; font-size: 11.5px; color: var(--ds-text-3); }

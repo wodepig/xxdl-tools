@@ -249,6 +249,7 @@ export function convertLead(id: string): LeadConvertResult {
   withTransaction(() => {
     const task = createTask({
       projectId: lead.projectId,
+      moduleId: null,
       title: lead.title,
       description: lead.note,
       status: 'pending',

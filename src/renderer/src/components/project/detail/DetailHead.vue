@@ -26,7 +26,8 @@ import ProjectModal from '../ProjectModal.vue'
 const props = defineProps<{
   project: Project | null
   taskCount: number
-  workItemCount: number
+  promptCount: number
+  moduleCount: number
   leadCount: number
   tagOptions: string[]
 }>()
@@ -260,7 +261,8 @@ async function toggleArchive(): Promise<void> {
         <span><UIcon name="i-heroicons-calendar" :size="14" />创建 {{ formatDate(project.createdAt) }}</span>
         <span><UIcon name="i-heroicons-flag" :size="14" />计划 {{ formatDate(project.startAt) }} ~ {{ formatDate(project.endAt) }}</span>
         <span><UIcon name="i-heroicons-rectangle-stack" :size="14" />{{ taskCount }} 个任务</span>
-        <span><UIcon name="i-heroicons-squares-2x2" :size="14" />{{ workItemCount }} 个工作项</span>
+        <span><UIcon name="i-heroicons-document-text" :size="14" />{{ promptCount }} 条提示词</span>
+<span><UIcon name="i-heroicons-cube" :size="14" />{{ moduleCount }} 个模块</span>
         <span><UIcon name="i-heroicons-light-bulb" :size="14" />{{ leadCount }} 条线索</span>
         <span v-if="project.rootPath" :title="project.rootPath">
           <UIcon name="i-heroicons-folder" :size="14" />{{ project.rootPath }}

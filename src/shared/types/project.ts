@@ -121,6 +121,8 @@ export interface Project extends ProjectTimeFields, ProjectFlags {
 export interface ProjectTask extends ProjectTimeFields, ProjectFlags {
   id: string
   projectId: string | null
+  /** 归属模块（可空 = 未归属；模块属于项目，未绑定项目的任务恒为空） */
+  moduleId: string | null
   title: string
   description: string
   status: WorkStatus
@@ -131,25 +133,24 @@ export interface ProjectTask extends ProjectTimeFields, ProjectFlags {
   updatedAt: number
 }
 
-export interface WorkItem extends ProjectTimeFields, ProjectFlags {
+/** 项目模块：任务的可选归属维度（软删除） */
+export interface ProjectModule {
   id: string
+  projectId: string
+  name: string
+  color: string | null
+  sortOrder: number
+  isDeleted: boolean
+  deletedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** 一条提示词记录：直接挂在任务上（工作项层已移除） */
+export interface ProjectPrompt {
+  id: string
+  taskId: string
   projectId: string | null
-  taskId: string | null
-  title: string
-  description: string
-  /** 主提示词：手写的长文本，唯一真源 */
-  prompt: string
-  status: WorkStatus
-  priority: Priority
-  progress: number
-  sortOrder: number
-  createdAt: number
-  updatedAt: number
-}
-
-export interface WorkItemChange {
-  id: string
-  workItemId: string
   title: string
   content: string
   type: ChangeType
@@ -177,7 +178,7 @@ export interface ProjectAsset extends ProjectFlags {
 /** 连接表：本期只建表，不写入、不查询 */
 export interface ProjectLink {
   id: string
-  fromType: 'work_item' | 'change'
+  fromType: 'task' | 'prompt'
   fromId: string
   toType: 'asset' | 'phrase'
   toId: string
@@ -207,6 +208,7 @@ export type ProjectPatch = Partial<ProjectDraft>
 
 export interface ProjectTaskDraft {
   projectId: string | null
+  moduleId: string | null
   title: string
   description: string
   status: WorkStatus
@@ -221,32 +223,24 @@ export interface ProjectTaskDraft {
 
 export type ProjectTaskPatch = Partial<ProjectTaskDraft>
 
-export interface WorkItemDraft {
-  projectId: string | null
-  taskId: string | null
-  title: string
-  description: string
-  prompt: string
-  status: WorkStatus
-  priority: Priority
-  progress: number
-  startAt: number | null
-  endAt: number | null
-  actualStartAt: number | null
-  actualEndAt: number | null
+export interface ProjectModuleDraft {
+  projectId: string
+  name: string
+  color: string | null
   sortOrder: number
 }
 
-export type WorkItemPatch = Partial<WorkItemDraft>
+export type ProjectModulePatch = Partial<ProjectModuleDraft>
 
-export interface WorkItemChangeDraft {
+export interface ProjectPromptDraft {
+  taskId: string
   title: string
   content: string
   type: ChangeType
   sortOrder: number
 }
 
-export type WorkItemChangePatch = Partial<WorkItemChangeDraft>
+export type ProjectPromptPatch = Partial<ProjectPromptDraft>
 
 export interface ProjectAssetDraft {
   projectId: string | null
@@ -281,10 +275,15 @@ export interface ListTasksParams {
   view?: ProjectView
 }
 
-export interface ListWorkItemsParams {
+export interface ListModulesParams {
   projectId?: string | null
+  /** 默认只返回未删除的模块 */
+  includeDeleted?: boolean
+}
+
+export interface ListPromptsParams {
   taskId?: string | null
-  view?: ProjectView
+  projectId?: string | null
 }
 
 export interface ListAssetsParams {
@@ -307,7 +306,8 @@ export interface ProjectOperationResult {
 
 export interface ProjectSummary {
   taskCount: number
-  workItemCount: number
+  promptCount: number
+  moduleCount: number
   completedCount: number
 }
 
@@ -334,19 +334,18 @@ export const PROJECT_IPC = {
   UPDATE_TASK: 'project:update-task',
   SET_TASK_FLAGS: 'project:set-task-flags',
 
-  // 工作项
-  GET_WORK_ITEMS: 'project:get-work-items',
-  GET_WORK_ITEM: 'project:get-work-item',
-  CREATE_WORK_ITEM: 'project:create-work-item',
-  UPDATE_WORK_ITEM: 'project:update-work-item',
-  SET_WORK_ITEM_FLAGS: 'project:set-work-item-flags',
-  COPY_WORK_ITEM_PROMPT: 'project:copy-work-item-prompt',
+  // 模块
+  LIST_MODULES: 'project:list-modules',
+  CREATE_MODULE: 'project:create-module',
+  UPDATE_MODULE: 'project:update-module',
+  DELETE_MODULE: 'project:delete-module',
 
-  // 重要变更
-  GET_CHANGES: 'project:get-changes',
-  CREATE_CHANGE: 'project:create-change',
-  UPDATE_CHANGE: 'project:update-change',
-  DELETE_CHANGE: 'project:delete-change',
+  // 提示词（直接挂任务）
+  LIST_PROMPTS: 'project:list-prompts',
+  CREATE_PROMPT: 'project:create-prompt',
+  UPDATE_PROMPT: 'project:update-prompt',
+  DELETE_PROMPT: 'project:delete-prompt',
+  COPY_PROMPT: 'project:copy-prompt',
 
   // 资料库
   GET_ASSETS: 'project:get-assets',
@@ -357,6 +356,6 @@ export const PROJECT_IPC = {
   // 分类 / 标记字典（project_dict，只读）
   GET_DICTS: 'project:get-dicts',
 
-  // 任务列表提示词统计：按工作项聚合的重要变更条数（只读）
-  GET_CHANGE_COUNTS: 'project:get-change-counts'
+  // 任务列表提示词统计：按任务聚合的提示词条数（只读）
+  GET_PROMPT_COUNTS: 'project:get-prompt-counts'
 } as const
