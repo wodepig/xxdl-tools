@@ -8,6 +8,8 @@ import { registerProjectHandlers } from './project'
 import { registerTodoHandlers } from './todo'
 import { registerLeadHandlers } from './lead'
 import { registerDashboardHandlers } from './dashboard'
+import { registerSearchHandlers } from './search'
+import { registerBackupHandlers } from './backup'
 import { registerUpdaterHandlers } from './updater'
 
 export function registerAllIpcHandlers(): void {
@@ -21,5 +23,7 @@ export function registerAllIpcHandlers(): void {
   registerTodoHandlers()
   registerLeadHandlers()
   registerDashboardHandlers()
+  registerSearchHandlers()
+  registerBackupHandlers()
   registerUpdaterHandlers()
 }

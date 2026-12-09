@@ -154,7 +154,7 @@ export function getDashboardOverview(): DashboardOverview {
       `SELECT p.id, p.task_id, p.project_id, p.title, p.type, p.created_at, p.updated_at
        FROM project_prompt p
        JOIN project_task t ON t.id = p.task_id
-       WHERE ${childActive('t')}`
+       WHERE p.is_deleted = 0 AND ${childActive('t')}`
     )
     .all() as unknown as PromptRow[]
   const assets = db

@@ -581,6 +581,20 @@ export function ensureSchema(): void {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_module
     ON project_task (module_id, sort_order, id)`)
 
+  // 提示词软删除（2026-12-09）：删除进提示词回收站，可恢复；统计口径全部排除已删除
+  ensureColumn('project_prompt', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn('project_prompt', 'deleted_at', 'INTEGER')
+  // 索引必须晚于补列：老库的 project_prompt 原本没有 is_deleted
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_project_prompt_active
+    ON project_prompt (task_id, is_deleted, sort_order, id)`)
+
+  // 待办到期提醒（2026-12-09）：reminded_at 记录最后一次提醒时间，按本地日期去重
+  ensureColumn('todo_item', 'reminded_at', 'INTEGER')
+  // 待办截止时间（2026-12-09）：0=仅日期（due_at 为当天 00:00），1=精确到分钟
+  ensureColumn('todo_item', 'due_has_time', 'INTEGER NOT NULL DEFAULT 0')
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_todo_item_due
+    ON todo_item (is_deleted, status, due_at)`)
+
   // 任务序号（2026-12-08）：项目内 1 起，只增不减；老库按创建时间一次性回填
   ensureColumn('project_task', 'seq', 'INTEGER NOT NULL DEFAULT 0')
   db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_seq

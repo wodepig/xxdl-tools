@@ -21,7 +21,8 @@ import type {
   ProjectPromptPatch,
   ProjectAssetDraft,
   ProjectAssetPatch,
-  ProjectFlagsPatch
+  ProjectFlagsPatch,
+  PromptFlagsPatch
 } from '../../shared/types/project'
 import {
   listProjects,
@@ -42,6 +43,7 @@ import {
   createPrompt,
   updatePrompt,
   deletePrompt,
+  setPromptFlags,
   getPromptCounts,
   listAssets,
   createAsset,
@@ -462,6 +464,21 @@ function parseFlags(raw: unknown): ProjectFlagsPatch | null {
   return { archived, deleted, purge }
 }
 
+/** 提示词回收站只接受 deleted / purge：不接受 archived */
+function parsePromptFlags(raw: unknown): PromptFlagsPatch | null {
+  if (!isObj(raw)) return null
+  const deleted = 'deleted' in raw ? optionalBool(raw.deleted) : undefined
+  const purge = 'purge' in raw ? optionalBool(raw.purge) : undefined
+  if (deleted === undefined && 'deleted' in raw) return null
+  if (purge === undefined && 'purge' in raw) return null
+  if (deleted === undefined && purge === undefined) return null
+  return { deleted, purge }
+}
+
+function promptViewOf(v: unknown): 'active' | 'trash' {
+  return v === 'trash' ? 'trash' : 'active'
+}
+
 /** 工作项 / 任务的跨项目一致性：taskId 非空时，其任务的 projectId 必须与传入一致 */
 // ——— 注册 ———
 
@@ -570,7 +587,8 @@ export function registerProjectHandlers(): void {
     const o = isObj(raw) ? raw : {}
     return listPrompts({
       taskId: 'taskId' in o ? str(o.taskId) || null : null,
-      projectId: 'projectId' in o ? str(o.projectId) || null : null
+      projectId: 'projectId' in o ? str(o.projectId) || null : null,
+      view: promptViewOf(o.view)
     })
   })
   ipcMain.handle(PROJECT_IPC.CREATE_PROMPT, (_e, raw: unknown) => {
@@ -591,6 +609,12 @@ export function registerProjectHandlers(): void {
   ipcMain.handle(PROJECT_IPC.DELETE_PROMPT, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)
     return id && deletePrompt(id) ? { ok: true } : fail('提示词不存在')
+  })
+  ipcMain.handle(PROJECT_IPC.SET_PROMPT_FLAGS, (_e, raw: unknown) => {
+    const id = idOf(isObj(raw) ? raw.id : undefined)
+    const patch = parsePromptFlags(isObj(raw) ? raw.patch : undefined)
+    if (!id || !patch) return fail('参数不合法')
+    return setPromptFlags(id, patch) ? { ok: true } : fail('操作失败')
   })
   // 任务列表提示词统计：无参只读聚合，失败时返回空对象而非抛错
   ipcMain.handle(PROJECT_IPC.GET_PROMPT_COUNTS, () => {

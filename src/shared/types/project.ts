@@ -160,6 +160,17 @@ export interface ProjectPrompt {
   sortOrder: number
   createdAt: number
   updatedAt: number
+  /** 软删除：删除后进入提示词回收站，可恢复 */
+  isDeleted: boolean
+  deletedAt: number | null
+  /** 回收站列表 JOIN 派生，仅 view='trash' 时返回 */
+  taskTitle?: string
+}
+
+/** 提示词归档 / 删除 / 彻底删除（purge 仅回收站内允许） */
+export interface PromptFlagsPatch {
+  deleted?: boolean
+  purge?: boolean
 }
 
 /** 资料库条目：一条提示词片段（不是文件引用） */
@@ -285,6 +296,8 @@ export interface ListModulesParams {
 export interface ListPromptsParams {
   taskId?: string | null
   projectId?: string | null
+  /** active = 正常列表；trash = 提示词回收站（父任务已删除的不单独展示） */
+  view?: 'active' | 'trash'
 }
 
 export interface ListAssetsParams {
@@ -345,7 +358,9 @@ export const PROJECT_IPC = {
   LIST_PROMPTS: 'project:list-prompts',
   CREATE_PROMPT: 'project:create-prompt',
   UPDATE_PROMPT: 'project:update-prompt',
+  /** 软删除（移入提示词回收站）；保留旧 channel 名以兼容既有调用 */
   DELETE_PROMPT: 'project:delete-prompt',
+  SET_PROMPT_FLAGS: 'project:set-prompt-flags',
   COPY_PROMPT: 'project:copy-prompt',
 
   // 资料库

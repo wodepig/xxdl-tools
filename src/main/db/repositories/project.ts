@@ -19,6 +19,7 @@ import type {
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
+  PromptFlagsPatch,
   ProjectView,
   ProjectSummary,
   ListModulesParams,
@@ -100,8 +101,12 @@ type PromptRow = {
   content: string
   type: string
   sort_order: number
+  is_deleted: number
+  deleted_at: number | null
   created_at: number
   updated_at: number
+  /** 回收站列表 JOIN 派生 */
+  task_title?: string | null
 }
 
 type AssetRow = BaseRow & {
@@ -268,7 +273,10 @@ function toPrompt(r: PromptRow): ProjectPrompt {
     type: r.type as ProjectPrompt['type'],
     sortOrder: r.sort_order,
     createdAt: r.created_at,
-    updatedAt: r.updated_at
+    updatedAt: r.updated_at,
+    isDeleted: !!r.is_deleted,
+    deletedAt: r.deleted_at,
+    ...(r.task_title !== undefined ? { taskTitle: r.task_title ?? '' } : {})
   }
 }
 
@@ -452,7 +460,11 @@ export function getProjectSummary(projectId: string): ProjectSummary {
   return {
     taskCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active}`),
     completedCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active} AND t.status = 'completed'`),
-    promptCount: count(`SELECT COUNT(*) AS n FROM project_prompt p WHERE p.project_id = ?`),
+    promptCount: count(
+      `SELECT COUNT(*) AS n FROM project_prompt p
+       WHERE p.project_id = ? AND p.is_deleted = 0
+         AND EXISTS (SELECT 1 FROM project_task t WHERE t.id = p.task_id AND t.is_deleted = 0)`
+    ),
     moduleCount: count(`SELECT COUNT(*) AS n FROM project_module m WHERE m.project_id = ? AND m.is_deleted = 0`)
   }
 }
@@ -634,7 +646,8 @@ export function deleteModule(id: string): boolean {
 // ——— 提示词（直接挂任务） ———
 
 export function listPrompts(params: ListPromptsParams = {}): ProjectPrompt[] {
-  const where: string[] = ['1 = 1']
+  const view = params.view ?? 'active'
+  const where: string[] = [view === 'trash' ? 'p.is_deleted = 1' : 'p.is_deleted = 0']
   const values: SQLInputValue[] = []
   if (params.taskId) {
     where.push('p.task_id = ?')
@@ -644,7 +657,19 @@ export function listPrompts(params: ListPromptsParams = {}): ProjectPrompt[] {
     where.push('p.project_id = ?')
     values.push(params.projectId)
   }
-  const sql = `SELECT p.* FROM project_prompt p WHERE ${where.join(' AND ')} ORDER BY p.sort_order, p.created_at, p.id`
+  // 父任务软删除后，其提示词不进入 active 列表；回收站里也随任务一起恢复
+  where.push('COALESCE(t.is_deleted, 0) = 0')
+  const sql = view === 'trash'
+    ? `SELECT p.*, t.title AS task_title
+       FROM project_prompt p
+       LEFT JOIN project_task t ON t.id = p.task_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY p.deleted_at DESC, p.sort_order, p.created_at, p.id`
+    : `SELECT p.*
+       FROM project_prompt p
+       LEFT JOIN project_task t ON t.id = p.task_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY p.sort_order, p.created_at, p.id`
   const rows = getDb().prepare(sql).all(...values) as unknown as PromptRow[]
   return rows.map(toPrompt)
 }
@@ -693,15 +718,54 @@ export function updatePrompt(id: string, patch: ProjectPromptPatch): ProjectProm
   return Number(res.changes ?? 0) > 0 ? getPrompt(id) : null
 }
 
+/** 软删除：移入提示词回收站；已删除的行重复删除视为成功（幂等） */
 export function deletePrompt(id: string): boolean {
-  const res = getDb().prepare('DELETE FROM project_prompt WHERE id = ?').run(id)
+  const t = now()
+  const res = getDb()
+    .prepare(
+      `UPDATE project_prompt SET is_deleted = 1, deleted_at = ?, updated_at = ?
+       WHERE id = ? AND is_deleted = 0`
+    )
+    .run(t, t, id)
+  if (Number(res.changes ?? 0) > 0) return true
+  const row = getDb().prepare('SELECT is_deleted FROM project_prompt WHERE id = ?').get(id) as
+    | { is_deleted: number }
+    | undefined
+  return !!row && row.is_deleted === 1
+}
+
+/** 提示词回收站：恢复 / 彻底删除（purge 仅回收站内放行） */
+export function setPromptFlags(id: string, patch: PromptFlagsPatch): boolean {
+  const db = getDb()
+  if (patch.purge) {
+    const row = db.prepare('SELECT is_deleted FROM project_prompt WHERE id = ?').get(id) as
+      | { is_deleted: number }
+      | undefined
+    if (!row || !row.is_deleted) return false
+    const res = db.prepare('DELETE FROM project_prompt WHERE id = ?').run(id)
+    return Number(res.changes ?? 0) > 0
+  }
+  if (patch.deleted === undefined) return false
+  const t = now()
+  const res = db
+    .prepare(
+      `UPDATE project_prompt SET is_deleted = ?, deleted_at = ?, updated_at = ?
+       WHERE id = ? AND is_deleted = ${patch.deleted ? 0 : 1}`
+    )
+    .run(patch.deleted ? 1 : 0, patch.deleted ? t : null, t, id)
   return Number(res.changes ?? 0) > 0
 }
 
-/** 任务列表「提示词统计」：按 task_id 聚合，只读 */
+/** 任务列表「提示词统计」：按 task_id 聚合，只读；排除回收站与已删除任务 */
 export function getPromptCounts(): Record<string, number> {
   const rows = getDb()
-    .prepare('SELECT task_id, COUNT(*) AS n FROM project_prompt GROUP BY task_id')
+    .prepare(
+      `SELECT p.task_id, COUNT(*) AS n
+       FROM project_prompt p
+       JOIN project_task t ON t.id = p.task_id
+       WHERE p.is_deleted = 0 AND t.is_deleted = 0
+       GROUP BY p.task_id`
+    )
     .all() as unknown as { task_id: string; n: number }[]
   const out: Record<string, number> = {}
   for (const r of rows) out[r.task_id] = Number(r.n)
