@@ -14,4 +14,6 @@ export interface AppSettings {
   menuDensity: WorkbenchMenuDensity
   /** 是否在菜单栏显示「工具分类」区块（总开关，单个分类的 showInMenu 是二级开关） */
   showToolCategories: boolean
+  /** 待办到期是否发送 Windows 系统通知（默认开启） */
+  todoReminders: boolean
 }

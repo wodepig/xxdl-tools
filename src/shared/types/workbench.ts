@@ -125,7 +125,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   sidebarPinned: false,
   menuPosition: 'left',
   menuDensity: 'detailed',
-  showToolCategories: true
+  showToolCategories: true,
+  todoReminders: true
 }
 
 /** 历史上限的合法范围 */

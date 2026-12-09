@@ -465,6 +465,25 @@
 .ds-search input::placeholder {
   color: var(--ds-text-3);
 }
+/* 顶栏搜索改成打开全局命令面板的按钮 */
+button.ds-search {
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ds-search-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-text-3);
+}
+button.ds-search:hover {
+  border-color: var(--ds-accent);
+  color: var(--ds-text-2);
+}
 .ds-kbd {
   flex: none;
   padding: 1px 6px;
@@ -1127,6 +1146,13 @@
 }
 .ds-task:last-child {
   border-bottom: none;
+}
+/* 深链定位（?focus=<id>）：短暂高亮对应行 */
+.ds-task.ds-todo-focus {
+  background: var(--ds-accent-soft);
+  border-radius: 10px;
+  box-shadow: inset 2px 0 0 var(--ds-accent);
+  transition: background 0.3s ease;
 }
 .ds-check {
   display: grid;

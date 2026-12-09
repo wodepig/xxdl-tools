@@ -9,10 +9,11 @@
  * - 菜单 / 分类 / 固定工具的数据真源不变（workbenchStore + settingsStore）。
  * - 顶栏面包屑按当前目录生成（useBreadcrumbs），消息通知统一在右下角。
  */
-import { computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
+import { ipcClient } from '../../ipc/client'
 import { useAppTheme } from '../../composables/layout/useAppTheme'
 import { useSidebarState } from '../../composables/layout/useSidebarState'
 import { useDataDirSetup } from '../../composables/layout/useDataDirSetup'
@@ -29,6 +30,7 @@ import MessagePanel from '../common/MessagePanel.vue'
 import '../../assets/desk.css'
 
 const route = useRoute()
+const router = useRouter()
 const settingsStore = useSettingsStore()
 const projectStore = useProjectStore()
 const { toggleTheme } = useAppTheme()
@@ -83,6 +85,19 @@ const barProps = computed(() => ({
   pinnedToolIds: settingsStore.pinnedTools.value,
   activeToolId: activeToolId.value
 }))
+
+/** 主进程 → 渲染层的导航事件（Windows 通知点击等） */
+let offNavigate: (() => void) | null = null
+onMounted(() => {
+  offNavigate = ipcClient.on('app:navigate', (...args: unknown[]) => {
+    const path = args[0]
+    if (typeof path === 'string' && path.startsWith('/')) void router.push(path)
+  })
+})
+onBeforeUnmount(() => {
+  offNavigate?.()
+  offNavigate = null
+})
 </script>
 
 <template>

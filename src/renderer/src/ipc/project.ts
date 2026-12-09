@@ -16,6 +16,7 @@ import type {
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
+  PromptFlagsPatch,
   ProjectView,
   ProjectMutationResult,
   ProjectOperationResult,
@@ -26,6 +27,7 @@ import type { InvokeIpc } from './workbench'
 import type { ProjectDictItem, ProjectDictType } from '../../../shared/types/lead'
 
 /** 项目与工作管理 IPC 分组（全部经 invokeIpc 的 toPlain 解包） */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function createProjectApi(invokeIpc: InvokeIpc) {
   return {
     // 项目
@@ -70,7 +72,7 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
 
     // 提示词（直接挂任务）
     listPrompts: (
-      params: { taskId?: string; projectId?: string } = {}
+      params: { taskId?: string; projectId?: string; view?: 'active' | 'trash' } = {}
     ): Promise<ProjectPrompt[]> => invokeIpc(PROJECT_IPC.LIST_PROMPTS, params),
     createPrompt: (
       taskId: string,
@@ -84,6 +86,9 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
       invokeIpc(PROJECT_IPC.UPDATE_PROMPT, { id, patch }),
     deletePrompt: (id: string): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.DELETE_PROMPT, { id }),
+    /** 提示词回收站：恢复（deleted:false）/ 彻底删除（purge:true） */
+    setPromptFlags: (id: string, patch: PromptFlagsPatch): Promise<ProjectOperationResult> =>
+      invokeIpc(PROJECT_IPC.SET_PROMPT_FLAGS, { id, patch }),
     /** 任务列表提示词统计：{ taskId: 条数 }，只读聚合 */
     getPromptCounts: (): Promise<Record<string, number>> =>
       invokeIpc(PROJECT_IPC.GET_PROMPT_COUNTS),
@@ -112,5 +117,3 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
       invokeIpc(PROJECT_IPC.GET_DICTS, types ? { types } : {})
   }
 }
-
-export type ProjectApi = ReturnType<typeof createProjectApi>

@@ -13,7 +13,7 @@ import { WORK_STATUS_LABELS } from '../../../../shared/types/project'
 const store = useProjectStore()
 const { notify } = useToast()
 
-type Kind = 'project' | 'task' | 'asset'
+type Kind = 'project' | 'task' | 'prompt' | 'asset'
 
 interface Row {
   id: string
@@ -38,6 +38,13 @@ const rows = computed<Row[]>(() => [
     subtitle: `任务 · ${WORK_STATUS_LABELS[t.status]}`,
     deletedAt: t.deletedAt
   })),
+  ...store.trashedPrompts.value.map((p) => ({
+    id: p.id,
+    kind: 'prompt' as const,
+    title: p.title || '未命名提示词',
+    subtitle: `提示词 · ${p.taskTitle || '所属任务'}`,
+    deletedAt: p.deletedAt
+  })),
 
   ...store.assets.value.map((a) => ({
     id: a.id,
@@ -51,11 +58,12 @@ const rows = computed<Row[]>(() => [
 const kindLabel: Record<Kind, string> = {
   project: '项目',
   task: '任务',
+  prompt: '提示词',
   asset: '资料'
 }
 
-/** 回收站按类型分组展示，避免四类记录混排 */
-const kindOrder: Kind[] = ['project', 'task', 'asset']
+/** 回收站按类型分组展示，避免多类记录混排 */
+const kindOrder: Kind[] = ['project', 'task', 'prompt', 'asset']
 const activeKind = ref<Kind | 'all'>('all')
 const grouped = computed(() => {
   const filtered = activeKind.value === 'all' ? rows.value : rows.value.filter((r) => r.kind === activeKind.value)
@@ -73,7 +81,9 @@ async function restore(r: Row): Promise<void> {
     case 'task':
       res = await store.setTaskFlags(r.id, { deleted: false })
       break
-
+    case 'prompt':
+      res = await store.setPromptFlags(r.id, { deleted: false })
+      break
     case 'asset':
       res = await store.restoreAsset(r.id)
       break
@@ -101,7 +111,9 @@ async function confirmPurge(): Promise<void> {
       case 'task':
         res = await store.setTaskFlags(r.id, { purge: true })
         break
-
+      case 'prompt':
+        res = await store.setPromptFlags(r.id, { purge: true })
+        break
       case 'asset':
         res = await store.deleteAsset(r.id, true)
         break

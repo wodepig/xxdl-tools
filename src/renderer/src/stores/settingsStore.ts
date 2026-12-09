@@ -20,6 +20,8 @@ function useSettingsStoreInternal() {
   const menuDensity = ref<WorkbenchMenuDensity>('detailed')
   /** 菜单栏「工具分类」区块的总开关；缺失时按默认开启 */
   const showToolCategories = ref(true)
+  /** 待办到期 Windows 通知；缺失时按默认开启 */
+  const todoReminders = ref(true)
   /** 已固定的工具 id 列表（按固定顺序排列，新固定的追加到末尾） */
   const pinnedTools = ref<string[]>([])
   /** 已固定的任务 id 列表（左侧「任务」菜单下的快捷入口） */
@@ -43,6 +45,7 @@ function useSettingsStoreInternal() {
         sidebarCollapsed.value = menuDensity.value === 'icons'
         sidebarPinned.value = settings.sidebarPinned ?? false
         showToolCategories.value = settings.showToolCategories !== false
+        todoReminders.value = settings.todoReminders !== false
         pinnedTools.value = Array.isArray(settings.pinnedTools) ? [...settings.pinnedTools] : []
         pinnedTasks.value = Array.isArray(settings.pinnedTasks) ? [...settings.pinnedTasks] : []
         loaded.value = true
@@ -74,6 +77,7 @@ function useSettingsStoreInternal() {
         menuPosition: menuPosition.value,
         menuDensity: menuDensity.value,
         showToolCategories: showToolCategories.value,
+        todoReminders: todoReminders.value,
         pinnedTools: [...pinnedTools.value],
         pinnedTasks: [...pinnedTasks.value]
       })
@@ -141,6 +145,12 @@ function useSettingsStoreInternal() {
     await saveSettings()
   }
 
+  /** 待办到期提醒开关：关闭后主进程不再发 Windows 通知 */
+  async function setTodoReminders(next: boolean): Promise<void> {
+    todoReminders.value = next
+    await saveSettings()
+  }
+
   /** 收起/展开快捷切换：detailed ↔ icons；text 态收起进 icons、再展开回 detailed */
   async function toggleMenuCollapsed(): Promise<void> {
     const next: WorkbenchMenuDensity = menuDensity.value === 'icons' ? 'detailed' : 'icons'
@@ -165,6 +175,7 @@ function useSettingsStoreInternal() {
     menuDensity.value = 'detailed'
     sidebarCollapsed.value = false
     showToolCategories.value = true
+    todoReminders.value = true
     pinnedTools.value = []
     pinnedTasks.value = []
     await saveSettings()
@@ -177,6 +188,7 @@ function useSettingsStoreInternal() {
     menuPosition,
     menuDensity,
     showToolCategories,
+    todoReminders,
     pinnedTools,
     pinnedTasks,
     loaded,
@@ -188,6 +200,7 @@ function useSettingsStoreInternal() {
     setMenuDensity,
     setMenuPosition,
     setShowToolCategories,
+    setTodoReminders,
     toggleMenuCollapsed,
     isToolPinned,
     toggleToolPinned,

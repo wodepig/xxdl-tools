@@ -14,6 +14,52 @@ const clearingData = ref(false)
 const clearDone = ref(false)
 const dataDir = ref('')
 const changingDataDir = ref(false)
+const backupBusy = ref<'create' | 'restore' | 'export' | null>(null)
+const lastBackupPath = ref('')
+
+async function handleBackup(): Promise<void> {
+  if (backupBusy.value) return
+  backupBusy.value = 'create'
+  try {
+    const res = await ipcClient.backup.create()
+    if (res.ok && res.path) {
+      lastBackupPath.value = res.path
+      notify('数据库已备份')
+    } else if (res.error && res.error !== '已取消') {
+      notify(res.error, 'error')
+    }
+  } finally {
+    backupBusy.value = null
+  }
+}
+
+async function handleRestore(): Promise<void> {
+  if (backupBusy.value) return
+  backupBusy.value = 'restore'
+  try {
+    const res = await ipcClient.backup.restore()
+    if (res.ok) notify('恢复完成，正在重新加载…')
+    else if (res.error && res.error !== '已取消') notify(res.error, 'error')
+  } finally {
+    backupBusy.value = null
+  }
+}
+
+async function handleExportJson(): Promise<void> {
+  if (backupBusy.value) return
+  backupBusy.value = 'export'
+  try {
+    const res = await ipcClient.backup.exportJson()
+    if (res.ok && res.path) {
+      lastBackupPath.value = res.path
+      notify('JSON 已导出')
+    } else if (res.error && res.error !== '已取消') {
+      notify(res.error, 'error')
+    }
+  } finally {
+    backupBusy.value = null
+  }
+}
 
 const ipc = window.electron.ipcRenderer
 const checkingUpdate = ref(false)
@@ -34,6 +80,11 @@ function resetSettings(): void {
   // menuPosition / menuDensity / sidebarCollapsed，不再重复发 IPC 造成覆盖
   void settingsStore.reset()
   notify('已重置所有设置')
+}
+
+function onTodoRemindersChange(e: Event): void {
+  const checked = (e.target as HTMLInputElement).checked
+  void settingsStore.setTodoReminders(checked)
 }
 
 async function handleClearAllToolData(): Promise<void> {
@@ -201,6 +252,36 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <!-- 提醒 -->
+    <section>
+      <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
+        <UIcon name="i-heroicons-bell" class="w-5 h-5" />
+        提醒
+      </h2>
+      <div class="rounded-xl p-5 border" :style="{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)'
+      }">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <p class="text-sm font-medium" :style="{ color: 'var(--text-primary)' }">待办到期提醒</p>
+            <p class="text-xs mt-1" :style="{ color: 'var(--text-secondary)' }">
+              应用运行期间，到期当天 09:00 后发送 Windows 系统通知；已逾期的待办立即提醒，同一天只提醒一次。
+              关闭应用后不会提醒。
+            </p>
+          </div>
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 text-sm" :style="{ color: 'var(--text-primary)' }">
+            <input
+              type="checkbox"
+              :checked="settingsStore.todoReminders.value"
+              @change="onTodoRemindersChange"
+            />
+            {{ settingsStore.todoReminders.value ? '已开启' : '已关闭' }}
+          </label>
+        </div>
+      </div>
+    </section>
+
     <!-- 数据管理 -->
     <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
@@ -229,6 +310,38 @@ onUnmounted(() => {
           </UButton>
           <span v-if="clearDone" class="text-sm text-green-500">✓ 已清空</span>
         </div>
+      </div>
+    </section>
+
+    <!-- 数据备份 -->
+    <section>
+      <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
+        <UIcon name="i-heroicons-circle-stack" class="w-5 h-5" />
+        数据备份
+      </h2>
+      <div class="rounded-xl p-5 border" :style="{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)'
+      }">
+        <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">备份与恢复</p>
+        <p class="text-xs mb-4" :style="{ color: 'var(--text-secondary)' }">
+          备份会生成一个完整的 SQLite 文件（含项目 / 任务 / 提示词 / 待办 / 线索 / 资料）。
+          恢复会覆盖当前全部工作台数据，操作前会自动留一份 pre-restore 备份。
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <UButton color="primary" variant="outline" :loading="backupBusy === 'create'" :disabled="!!backupBusy" @click="handleBackup">
+            备份数据库
+          </UButton>
+          <UButton color="error" variant="outline" :loading="backupBusy === 'restore'" :disabled="!!backupBusy" @click="handleRestore">
+            从备份恢复
+          </UButton>
+          <UButton color="neutral" variant="outline" :loading="backupBusy === 'export'" :disabled="!!backupBusy" @click="handleExportJson">
+            导出 JSON
+          </UButton>
+        </div>
+        <p v-if="lastBackupPath" class="mt-3 break-all text-[12px]" :style="{ color: 'var(--text-muted)' }">
+          最近文件：{{ lastBackupPath }}
+        </p>
       </div>
     </section>
 

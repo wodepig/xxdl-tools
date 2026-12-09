@@ -19,6 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
+import { ipcClient } from '../../ipc/client'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
@@ -617,13 +618,94 @@ async function confirmRemovePrompt(): Promise<void> {
   try {
     const res = await store.deletePrompt(p.id)
     if (res.ok) {
-      notify('提示词已删除')
+      notify('提示词已移入回收站')
       if (editingId.value === p.id) editingId.value = null
       if (expandedId.value === p.id) expandedId.value = null
       pendingRemove.value = null
+      if (promptTrashView.value) await loadTrashEntries()
     } else notify(res.error ?? '删除失败', 'error')
   } finally {
     removing.value = false
+  }
+}
+
+// ——— 提示词回收站 ——
+
+const promptTrashView = ref(false)
+const trashedEntries = ref<ProjectPrompt[]>([])
+const trashLoading = ref(false)
+const pendingPurgePrompt = ref<ProjectPrompt | null>(null)
+const purgingPrompt = ref(false)
+
+async function loadTrashEntries(): Promise<void> {
+  const id = task.value?.id
+  if (!id) {
+    trashedEntries.value = []
+    return
+  }
+  trashLoading.value = true
+  try {
+    trashedEntries.value = await ipcClient.project.listPrompts({ taskId: id, view: 'trash' })
+  } finally {
+    trashLoading.value = false
+  }
+}
+async function togglePromptTrash(): Promise<void> {
+  promptTrashView.value = !promptTrashView.value
+  closeMenu()
+  if (promptTrashView.value) await loadTrashEntries()
+}
+async function restoreTrashPrompt(p: ProjectPrompt): Promise<void> {
+  const res = await store.setPromptFlags(p.id, { deleted: false })
+  if (res.ok) {
+    notify('提示词已恢复')
+    await loadTrashEntries()
+  } else notify(res.error ?? '恢复失败', 'error')
+}
+function askPurgePrompt(p: ProjectPrompt): void {
+  pendingPurgePrompt.value = p
+}
+async function confirmPurgePrompt(): Promise<void> {
+  const p = pendingPurgePrompt.value
+  if (!p || purgingPrompt.value) return
+  purgingPrompt.value = true
+  try {
+    const res = await store.setPromptFlags(p.id, { purge: true })
+    if (res.ok) {
+      notify('提示词已彻底删除')
+      pendingPurgePrompt.value = null
+      await loadTrashEntries()
+    } else notify(res.error ?? '删除失败', 'error')
+  } finally {
+    purgingPrompt.value = false
+  }
+}
+
+// ——— 删除任务（软删除进项目回收站） ———
+
+const taskDeleteOpen = ref(false)
+const taskDeleting = ref(false)
+function requestDeleteTask(): void {
+  closeMenu()
+  taskDeleteOpen.value = true
+}
+async function confirmDeleteTask(): Promise<void> {
+  const t = task.value
+  if (!t || taskDeleting.value) return
+  taskDeleting.value = true
+  try {
+    flushDraftSave()
+    const res = await store.setTaskFlags(t.id, { deleted: true })
+    if (!res.ok) {
+      notify(res.error ?? '删除失败', 'error')
+      return
+    }
+    clearDraft(t.id)
+    notify('任务已移入回收站')
+    taskDeleteOpen.value = false
+    emit('back')
+  } finally {
+    taskDeleting.value = false
   }
 }
 
@@ -921,6 +1003,8 @@ watch(
     recordOpen.value = false
     recordFull.value = false
     openMenu.value = null
+    promptTrashView.value = false
+    trashedEntries.value = []
     flushDraftSave()
     // 关键：切换/进入任务时把提示词载入 store（否则列表恒为空，首次保存后才“冒出来”）
     await store.selectTask(id ?? null)
@@ -1004,6 +1088,9 @@ onBeforeUnmount(() => {
               <UIcon :name="recordFull ? 'i-heroicons-arrows-pointing-in' : 'i-heroicons-arrows-pointing-out'" :size="13" />
               {{ recordFull ? '退出全屏' : '编辑器全屏' }}
             </button>
+            <button class="tk-menu-item danger" role="menuitem" @click="requestDeleteTask">
+              <UIcon name="i-heroicons-trash" :size="13" />删除任务
+            </button>
           </div>
         </div>
       </div>
@@ -1014,12 +1101,19 @@ onBeforeUnmount(() => {
       <div class="tk-pane-head">
         <h3>提示词</h3>
         <div class="tk-pane-head-right">
-          <span>{{ visibleEntries.length }} / {{ entries.length }} 条</span>
-          <button class="tk-btn primary sm" type="button" @click="openRecord()">
+          <span v-if="!promptTrashView">{{ visibleEntries.length }} / {{ entries.length }} 条</span>
+          <span v-else>{{ trashedEntries.length }} 条</span>
+          <button class="tk-btn sm" type="button" @click="togglePromptTrash">
+            <UIcon :name="promptTrashView ? 'i-heroicons-arrow-uturn-left' : 'i-heroicons-trash'" :size="12" />
+            {{ promptTrashView ? '返回列表' : '回收站' }}
+          </button>
+          <button v-if="!promptTrashView" class="tk-btn primary sm" type="button" @click="openRecord()">
             <UIcon name="i-heroicons-plus" :size="12" />记录一条
           </button>
         </div>
       </div>
+
+      <template v-if="!promptTrashView">
 
       <!-- 记录条：折叠一行占位，展开才是编辑器；高度可拖拽，支持全屏 -->
       <div
@@ -1181,6 +1275,31 @@ onBeforeUnmount(() => {
       <div class="tk-pane-foot">
         划选任意文字即浮出「插入 ↑」 · 双击行头或「展开全文」看全 · ↑↓ 选择 · Enter 复制 · I 插入片段 · E 编辑 · 拖动记录条下沿改高度
       </div>
+      </template>
+
+      <div v-else class="tk-rec-list">
+        <div v-for="p in trashedEntries" :key="p.id" class="tk-rec-row">
+          <div class="tk-rec-head">
+            <span class="tk-rec-title" :class="{ 'is-untitled': !p.title }">{{ p.title || '未命名提示词' }}</span>
+            <span class="tk-rec-cat">{{ p.taskTitle || '任务' }}</span>
+            <span class="tk-rec-time">{{ p.deletedAt ? formatDateTime(p.deletedAt) : '' }}</span>
+            <div class="tk-rec-acts">
+              <button class="tk-btn ghost xs" @click="restoreTrashPrompt(p)">恢复</button>
+              <button
+                class="tk-btn ghost xs"
+                :style="{ color: 'var(--ds-rose)' }"
+                @click="askPurgePrompt(p)"
+              >
+                彻底删除
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-if="trashLoading" class="tk-empty" style="padding: 34px 12px">正在读取回收站…</div>
+        <div v-else-if="!trashedEntries.length" class="tk-empty" style="padding: 34px 12px">
+          提示词回收站为空；删除的提示词会先到这里，可恢复。
+        </div>
+      </div>
     </section>
 
     <ProjectModal :open="taskOpen" title="编辑任务" :subtitle="scopeLabel" @close="taskOpen = false">
@@ -1224,12 +1343,32 @@ onBeforeUnmount(() => {
     <ProjectConfirmDialog
       :open="!!pendingRemove"
       title="删除提示词"
-      :message="`「${pendingRemove?.title || '未命名提示词'}」是核心提示词资产，删除后会永久移除、不可恢复。确定继续吗？`"
-      confirm-text="确认删除"
+      :message="`「${pendingRemove?.title || '未命名提示词'}」会移入提示词回收站，可在回收站恢复。确定继续吗？`"
+      confirm-text="移入回收站"
       danger
       :loading="removing"
       @close="pendingRemove = null"
       @confirm="confirmRemovePrompt"
+    />
+    <ProjectConfirmDialog
+      :open="!!pendingPurgePrompt"
+      title="彻底删除提示词"
+      :message="`「${pendingPurgePrompt?.title || '未命名提示词'}」将从数据库永久移除，不可恢复。确定继续吗？`"
+      confirm-text="彻底删除"
+      danger
+      :loading="purgingPrompt"
+      @close="pendingPurgePrompt = null"
+      @confirm="confirmPurgePrompt"
+    />
+    <ProjectConfirmDialog
+      :open="taskDeleteOpen"
+      title="删除任务"
+      :message="`「${task?.title ?? ''}」会移入项目回收站，任务下的提示词一并隐藏，可在回收站恢复。确定继续吗？`"
+      confirm-text="移入回收站"
+      danger
+      :loading="taskDeleting"
+      @close="taskDeleteOpen = false"
+      @confirm="confirmDeleteTask"
     />
 
     <!-- 行内菜单：Teleport 到 body + fixed，避免被列表滚动容器裁剪 -->

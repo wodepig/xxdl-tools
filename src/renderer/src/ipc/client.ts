@@ -5,6 +5,8 @@ import { createProjectApi } from './project'
 import { createTodoApi } from './todo'
 import { createLeadApi } from './lead'
 import { createDashboardApi } from './dashboard'
+import { createSearchApi } from './search'
+import { createBackupApi } from './backup'
 import { createSystemApi } from './system'
 import { createDocumentToolsApi } from './document-tools'
 import { createImageHostingApi } from './image-hosting'
@@ -56,6 +58,12 @@ export const ipcClient = {
 
   // 工作台看板（只读聚合，单一方法）
   dashboard: createDashboardApi(invokeIpc),
+
+  // 全局内容搜索（项目/任务/提示词/待办/线索/资料）
+  search: createSearchApi(invokeIpc),
+
+  // 数据备份 / 恢复 / JSON 导出
+  backup: createBackupApi(invokeIpc),
 
   // 图床工具
   imageHosting: createImageHostingApi(invokeIpc),

@@ -45,6 +45,8 @@ const TAB_KEY_PREFIX = 'xxdl-tools:project-tab:'
 const TAB_ORDER: TabKey[] = ['task', 'module', 'leads', 'prompts', 'docs', 'activity']
 
 function readTab(projectId: string | null): TabKey {
+  const queryTab = typeof route.query.ptab === 'string' ? route.query.ptab : ''
+  if (queryTab && (TAB_ORDER as string[]).includes(queryTab)) return queryTab as TabKey
   try {
     const raw = projectId ? window.localStorage.getItem(TAB_KEY_PREFIX + projectId) : null
     // 兼容旧键：board 已并入 task
@@ -240,7 +242,7 @@ function openSearch(): void {
 }
 function onGlobalKeydown(e: KeyboardEvent): void {
   const mod = e.metaKey || e.ctrlKey
-  if (mod && e.key.toLowerCase() === 'k') {
+  if (mod && e.key.toLowerCase() === 'f') {
     e.preventDefault()
     openSearch()
   } else if (e.key === 'Escape') {
@@ -263,6 +265,11 @@ async function onDataChanged(): Promise<void> {
   await leadStore.refresh()
 }
 
+/** 从任务详情返回时刷新项目级数据：任务可能被删除/改状态，KPI 与提示词统计要同步 */
+watch(activeTaskId, (now, prev) => {
+  if (prev && !now) void refreshAll()
+})
+
 onMounted(async () => {
   projView.value = readTab(pid.value)
   await store.refresh()
@@ -283,6 +290,16 @@ watch(pid, async (id) => {
   await store.loadProjectPrompts(id)
   await leadStore.setProject(id)
 })
+
+/** 全局搜索 / 通知深链：?ptab=leads 等直接切内部 Tab */
+watch(
+  () => route.query.ptab,
+  (v) => {
+    if (typeof v === 'string' && (TAB_ORDER as string[]).includes(v)) {
+      projView.value = v as TabKey
+    }
+  }
+)
 
 watch(projView, (v) => {
   try {
@@ -364,7 +381,7 @@ watch(projView, (v) => {
       </div>
 
       <div class="pd-tabs-actions">
-        <button class="pd-icon-btn" title="项目内搜索任务（Ctrl / ⌘ + K）" @click="openSearch">
+        <button class="pd-icon-btn" title="项目内搜索任务（Ctrl / ⌘ + F）" @click="openSearch">
           <UIcon name="i-heroicons-magnifying-glass" :size="15" />
         </button>
         <div class="pd-menu-wrap">

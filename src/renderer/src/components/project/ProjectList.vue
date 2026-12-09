@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 项目列表 + 新建 / 编辑项目弹层（两种 kind，local 走目录选择） */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
@@ -8,6 +8,7 @@ import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputT
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import {
+  PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   PROJECT_KIND_LABELS
 } from '../../../../shared/types/project'
@@ -58,13 +59,125 @@ const form = reactive<FormState>(blank())
 
 const summaries = ref<Record<string, { taskCount: number; promptCount: number; moduleCount: number; completedCount: number }>>({})
 
-const list = computed(() => store.projects.value)
-
 function completionOf(p: Project): number {
   const s = summaries.value[p.id]
   if (!s || s.taskCount <= 0) return 0
   return Math.round((s.completedCount / s.taskCount) * 100)
 }
+
+// ——— 列表检索 / 筛选 / 排序（本地，状态持久化） ———
+
+const FILTER_KEY = 'xxdl-tools:project-list-filters'
+const keyword = ref('')
+const statusFilter = ref<'all' | ProjectStatus>('all')
+const categoryFilter = ref('')
+const sortBy = ref<'updated' | 'name' | 'progress' | 'created'>('updated')
+
+const statusOptions: { value: 'all' | ProjectStatus; label: string }[] = [
+  { value: 'all', label: '全部状态' },
+  ...PROJECT_STATUSES.map((s) => ({ value: s, label: PROJECT_STATUS_LABELS[s] }))
+]
+const sortOptions: { value: typeof sortBy.value; label: string }[] = [
+  { value: 'updated', label: '最近更新' },
+  { value: 'created', label: '创建时间' },
+  { value: 'name', label: '名称' },
+  { value: 'progress', label: '完成度' }
+]
+const categoryOptions = computed(() => {
+  const seen = new Set<string>()
+  for (const p of store.projects.value) {
+    const c = p.category.trim()
+    if (c) seen.add(c)
+  }
+  return [{ value: '', label: '全部类别' }, ...[...seen].sort().map((c) => ({ value: c, label: c }))]
+})
+
+const list = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  const arr = store.projects.value.filter((p) => {
+    if (statusFilter.value !== 'all' && p.status !== statusFilter.value) return false
+    if (categoryFilter.value && p.category !== categoryFilter.value) return false
+    if (!kw) return true
+    const hay = `${p.name} ${p.description} ${p.category} ${p.tags.join(' ')}`.toLowerCase()
+    return hay.includes(kw)
+  })
+  const dir = sortBy.value
+  return arr.slice().sort((a, b) => {
+    if (dir === 'name') return a.name.localeCompare(b.name, 'zh-CN')
+    if (dir === 'created') return b.createdAt - a.createdAt
+    if (dir === 'progress') return completionOf(b) - completionOf(a)
+    return b.updatedAt - a.updatedAt
+  })
+})
+
+const filtering = computed(
+  () => !!keyword.value.trim() || statusFilter.value !== 'all' || !!categoryFilter.value
+)
+
+function clearFilters(): void {
+  keyword.value = ''
+  statusFilter.value = 'all'
+  categoryFilter.value = ''
+}
+
+function onCategoryChange(v: string | number): void {
+  categoryFilter.value = String(v)
+}
+function onSortChange(v: string | number): void {
+  const next = String(v)
+  if (next === 'updated' || next === 'created' || next === 'name' || next === 'progress') {
+    sortBy.value = next
+  }
+}
+
+function loadFilters(): void {
+  try {
+    const raw = window.localStorage.getItem(FILTER_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw) as Partial<{
+      keyword: string
+      status: 'all' | ProjectStatus
+      category: string
+      sort: typeof sortBy.value
+    }>
+    if (typeof saved.keyword === 'string') keyword.value = saved.keyword
+    if (saved.status === 'all' || PROJECT_STATUSES.includes(saved.status as ProjectStatus)) {
+      statusFilter.value = saved.status as 'all' | ProjectStatus
+    }
+    if (typeof saved.category === 'string') categoryFilter.value = saved.category
+    if (saved.sort && ['updated', 'created', 'name', 'progress'].includes(saved.sort)) {
+      sortBy.value = saved.sort
+    }
+  } catch {
+    // 忽略损坏的本地偏好
+  }
+}
+
+function saveFilters(): void {
+  try {
+    window.localStorage.setItem(
+      FILTER_KEY,
+      JSON.stringify({
+        keyword: keyword.value,
+        status: statusFilter.value,
+        category: categoryFilter.value,
+        sort: sortBy.value
+      })
+    )
+  } catch {
+    // 忽略
+  }
+}
+
+watch([keyword, statusFilter, categoryFilter, sortBy], saveFilters)
+/** 切到归档 / 回收站时清空筛选，避免“看不到内容”的误解 */
+watch(
+  () => store.view.value,
+  () => {
+    clearFilters()
+  }
+)
+onMounted(loadFilters)
 
 /** DevDesk 状态 pill 类名（与首页看板同一套映射） */
 const STATUS_CLASS: Record<ProjectStatus, string> = {
@@ -201,17 +314,61 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
 <template>
   <div class="space-y-5">
     <div class="ds-inline-actions">
-      <span class="text-[13px] ds-muted">共 {{ list.length }} 个项目 · 点击卡片进入项目详情</span>
+      <span class="text-[13px] ds-muted">共 {{ store.projects.value.length }} 个项目 · 点击卡片进入项目详情</span>
       <button class="ds-btn primary ml-auto" @click="startCreate">
         <UIcon name="i-heroicons-plus" :size="15" /> 新建项目
       </button>
     </div>
 
-    <div v-if="!list.length" class="ds-card ds-empty">
+    <!-- 检索 / 筛选 / 排序：本地过滤，偏好写 localStorage -->
+    <div class="ds-inline-actions !mb-1">
+      <input
+        v-model="keyword"
+        class="ds-input !w-64"
+        placeholder="搜索名称 / 描述 / 类别 / 标签…"
+        maxlength="80"
+      />
+      <div class="ds-chip-row !mb-0">
+        <button
+          v-for="o in statusOptions"
+          :key="o.value"
+          class="ds-chip !py-1.5 !text-[12px]"
+          :class="{ active: statusFilter === o.value }"
+          @click="statusFilter = o.value"
+        >
+          {{ o.label }}
+        </button>
+      </div>
+      <AppSelect
+        :model-value="categoryFilter"
+        :options="categoryOptions"
+        size="sm"
+        class="!w-36"
+        title="按类别筛选"
+        @update:model-value="onCategoryChange"
+      />
+      <AppSelect
+        :model-value="sortBy"
+        :options="sortOptions"
+        size="sm"
+        class="!w-36"
+        title="排序"
+        @update:model-value="onSortChange"
+      />
+      <span class="text-[12px] ds-muted">{{ list.length }}/{{ store.projects.value.length }}</span>
+      <button v-if="filtering" class="ds-btn ghost sm" @click="clearFilters">清空筛选</button>
+    </div>
+
+    <div v-if="!store.projects.value.length" class="ds-card ds-empty">
       <div class="!mb-3">暂无项目。默认项目无需选择本地路径。</div>
       <button class="ds-btn primary" @click="startCreate">
         <UIcon name="i-heroicons-plus" :size="15" /> 新建项目
       </button>
+    </div>
+
+    <div v-else-if="!list.length" class="ds-card ds-empty">
+      <div class="!mb-3">没有符合条件的项目。</div>
+      <button class="ds-btn" @click="clearFilters">清空筛选</button>
     </div>
 
     <div v-else class="ds-proj-grid">
@@ -229,6 +386,7 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
         <div class="ds-tag-row">
           <span class="ds-tag blue">{{ PROJECT_KIND_LABELS[p.kind] }}</span>
           <span v-if="p.category" class="ds-tag purple">{{ p.category }}</span>
+          <span v-for="tag in p.tags" :key="tag" class="ds-tag">{{ tag }}</span>
           <span v-if="p.rootPath" class="ds-tag max-w-full truncate" :title="p.rootPath">{{ p.rootPath }}</span>
         </div>
 

@@ -17,6 +17,7 @@ import type {
   ProjectAssetDraft,
   ProjectAssetPatch,
   ProjectFlagsPatch,
+  PromptFlagsPatch,
   ProjectView,
   ProjectMutationResult,
   ProjectOperationResult
@@ -46,6 +47,8 @@ function useProjectStoreInternal() {
   const promptCounts = ref<Record<string, number>>({})
   /** 项目级提示词（项目详情 / 看板 / 动态用，按需加载） */
   const projectPrompts = ref<ProjectPrompt[]>([])
+  /** 提示词回收站（全局，仅 trash 视图加载） */
+  const trashedPrompts = ref<ProjectPrompt[]>([])
   const assets = ref<ProjectAsset[]>([])
 
   const view = ref<ProjectView>('active')
@@ -112,12 +115,19 @@ function useProjectStoreInternal() {
     promptCounts.value = await ipcClient.project.getPromptCounts()
   }
 
+  /** 提示词回收站：全局列表，父任务已删除的提示词不单独展示 */
+  async function loadTrashedPrompts(): Promise<void> {
+    trashedPrompts.value = await ipcClient.project.listPrompts({ view: 'trash' })
+  }
+
   async function refresh(): Promise<void> {
     loading.value = true
     error.value = null
     try {
       await Promise.all([loadProjects(), loadTasks(), loadModules(), loadAssets(), loadPromptCounts()])
       await loadPrompts(currentTaskId.value)
+      if (view.value === 'trash') await loadTrashedPrompts()
+      else trashedPrompts.value = []
       // 当前选中项若已不在列表（被归档/删除），清空选中
       if (currentProjectId.value && !currentProject.value) currentProjectId.value = null
       if (currentTaskId.value && !tasks.value.some((t) => t.id === currentTaskId.value)) {
@@ -240,6 +250,17 @@ function useProjectStoreInternal() {
     return out
   }
 
+  /** 恢复 / 彻底删除提示词；成功后同步当前任务列表、计数与回收站 */
+  async function setPromptFlags(id: string, patch: PromptFlagsPatch): Promise<MutationOutcome> {
+    const out = unwrap(await ipcClient.project.setPromptFlags(id, patch))
+    if (out.ok) {
+      await loadPrompts(currentTaskId.value)
+      await loadPromptCounts()
+      await loadTrashedPrompts()
+    }
+    return out
+  }
+
   /** 资料被 @ 插入后累加热度；失败不影响编辑，只刷新资料列表 */
   async function bumpAssetUse(id: string): Promise<void> {
     const res = await ipcClient.project.bumpAssetUse(id)
@@ -277,6 +298,7 @@ function useProjectStoreInternal() {
     prompts,
     promptCounts,
     projectPrompts,
+    trashedPrompts,
     assets,
     view,
     currentProjectId,
@@ -307,6 +329,7 @@ function useProjectStoreInternal() {
     createPrompt,
     updatePrompt,
     deletePrompt,
+    setPromptFlags,
     createAsset,
     bumpAssetUse,
     updateAsset,
