@@ -58,6 +58,9 @@ $ pnpm build:linux
 | 专属表 | `tool_watermark_presets` | 水印预设（三个加水印工具共用） |
 | 专属表 | `tool_har_viewer_sessions` / `tool_json_formatter_sessions` | 会话元数据 / 全文 |
 | 专属表 | `tool_quick_phrase_groups` / `_items` / `_item_stats` | 快捷短语分组、条目、使用统计 |
+| 工作台业务 | `project` / `project_task` / `project_prompt` / `project_module` / `project_asset` / `project_lead` / `project_dict` / `todo_item` | 项目、任务、提示词（支持回收站）、模块、资料库、线索、字典、待办（截止支持日期/时间、提醒） |
+
+> 备份与导出文件写到数据根目录的 `backups/`；备份是 `VACUUM INTO` 生成的完整 SQLite 文件，恢复前会自动留一份 `workbench.pre-restore-<时间>.db`。
 
 > **无配置项的工具也照样建表**（如 `timestamp`、`base64`、`watermark-manager`），至少有一张空的 `_config` 和一张 `_dir_history`。建表由 `src/shared/tools.ts` 的 `TOOL_IDS` 循环自动完成，不需要手写 DDL。
 

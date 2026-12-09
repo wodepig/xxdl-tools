@@ -54,12 +54,31 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / watermark-man
 - `/`=dashboard.vue（真实统计 + 占位卡），`/tools`=tools.vue（启用/分类/排序/元数据/恢复默认/max_history_records）；设置拆为 4 个独立页：`/settings`=pages/settings/app.vue、`/settings/menu-items`、`/settings/categories`、`/settings/menu-layout`，统一套 `SettingsPageShell.vue`。旧 `pages/settings.vue` 与 `pages/workbench/settings.vue` 已删。
 - `tool_registry` 有 `meta_json`/`customized` 两列（`ensureColumn()` 幂等补列，不升 user_version）；seed 的 ON CONFLICT 不写 `enabled`，展示元数据只回填 `customized=0` 行。
 - `enabled` 三链路：`router.beforeEach`（末尾显式 `return true`，否则 TS7030）+ `tool-page.vue` 二次校验 + `AppLayout` 上报前判断。
-- **菜单/分类转正**：`menu_items`(**10 内置**，含 `parent_id` 两级结构) + `menu_categories`(6 内置) 两表，`INSERT OR IGNORE` seed，内置不可删、用户编辑后 `customized=1` seed 不覆盖；`settings` 是纯父节点，4 个子项分别在 `settings-app`/`settings-menu-items`/`settings-categories`/`settings-layout`；旧 `workbench-settings` 已下线（v3 迁移清理）。`replaceMenuItems`/`replaceCategories` 整批 diff（`id:''`/`code:''` = 新建，主进程生成 id），`normalizeParentLinks()` 清三级/成环/孤儿；删自定义分类级联清 `tool_state.category_override`（`tool_registry.category` 不动）。
+- **菜单/分类转正**：`menu_items`(**14 内置**，含 `parent_id` 两级结构) + `menu_categories`(6 内置) 两表，`INSERT OR IGNORE` seed，内置不可删、用户编辑后 `customized=1` seed 不覆盖；`settings` 是纯父节点，4 个子项分别在 `settings-app`/`settings-menu-items`/`settings-categories`/`settings-layout`；旧 `workbench-settings` 已下线（v3 迁移清理）。`replaceMenuItems`/`replaceCategories` 整批 diff（`id:''`/`code:''` = 新建，主进程生成 id），`normalizeParentLinks()` 清三级/成环/孤儿；删自定义分类级联清 `tool_state.category_override`（`tool_registry.category` 不动）。
 - **布局单一真源 = `app_settings.menuPosition/menuDensity`**（`left/top/floating` × `detailed/icons/text`）；`GET_MENUS` 只读聚合 layout，写入走 `settings:set`；`sidebarCollapsed` 仅双向兼容派生（= `density==='icons'`）。`settingsStore` 统一归一化/setter，`useAppTheme` 不再重复 getSettings。同类还有 `app_settings.showToolCategories`（默认 true，菜单栏工具分类总开关，无需升 schema 版本，浅合并兼容老库）；关闭时 `visibleCategories=[]` 且菜单栏整块分类区隐藏，单个分类 `showInMenu` 仍是二级开关。
 - 分类唯一真源 = `workbenchStore.categories`；`useToolFilter`/`tools.vue`/菜单栏全消费它，**不要再硬编码 CATEGORY_LABELS/CATEGORY_META**；虚拟「全部」=`all` 禁止入库。
 - 三种菜单栏：`WorkbenchMenuBar.vue`(left/top 占流) / `FloatingMenuBar.vue`(fixed 毛玻璃脱离流、工具页常驻) / `MenuBarContent.vue`(与位置无关，由 orientation+density 驱动) / `WindowControls.vue`。`AppLayout` 按 position 选容器。顶栏整行 `-webkit-app-region: drag`，菜单/按钮/表单 `no-drag`。二级菜单：竖栏展开态内联手风琴，**收起态（icons）从侧栏右侧 flyout 弹出**（64px 里内联缩进必溢出），横栏/悬浮条下拉；横向容器别加 `overflow-x-auto` 否则裁切下拉。`activeParentIds` watch 会在命中子页路由时自动展开父项并回显高亮；`wb-menu-active` / `wb-submenu` 样式定义在 MenuBarContent.vue 的 scoped style 里，别删。
 - 菜单管理页层级：`MenuItemManager.sortDraft()` 让二级项紧跟父项，`restoreHierarchy()` 在 reorder 后把子项整块跟回父项；`SortableList` 的 `resolveTarget()` 让一级项跳过子块换位、二级项只在同父兄弟内移动。别把二级项平铺成一级项。
 - 手写单例 store 三件套 `useXxxStoreInternal()` + `let instance` + `useXxxStore()`；`<script setup>` 不能 `export interface`；弹层用 `fixed inset-0` 自定义遮罩。
+
+## 工作台 P0（2026-12-09）
+
+- **提示词可回收**：`project_prompt` 新增 `is_deleted` / `deleted_at`（`ensureColumn`，不升 `SCHEMA_VERSION`）；`deletePrompt` 改为软删除，`listPrompts({view:'trash'})` 返回回收站（JOIN 出 `taskTitle`），`setPromptFlags` 负责恢复/purge。所有提示词统计（`getPromptCounts`、`getProjectSummary`、dashboard、项目详情）必须同时排除已删除提示词与已删除任务，漏一处会出现“列表没了但计数还在”。
+- **任务可删**：`TaskWorkbench` 头部 `⋯` → 删除任务 → `setTaskFlags({deleted:true})`；`ProjectDetail` 在任务详情关闭时 `refreshAll()`。任务软删除时其提示词隐藏，恢复任务后一起回来；彻底删除任务仍物理清提示词。
+- **待办提醒**：`todo_item.reminded_at` + `idx_todo_item_due`；`main/utils/todo-reminders.ts` 用**单 setTimeout 事件驱动**（不做 60 秒轮询），09:00 后提醒当天到期、逾期立即提醒，同一天按本地日期去重。Windows 用 Electron `Notification`（原生 Toast），AUMID 必须与 `electron-builder.yml` 的 `appId` 一致（当前 `com.electron.app`）。设置项 `app_settings.todoReminders`。
+- **全局搜索**：`main/ipc/search.ts` 的 `search:query` 只读聚合项目/任务/提示词/待办/线索/资料，每类 5 条；`LIKE` 需转义 `%`/`_`/`\`，snippet 在主进程生成。渲染层 `GlobalSearch.vue` 由 `Ctrl/⌘+K` 打开；项目内搜索改为 `Ctrl/⌘+F`，避免双开。
+- **备份/恢复/导出**：`main/ipc/backup.ts`；备份用 `VACUUM INTO` + 临时文件改名；恢复先用只读 `DatabaseSync` 校验 `integrity_check` 与 `user_version`，自动写 `workbench.pre-restore-<时间>.db`，失败回滚；JSON 导出工作台域表，不含 `tool_*`。
+- **列表检索**：项目列表支持名称/描述/类别/标签搜索 + 状态/类别筛选 + 排序，偏好存 `xxdl-tools:project-list-filters`；待办页支持 8 个筛选 chip + 搜索 + 项目筛选，统计从全量 active 计算（修复原先服务端 status 过滤导致统计错误）。
+
+## 待办看板与截止时间（2026-12-09）
+
+- `todo_item` 新增 `due_has_time`（`ensureColumn`，不升版本）：0 = 仅日期（`due_at` 当天 00:00，当天全天有效、次日算逾期、09:00 提醒）；1 = 精确到分钟（过点即逾期、按点提醒）。
+- **时间口径单一真源**：`shared/todo-time.ts` 提供本地日/周边界、`isTodoOverdue`、`todoBucketOf`、`todoDueSortKey`、`todoReminderAt`、`todoDueToParts/FromParts`、`formatTodoDue`。主进程提醒与页面/首页都调这里，别在页面另写一套。
+- 看板六列：已逾期 / 今天 / 本周 / 以后 / 待定 / 已完成；列表同桶分组，已完成默认折叠。看板列宽 260，横向滚动，列内容独立纵向滚动。
+- 拖拽：今天/本周/以后 分别落到今天 00:00、本周日 00:00、下周一 00:00（原有时分保留），待定清空，已完成勾选；已逾期列拒绝拖入。看板同时支持列头 ＋ 预填日期。
+- 仓储：`updateTodo` 改 `dueAt/dueHasTime` 时必须清 `reminded_at`，否则同一天改到新时间会被旧提醒吞掉；`listTodos` 按有效截止排序（仅日期按当天 23:59）。
+- 组件：`components/todo/{TodoCard,TodoEditForm,TodoBoard}.vue` + `assets/todo.css`；页面只做编排。列表/看板编辑共用 `TodoEditForm`。
+- 提醒：`todoReminderAt` = 有时间 `dueAt` / 仅日期当天 09:00；`listEligible` 查询带 `due_has_time`。
 
 ## 水印预设三条不变量
 - 预设可带 `items:{type,content}[]`（≤8 组），**`type`/`content` 是首项镜像**，`finalizeWatermarkPreset()` 同步；读取侧一律 `normalizeWatermarkItems()`（缺 items 退化单项，老数据零迁移）。
