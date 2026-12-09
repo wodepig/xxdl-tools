@@ -308,7 +308,6 @@ CREATE TABLE IF NOT EXISTS tool_har_viewer_sessions (
   name TEXT,
   path TEXT,
   entry_count INTEGER NOT NULL DEFAULT 0,
-  data_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -316,7 +315,6 @@ CREATE TABLE IF NOT EXISTS tool_json_formatter_sessions (
   id TEXT PRIMARY KEY,
   name TEXT,
   content TEXT,
-  data_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -550,6 +548,35 @@ export function ensureSchema(): void {
         'db',
         `已重建快捷短语三表（data_json → 拆分列，${rebuilt} 张），旧短语、快捷键与偏好已按约定清空`
       )
+    }
+  }
+
+  // HAR / JSON 格式化会话表：2026-12-09 去掉与列完全重复的 data_json。
+  // 旧会话按用户确认直接清空，同时删掉这两个工具的配置（activeId / indent）与目录历史，
+  // 避免 activeId 指向已不存在的会话。判据同样是「表存在且仍有 data_json 列」。
+  {
+    const legacyTables = ['tool_har_viewer_sessions', 'tool_json_formatter_sessions']
+    let dropped = 0
+    for (const table of legacyTables) {
+      const exists = db
+        .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table)
+      if (!exists) continue
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as {
+        name: string
+      }[]
+      if (!cols.some((c) => c.name === 'data_json')) continue
+      db.exec(`DROP TABLE IF EXISTS "${table}"`)
+      dropped++
+    }
+    if (dropped > 0) {
+      const dropConfig = db.prepare('DELETE FROM tool_config WHERE tool_id = ?')
+      const dropHistory = db.prepare('DELETE FROM tool_dir_history WHERE tool_id = ?')
+      for (const toolId of ['har-viewer', 'json-formatter']) {
+        dropConfig.run(toolId)
+        dropHistory.run(toolId)
+      }
+      mwarn('db', `已重建 HAR / JSON 会话表（去掉 data_json，${dropped} 张），旧会话与相关配置已清空`)
     }
   }
 
