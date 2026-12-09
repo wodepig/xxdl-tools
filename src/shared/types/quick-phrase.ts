@@ -12,6 +12,14 @@ export type QuickPhraseSortMode = 'manual' | 'hot' | 'updated-desc' | 'created-d
 /** 导入冲突策略 */
 export type QuickPhraseConflictStrategy = 'overwrite' | 'skip' | 'rename'
 
+/**
+ * 导入来源：单个备份文件，或整个旧版数据文件夹。
+ *
+ * 文件夹模式下每个 `<分组名>.json` 会与同目录的 `<分组名>.meta.json`
+ * （或按 groupId 命中的 `meta.json`）配对，把使用次数一起恢复。
+ */
+export type QuickPhraseImportMode = 'file' | 'directory'
+
 /** 导出范围 */
 export type QuickPhraseExportScope = 'group' | 'library'
 
@@ -303,7 +311,7 @@ export interface QuickPhraseBackupGroup {
   metaFile: QuickPhraseMetaFile
 }
 
-/** 导出信封：整库与单分组共用，一个导入器搞定两种 */
+/** v1 旧信封（仅用于兼容读取；2026-12-09 起导出不再使用该形状） */
 export interface QuickPhraseBackupFile {
   format: 'xxdl-tools.quick-phrase'
   schemaVersion: 1
@@ -312,18 +320,64 @@ export interface QuickPhraseBackupFile {
   groups: QuickPhraseBackupGroup[]
 }
 
+// ——— v2 扁平备份（一行一条短语，统计并列；与三张表的列一一对应）———
+
+/** 分组行：对应 tool_quick_phrase_groups 的列 */
+export interface QuickPhraseFlatGroup {
+  id: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 短语行：对应 tool_quick_phrase_items + _item_stats 的列 */
+export interface QuickPhraseFlatItem extends QuickPhraseItem {
+  /** 所属分组 id（替代旧信封的嵌套结构） */
+  groupId: string
+  editCount: number
+  copyCount: number
+  lastEditedAt: string | null
+  lastCopiedAt: string | null
+  lastUsedAt: string | null
+}
+
+/** 当前导出格式：groups[] + items[]，不再有 groupFile / metaFile 嵌套 */
+export interface QuickPhraseFlatBackup {
+  format: 'xxdl-tools.quick-phrase'
+  schemaVersion: 2
+  scope: QuickPhraseExportScope
+  exportedAt: string
+  groups: QuickPhraseFlatGroup[]
+  items: QuickPhraseFlatItem[]
+}
+
 export interface QuickPhraseImportPreviewGroup {
   sourceGroupId: string
   name: string
   itemCount: number
   conflict: boolean
+  /** 目录导入时该分组来自哪个文件；文件导入时为空串 */
+  sourceFile: string
+  /** 可恢复使用统计的条目数（copyCount / editCount > 0） */
+  statsCount: number
 }
 
 export interface QuickPhraseImportPreview {
   token: string
   sourceName: string
+  sourceKind: QuickPhraseImportMode
+  /** 参与解析的分组文件数（整库信封按 1 个文件计） */
+  fileCount: number
+  /** 全部可恢复统计的条目数 */
+  statsItemCount: number
   groups: QuickPhraseImportPreviewGroup[]
   warnings: string[]
+}
+
+/** 预导入：mode 缺省为 'file'，兼容旧调用 */
+export interface QuickPhrasePreviewImportParams {
+  mode?: QuickPhraseImportMode
+  defaultPath?: string
 }
 
 export interface QuickPhraseImportParams {
@@ -337,6 +391,8 @@ export interface QuickPhraseImportResultData {
   overwrittenGroups: number
   skippedGroups: number
   renamedGroups: number
+  /** 本次真正写入的使用统计条目数 */
+  restoredStatsItems: number
   warnings: string[]
 }
 

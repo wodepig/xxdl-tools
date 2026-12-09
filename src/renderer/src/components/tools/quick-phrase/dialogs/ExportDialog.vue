@@ -104,6 +104,9 @@ function confirmExport(): void {
             CSV（仅单分组）
           </button>
         </div>
+        <p class="mt-1.5 text-[11px]" :style="{ color: 'var(--text-muted)' }">
+          JSON 为扁平格式：一行一条短语，使用次数一并导出；CSV 仅供查看，不支持导入。
+        </p>
 
         <div class="mt-5 flex justify-end gap-2">
           <UButton variant="ghost" color="neutral" @click="emit('close')">取消</UButton>

@@ -43,9 +43,28 @@ function confirmImport(): void {
         :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
       >
         <h3 class="mb-1 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">导入备份</h3>
-        <p class="mb-3 text-[11px]" :style="{ color: 'var(--text-muted)' }">
-          来源：{{ importPreview.sourceName }} · {{ importPreview.groups.length }} 个分组
-        </p>
+        <div
+          class="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]"
+          :style="{ color: 'var(--text-muted)' }"
+        >
+          <span class="max-w-[240px] truncate" :title="importPreview.sourceName">
+            来源：{{ importPreview.sourceName }}
+          </span>
+          <span
+            class="rounded-full px-1.5 py-0.5 text-[10px]"
+            style="background-color: #6366f118; color: #6366f1"
+          >
+            {{
+              importPreview.sourceKind === 'directory'
+                ? `文件夹 · ${importPreview.fileCount} 个 JSON`
+                : '单个文件'
+            }}
+          </span>
+          <span>· {{ importPreview.groups.length }} 个分组</span>
+          <span v-if="importPreview.statsItemCount > 0" style="color: #10b981">
+            · 可恢复 {{ importPreview.statsItemCount }} 条使用次数
+          </span>
+        </div>
 
         <div
           class="mb-3 max-h-48 overflow-y-auto rounded-lg border"
@@ -54,18 +73,31 @@ function confirmImport(): void {
           <div
             v-for="g in importPreview.groups"
             :key="g.sourceGroupId"
-            class="flex items-center gap-2 border-b px-3 py-2 text-[12px] last:border-b-0"
+            class="border-b px-3 py-2 last:border-b-0"
             :style="{ borderColor: 'var(--border)', color: 'var(--text-primary)' }"
           >
-            <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
-            <span :style="{ color: 'var(--text-muted)' }">{{ g.itemCount }} 条</span>
-            <span
-              v-if="g.conflict"
-              class="rounded-full px-1.5 py-0.5 text-[10px]"
-              style="background-color: #f59e0b22; color: #f59e0b"
+            <div class="flex items-center gap-2 text-[12px]">
+              <span class="min-w-0 flex-1 truncate" :title="g.name">{{ g.name }}</span>
+              <span v-if="g.statsCount > 0" class="text-[10px]" style="color: #10b981">
+                统计 {{ g.statsCount }}
+              </span>
+              <span :style="{ color: 'var(--text-muted)' }">{{ g.itemCount }} 条</span>
+              <span
+                v-if="g.conflict"
+                class="rounded-full px-1.5 py-0.5 text-[10px]"
+                style="background-color: #f59e0b22; color: #f59e0b"
+              >
+                冲突
+              </span>
+            </div>
+            <div
+              v-if="g.sourceFile"
+              class="mt-0.5 truncate text-[10px]"
+              :style="{ color: 'var(--text-muted)' }"
+              :title="g.sourceFile"
             >
-              冲突
-            </span>
+              {{ g.sourceFile }}
+            </div>
           </div>
         </div>
 
@@ -85,9 +117,16 @@ function confirmImport(): void {
           </label>
         </div>
 
-        <p v-for="(w, i) in importPreview.warnings" :key="i" class="mt-2 text-[11px]" style="color: #f59e0b">
-          {{ w }}
-        </p>
+        <div v-if="importPreview.warnings.length" class="mt-2 max-h-24 overflow-y-auto">
+          <p
+            v-for="(w, i) in importPreview.warnings"
+            :key="i"
+            class="text-[11px] leading-relaxed"
+            style="color: #f59e0b"
+          >
+            {{ w }}
+          </p>
+        </div>
 
         <div class="mt-5 flex justify-end gap-2">
           <UButton variant="ghost" color="neutral" @click="emit('close')">取消</UButton>

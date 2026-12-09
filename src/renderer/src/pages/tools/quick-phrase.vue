@@ -10,6 +10,7 @@ import type {
   QuickPhraseSortMode,
   QuickPhraseSearchScope,
   QuickPhraseImportPreview,
+  QuickPhraseImportMode,
   QuickPhraseConflictStrategy,
   QuickPhraseExportScope,
   QuickPhraseExportFormat,
@@ -36,6 +37,7 @@ import DeleteGroupDialog from '../../components/tools/quick-phrase/dialogs/Delet
 import DeleteItemsDialog from '../../components/tools/quick-phrase/dialogs/DeleteItemsDialog.vue'
 import MoveDialog from '../../components/tools/quick-phrase/dialogs/MoveDialog.vue'
 import ImportDialog from '../../components/tools/quick-phrase/dialogs/ImportDialog.vue'
+import ImportSourceDialog from '../../components/tools/quick-phrase/dialogs/ImportSourceDialog.vue'
 import ExportDialog from '../../components/tools/quick-phrase/dialogs/ExportDialog.vue'
 
 const ACCENT = '#6366f1'
@@ -110,6 +112,7 @@ const pendingDeleteIds = ref<string[]>([])
 const showMoveDialog = ref(false)
 const moveTargetId = ref('')
 
+const showImportSource = ref(false)
 const showImportDialog = ref(false)
 const importPreview = ref<QuickPhraseImportPreview | null>(null)
 const importStrategy = ref<QuickPhraseConflictStrategy>('rename')
@@ -731,10 +734,21 @@ function onRowDblClick(item: QuickPhraseItem): void {
 }
 
 // ——— 导入导出 ———
-async function startImport(): Promise<void> {
-  const res = await ipcClient.quickPhrase.previewImport()
+
+/** 先选来源（文件 / 文件夹）：Windows 的原生对话框不能同时支持两种选择 */
+function startImport(): void {
+  showImportSource.value = true
+}
+
+function pickImportSource(mode: QuickPhraseImportMode): void {
+  showImportSource.value = false
+  void runPreviewImport(mode)
+}
+
+async function runPreviewImport(mode: QuickPhraseImportMode): Promise<void> {
+  const res = await ipcClient.quickPhrase.previewImport({ mode })
   if (!res.ok) {
-    notify(res.error || '读取备份文件失败', 'error')
+    notify(res.error || '读取导入来源失败', 'error')
     return
   }
   if (res.canceled || !res.preview) return
@@ -755,6 +769,7 @@ async function confirmImport(): Promise<void> {
   }
   notify(
     `导入完成：${res.importedGroups} 个分组 / ${res.importedItems} 条短语` +
+      (res.restoredStatsItems ? `，恢复 ${res.restoredStatsItems} 条使用统计` : '') +
       (res.skippedGroups ? `，跳过 ${res.skippedGroups}` : '')
   )
   await refreshGroups()
@@ -826,6 +841,7 @@ const anyModalOpen = computed(
     showDeleteGroup.value ||
     showDeleteItems.value ||
     showMoveDialog.value ||
+    showImportSource.value ||
     showImportDialog.value ||
     showExportDialog.value ||
     showHotkeyManager.value
@@ -1330,6 +1346,13 @@ function onExportSubmit(p: {
       :selected-ids="selectedIds"
       @close="showMoveDialog = false"
       @submit="onMoveSubmit"
+    />
+
+    <!-- 导入来源：文件 / 文件夹 -->
+    <ImportSourceDialog
+      :open="showImportSource"
+      @close="showImportSource = false"
+      @pick="pickImportSource"
     />
 
     <!-- 导入预览 -->

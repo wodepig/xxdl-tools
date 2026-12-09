@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { getDb } from './connection'
 import { withTransaction } from './transaction'
-import { TOOL_IDS, TOOL_META, validateToolIds } from '../../shared/tools'
+import { TOOL_IDS, TOOL_META, validateToolIds, prefixOf } from '../../shared/tools'
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_HISTORY_RECORDS
@@ -323,17 +323,17 @@ CREATE TABLE IF NOT EXISTS tool_json_formatter_sessions (
 CREATE TABLE IF NOT EXISTS tool_quick_phrase_groups (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  data_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tool_quick_phrase_items (
   id TEXT PRIMARY KEY,
   group_id TEXT NOT NULL REFERENCES tool_quick_phrase_groups(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  content TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
   tags_json TEXT NOT NULL DEFAULT '[]',
-  data_json TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1)),
+  favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0,1)),
   sort_order INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -343,7 +343,8 @@ CREATE TABLE IF NOT EXISTS tool_quick_phrase_item_stats (
   item_id TEXT PRIMARY KEY REFERENCES tool_quick_phrase_items(id) ON DELETE CASCADE,
   edit_count INTEGER NOT NULL DEFAULT 0,
   copy_count INTEGER NOT NULL DEFAULT 0,
-  data_json TEXT NOT NULL,
+  last_edited_at INTEGER,
+  last_copied_at INTEGER,
   last_used_at INTEGER,
   updated_at INTEGER NOT NULL
 );
@@ -514,8 +515,46 @@ export function ensureSchema(): void {
     }
   }
   db.exec(GLOBAL_DDL)
+
+  // 快捷短语三表：2026-12-09 起去掉 data_json 快照，改为拆分列（pinned / favorite / last_edited_at / …）。
+  // 旧库按用户确认直接重建、数据丢弃，并清掉该工具的配置与目录历史，避免快捷键指向已删条目。
+  // 判定条件必须是「表存在且仍有 data_json 列」：重建后的新表没有该列，重复启动不会再次清空。
+  {
+    const legacyTables = [
+      'tool_quick_phrase_item_stats', // 子表先删，避免外键/级联挡住
+      'tool_quick_phrase_items',
+      'tool_quick_phrase_groups'
+    ]
+    let rebuilt = 0
+    for (const table of legacyTables) {
+      const exists = db
+        .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(table)
+      if (!exists) continue
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as {
+        name: string
+      }[]
+      if (!cols.some((c) => c.name === 'data_json')) continue
+      db.exec(`DROP TABLE IF EXISTS ${table}`)
+      rebuilt++
+    }
+    if (rebuilt > 0) {
+      db.prepare("DELETE FROM tool_config WHERE tool_id = 'quick-phrase'").run()
+      db.prepare("DELETE FROM tool_dir_history WHERE tool_id = 'quick-phrase'").run()
+      // v4 之前的每工具旧表：一并删掉，避免紧随其后的 v4 迁移又把失效快捷键/目录历史搬回统一表
+      const prefix = prefixOf('quick-phrase')
+      for (const legacy of [`${prefix}_config`, `${prefix}_dir_history`]) {
+        db.exec(`DROP TABLE IF EXISTS "${legacy}"`)
+      }
+      mwarn(
+        'db',
+        `已重建快捷短语三表（data_json → 拆分列，${rebuilt} 张），旧短语、快捷键与偏好已按约定清空`
+      )
+    }
+  }
+
   db.exec(EXCLUSIVE_DDL)
-  // 兼容已建好的库：补齐工作台展示元数据列与 quick-phrase 三表的完整对象 JSON 列
+  // 兼容已建好的库：补齐工作台展示元数据列
   ensureColumn('menu_items', 'parent_id', 'TEXT')
   // 项目二级菜单的导航 query（JSON 字符串）；内置项元数据，客户端不可写
   ensureColumn('menu_items', 'route_query', 'TEXT')
@@ -526,9 +565,6 @@ export function ensureSchema(): void {
     ON menu_items(parent_id, sort_order, id)`)
   ensureColumn('tool_registry', 'meta_json', "TEXT NOT NULL DEFAULT '{}'")
   ensureColumn('tool_registry', 'customized', 'INTEGER NOT NULL DEFAULT 0')
-  ensureColumn('tool_quick_phrase_groups', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
-  ensureColumn('tool_quick_phrase_items', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
-  ensureColumn('tool_quick_phrase_item_stats', 'data_json', "TEXT NOT NULL DEFAULT '{}'")
   // 任务域扁平化（2026-12-08）：工作项层已移除，提示词改挂任务。
   // 不写迁移、不升 SCHEMA_VERSION：直接幂等删表，旧数据不保留（用户已确认）。
   const legacy = ['project_change', 'project_work_item']

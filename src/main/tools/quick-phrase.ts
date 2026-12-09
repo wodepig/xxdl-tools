@@ -24,6 +24,8 @@ import type {
   QuickPhraseStatsDelta,
   QuickPhraseImportResultData,
   QuickPhraseImportPreview,
+  QuickPhraseImportMode,
+  QuickPhrasePreviewImportParams,
   QuickPhraseExportResultData,
   QuickPhraseConflictStrategy,
   QuickPhraseExportFormat,
@@ -51,7 +53,7 @@ import {
   globalSearch,
   buildBackup,
   buildCsv,
-  parseImportFile,
+  parseImportSource,
   applyImport,
   clearLibrary,
   errorCodeOf,
@@ -375,30 +377,45 @@ export function registerQuickPhraseHandlers(): void {
     }
   )
 
-  // 导入预览（选文件 + 解析，返回不透明 token）
+  // 导入预览（选文件 / 选文件夹 + 解析，返回不透明 token）
   ipcMain.handle(
     QUICK_PHRASE_IPC.PREVIEW_IMPORT,
-    async (_event, params: unknown): Promise<QuickPhraseResult<{ preview: QuickPhraseImportPreview | null; canceled: boolean }>> => {
+    async (
+      _event,
+      params: unknown
+    ): Promise<
+      QuickPhraseResult<{ preview: QuickPhraseImportPreview | null; canceled: boolean }>
+    > => {
       try {
-        const defaultPath = isObj(params) ? str(params.defaultPath) || undefined : undefined
+        const p = (isObj(params) ? params : {}) as Partial<QuickPhrasePreviewImportParams>
+        const mode: QuickPhraseImportMode = p.mode === 'directory' ? 'directory' : 'file'
+        const defaultPath = str(p.defaultPath) || undefined
+
+        // Windows 上 openFile 与 openDirectory 不能同时生效，先让渲染层选来源，再按来源弹对应对话框
         const picked = await dialog.showOpenDialog({
-          title: '选择快捷短语备份文件',
+          title:
+            mode === 'directory' ? '选择快捷短语数据文件夹' : '选择快捷短语备份文件',
           defaultPath,
-          properties: ['openFile'],
-          filters: [{ name: 'JSON 备份', extensions: ['json'] }]
+          properties: mode === 'directory' ? ['openDirectory'] : ['openFile'],
+          ...(mode === 'directory'
+            ? {}
+            : { filters: [{ name: 'JSON 备份', extensions: ['json'] }] })
         })
         if (picked.canceled || picked.filePaths.length === 0) {
           return { ok: true, preview: null, canceled: true }
         }
-        const filePath = picked.filePaths[0]
-        const parsed = await parseImportFile(filePath)
-        // 记住上次导入目录
-        patchConfig({ lastImportDir: dirname(filePath) })
+
+        const parsed = await parseImportSource(picked.filePaths[0], mode)
+        // 记住上次导入目录（文件模式记所在目录，文件夹模式记所选目录）
+        patchConfig({ lastImportDir: parsed.sourceDir })
         return {
           ok: true,
           preview: {
             token: parsed.token,
             sourceName: parsed.sourceName,
+            sourceKind: parsed.sourceKind,
+            fileCount: parsed.fileCount,
+            statsItemCount: parsed.statsItemCount,
             groups: parsed.groups,
             warnings: parsed.warnings
           },
@@ -464,11 +481,11 @@ export function registerQuickPhraseHandlers(): void {
           const backup = await buildBackup(scope, groupId)
           content = JSON.stringify(backup, null, 2)
           groupCount = backup.groups.length
-          itemCount = backup.groups.reduce((n, g) => n + g.groupFile.items.length, 0)
+          itemCount = backup.items.length
           suggested =
             scope === 'library'
               ? `quick-phrase-backup-${stamp()}.json`
-              : `${backup.groups[0]?.groupFile.group.name ?? 'quick-phrase'}.json`
+              : `${backup.groups[0]?.name ?? 'quick-phrase'}.json`
         }
 
         const cfg = readConfig()

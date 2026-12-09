@@ -185,3 +185,16 @@
   background-color: #ef44441a;
   color: #ef4444;
 }
+
+/* ——— 导入来源选择 ——— */
+.qp-source-option {
+  border: 1px solid var(--border);
+  background-color: var(--bg-base);
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+.qp-source-option:hover {
+  border-color: #6366f1;
+  background-color: #6366f10d;
+}

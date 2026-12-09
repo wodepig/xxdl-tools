@@ -9,6 +9,7 @@ import type {
   QuickPhraseStatsDelta,
   QuickPhraseSearchResult,
   QuickPhraseImportPreview,
+  QuickPhrasePreviewImportParams,
   QuickPhraseImportResultData,
   QuickPhraseExportResultData,
   QuickPhraseConflictStrategy,
@@ -78,10 +79,10 @@ export function createQuickPhraseApi(invokeIpc: InvokeIpc) {
       }>
     > => invokeIpc(QUICK_PHRASE_IPC.GLOBAL_SEARCH, params),
     previewImport: (
-      defaultPath?: string
+      params?: QuickPhrasePreviewImportParams
     ): Promise<
       QuickPhraseResult<{ preview: QuickPhraseImportPreview | null; canceled: boolean }>
-    > => invokeIpc(QUICK_PHRASE_IPC.PREVIEW_IMPORT, { defaultPath }),
+    > => invokeIpc(QUICK_PHRASE_IPC.PREVIEW_IMPORT, params),
     importBackup: (
       token: string,
       strategy: QuickPhraseConflictStrategy
