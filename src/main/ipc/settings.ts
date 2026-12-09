@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { AppSettings } from '../../shared/types/settings'
 import { getAppSettings, setAppSettings } from '../db/repositories/workbenchConfig'
+import { rescheduleTodoReminders } from '../utils/todo-reminders'
 
 /**
  * 应用设置。
@@ -56,6 +57,10 @@ function sanitize(partial: unknown): Partial<AppSettings> | null {
     if (typeof p.showToolCategories !== 'boolean') return null
     out.showToolCategories = p.showToolCategories
   }
+  if (p.todoReminders !== undefined) {
+    if (typeof p.todoReminders !== 'boolean') return null
+    out.todoReminders = p.todoReminders
+  }
   return out
 }
 
@@ -66,6 +71,10 @@ export function registerSettingsHandlers(): void {
 
   ipcMain.handle('settings:set', (_event, partial: unknown): void => {
     const safe = sanitize(partial)
-    if (safe && Object.keys(safe).length > 0) setAppSettings(safe)
+    if (safe && Object.keys(safe).length > 0) {
+      setAppSettings(safe)
+      // 提醒开关可能刚被改：立即按新设置重排（开启时马上补一次到期检查）
+      if ('todoReminders' in safe) rescheduleTodoReminders()
+    }
   })
 }

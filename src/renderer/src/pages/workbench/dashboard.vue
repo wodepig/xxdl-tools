@@ -16,6 +16,7 @@ import { useToolFilter } from '../../composables/useToolFilter'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
 import { PROJECT_STATUS_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
+import { formatTodoDue } from '../../../../shared/todo-time'
 import type { ProjectStatus } from '../../../../shared/types/project'
 import DeskDonut from '../../components/desk/DeskDonut.vue'
 import DeskTrend from '../../components/desk/DeskTrend.vue'
@@ -99,12 +100,6 @@ function formatRelative(ts: number): string {
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
   if (diff < 2 * 86_400_000) return '昨天'
   return `${Math.floor(diff / 86_400_000)} 天前`
-}
-function dueLabel(ts: number | null): string {
-  if (ts === null) return '待定'
-  const d = new Date(ts)
-  const pad = (v: number): string => String(v).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
 function navigate(path: string): void {
@@ -246,7 +241,7 @@ onMounted(async () => {
             </span>
           </div>
           <div class="ds-stat-num">{{ todoStats?.pending ?? 0 }}</div>
-          <div class="ds-stat-trend">{{ todoStats?.highPriority ?? 0 }} 项高优先级 · 今天到期 {{ todoStats?.dueToday ?? 0 }}</div>
+          <div class="ds-stat-trend">{{ todoStats?.highPriority ?? 0 }} 项高优先级 · 今天到期 {{ todoStats?.dueToday ?? 0 }} · 逾期 {{ todoStats?.overdue ?? 0 }}</div>
         </div>
 
         <div class="ds-stat ds-span-3">
@@ -352,7 +347,7 @@ onMounted(async () => {
               <div class="ds-task-title">{{ t.title }}</div>
               <div class="ds-task-sub">
                 <span class="ds-prio" :class="t.priority">{{ t.priority === 'high' ? '高' : t.priority === 'mid' ? '中' : '低' }}</span>
-                <span class="ds-due">{{ dueLabel(t.dueAt) }}</span>
+                <span class="ds-due">{{ formatTodoDue(t) }}</span>
                 <span v-if="t.projectName">{{ t.projectName }}</span>
               </div>
             </div>

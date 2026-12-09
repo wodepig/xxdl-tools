@@ -11,6 +11,7 @@ import {
 } from '../db/repositories/todo'
 import { isObj, str } from '../utils/ipc-guard'
 import { mlog } from '../utils/logger'
+import { rescheduleTodoReminders } from '../utils/todo-reminders'
 
 /**
  * 待办 IPC：逐字段白名单校验，id / 时间戳 / 软删除标记不接受客户端写入。
@@ -54,6 +55,9 @@ function optionalSort(v: unknown): number | undefined {
   if (v === undefined) return undefined
   return isInt(v) && v >= 0 && v <= 1_000_000 ? v : undefined
 }
+function optionalBool(v: unknown): boolean | undefined {
+  return typeof v === 'boolean' ? v : undefined
+}
 function idOf(v: unknown): string | null {
   const s = str(v).trim()
   return s.length > 0 && s.length <= 200 ? s : null
@@ -71,6 +75,8 @@ function parseDraft(raw: unknown): TodoDraft | null {
   if (priority === null) return null
   const dueAt = optionalTimestamp(raw.dueAt)
   if (dueAt === undefined) return null
+  const dueHasTime = 'dueHasTime' in raw ? optionalBool(raw.dueHasTime) : false
+  if (dueHasTime === undefined) return null
   const projectId = optionalProjectId(raw.projectId)
   if (projectId === undefined) return null
   const sortOrder = optionalSort(raw.sortOrder)
@@ -81,6 +87,7 @@ function parseDraft(raw: unknown): TodoDraft | null {
     status: (status ?? 'pending') as TodoStatus,
     priority: (priority ?? 'mid') as TodoPriority,
     dueAt: dueAt ?? null,
+    dueHasTime: (dueAt ?? null) !== null && dueHasTime === true,
     projectId: projectId ?? null,
     sortOrder: sortOrder ?? 0
   }
@@ -114,6 +121,13 @@ function parsePatch(raw: unknown): TodoPatch | null {
     if (d === undefined) return null
     patch.dueAt = d
   }
+  if ('dueHasTime' in raw) {
+    const b = optionalBool(raw.dueHasTime)
+    if (b === undefined) return null
+    patch.dueHasTime = b
+  }
+  // 清空日期时时间标记必须一起清掉
+  if (patch.dueAt === null) patch.dueHasTime = false
   if (raw.projectId !== undefined) {
     const p = optionalProjectId(raw.projectId)
     if (p === undefined) return null
@@ -163,7 +177,9 @@ export function registerTodoHandlers(): void {
   ipcMain.handle(TODO_IPC.CREATE, (_e, raw: unknown) => {
     const draft = parseDraft(isObj(raw) ? raw.draft : null)
     if (!draft) return { ok: false, error: '待办标题不能为空或字段不合法' }
-    return wrap(() => createTodo(draft))
+    const res = wrap(() => createTodo(draft))
+    rescheduleTodoReminders()
+    return res
   })
 
   ipcMain.handle(TODO_IPC.UPDATE, (_e, raw: unknown) => {
@@ -171,32 +187,42 @@ export function registerTodoHandlers(): void {
     const id = idOf(params.id)
     const patch = parsePatch(params.patch)
     if (!id || !patch) return { ok: false, error: '参数不合法' }
-    return wrap(() => updateTodo(id, patch))
+    const res = wrap(() => updateTodo(id, patch))
+    rescheduleTodoReminders()
+    return res
   })
 
   ipcMain.handle(TODO_IPC.TOGGLE, (_e, raw: unknown) => {
     const params = isObj(raw) ? raw : {}
     const id = idOf(params.id)
     if (!id || typeof params.done !== 'boolean') return { ok: false, error: '参数不合法' }
-    return wrap(() => toggleTodo(id, params.done as boolean))
+    const res = wrap(() => toggleTodo(id, params.done as boolean))
+    rescheduleTodoReminders()
+    return res
   })
 
   ipcMain.handle(TODO_IPC.DELETE, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : null)
     if (!id) return { ok: false, error: '参数不合法' }
-    return wrapBool(() => setTodoDeleted(id, true))
+    const res = wrapBool(() => setTodoDeleted(id, true))
+    rescheduleTodoReminders()
+    return res
   })
 
   ipcMain.handle(TODO_IPC.RESTORE, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : null)
     if (!id) return { ok: false, error: '参数不合法' }
-    return wrapBool(() => setTodoDeleted(id, false))
+    const res = wrapBool(() => setTodoDeleted(id, false))
+    rescheduleTodoReminders()
+    return res
   })
 
   ipcMain.handle(TODO_IPC.PURGE, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : null)
     if (!id) return { ok: false, error: '参数不合法' }
-    return wrapBool(() => purgeTodo(id))
+    const res = wrapBool(() => purgeTodo(id))
+    rescheduleTodoReminders()
+    return res
   })
 
   mlog('ipc', '待办 IPC handler 注册完成')

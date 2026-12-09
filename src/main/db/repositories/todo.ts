@@ -10,6 +10,7 @@
 import type { SQLInputValue } from 'node:sqlite'
 import { getDb } from '../connection'
 import { mlog } from '../../utils/logger'
+import { isTodoOverdue } from '../../../shared/todo-time'
 import type {
   TodoItem,
   TodoDraft,
@@ -27,6 +28,7 @@ type TodoRow = {
   status: string
   priority: string
   due_at: number | null
+  due_has_time: number
   project_id: string | null
   project_name: string | null
   sort_order: number
@@ -59,6 +61,7 @@ function toTodo(row: TodoRow): TodoItem {
     status: row.status as TodoStatus,
     priority: row.priority as TodoPriority,
     dueAt: row.due_at ?? null,
+    dueHasTime: !!row.due_has_time,
     projectId: row.project_id ?? null,
     projectName: row.project_name ?? null,
     sortOrder: row.sort_order,
@@ -74,12 +77,14 @@ export function createTodo(draft: TodoDraft): TodoItem {
   const t = now()
   const id = newTodoId()
   const status = draft.status ?? 'pending'
+  const dueAt = draft.dueAt ?? null
+  const dueHasTime = dueAt !== null && draft.dueHasTime === true
   getDb()
     .prepare(
       `INSERT INTO todo_item
-       (id, title, note, status, priority, due_at, project_id, sort_order,
+       (id, title, note, status, priority, due_at, due_has_time, project_id, sort_order,
         is_deleted, deleted_at, created_at, updated_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`
     )
     .run(
       id,
@@ -87,7 +92,8 @@ export function createTodo(draft: TodoDraft): TodoItem {
       draft.note ?? '',
       status,
       draft.priority ?? 'mid',
-      draft.dueAt ?? null,
+      dueAt,
+      dueHasTime ? 1 : 0,
       draft.projectId ?? null,
       draft.sortOrder ?? 0,
       t,
@@ -117,7 +123,7 @@ export function listTodos(view: TodoView = 'active', status?: TodoStatus): TodoI
       `${SELECT_SQL} WHERE ${where.join(' AND ')}
        ORDER BY CASE WHEN t.status = 'pending' THEN 0 ELSE 1 END,
                 CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END,
-                t.due_at ASC,
+                CASE WHEN t.due_has_time = 1 THEN t.due_at ELSE t.due_at + 86399999 END ASC,
                 CASE t.priority WHEN 'high' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END,
                 t.sort_order ASC,
                 t.created_at DESC`
@@ -141,7 +147,19 @@ export function updateTodo(id: string, patch: TodoPatch): TodoItem | null {
     put('completed_at', patch.status === 'done' ? now() : null)
   }
   if (patch.priority !== undefined) put('priority', patch.priority)
-  if (patch.dueAt !== undefined) put('due_at', patch.dueAt)
+  if (patch.dueAt !== undefined || patch.dueHasTime !== undefined) {
+    const current = getTodo(id)
+    if (!current) return null
+    const dueAt = patch.dueAt !== undefined ? patch.dueAt : current.dueAt
+    const dueHasTime =
+      dueAt !== null &&
+      (patch.dueHasTime !== undefined ? patch.dueHasTime : current.dueHasTime)
+    const changed = dueAt !== current.dueAt || dueHasTime !== current.dueHasTime
+    if (dueAt !== current.dueAt) put('due_at', dueAt)
+    if (dueHasTime !== current.dueHasTime) put('due_has_time', dueHasTime ? 1 : 0)
+    // 改截止时间后清掉当天已提醒标记，否则新时间会被旧的 reminded_at 吞掉
+    if (changed) put('reminded_at', null)
+  }
   if (patch.projectId !== undefined) put('project_id', patch.projectId)
   if (patch.sortOrder !== undefined) put('sort_order', patch.sortOrder)
   if (!sets.length) return getTodo(id)
@@ -193,6 +211,7 @@ export function getTodoStats(): TodoStats {
     dueToday: rows.filter(
       (t) => t.status === 'pending' && t.dueAt !== null && t.dueAt >= dayStart && t.dueAt < dayEnd
     ).length,
+    overdue: rows.filter((t) => isTodoOverdue(t)).length,
     completedThisWeek: rows.filter(
       (t) => t.status === 'done' && t.completedAt !== null && t.completedAt >= weekStart
     ).length

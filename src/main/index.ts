@@ -7,6 +7,7 @@ import { initDatabase, closeDatabase } from './db/bootstrap'
 import { getWindowState, saveWindowState } from './db/repositories/windowState'
 import type { WindowState } from '../shared/types/workbench'
 import { startHotkeys, stopHotkeys } from './utils/quick-phrase-hotkeys'
+import { startTodoReminders, stopTodoReminders, rescheduleTodoReminders } from './utils/todo-reminders'
 import { mlog, merror } from './utils/logger'
 import icon from '../../resources/icon.png?asset'
 
@@ -104,6 +105,8 @@ function createWindow(): void {
   mainWindow.on('maximize', scheduleSave)
   mainWindow.on('unmaximize', scheduleSave)
   mainWindow.on('close', flushWindowState)
+  // 用户回到应用时补一次重排：休眠/改系统时间后定时器可能已偏
+  mainWindow.on('focus', () => rescheduleTodoReminders())
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -124,7 +127,9 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  // 必须与 electron-builder.yml 的 appId 一致，Windows Toast 才会归到本应用；
+  // 改这里之前先确认安装包快捷方式的 AUMID，否则通知不显示。
+  electronApp.setAppUserModelId('com.electron.app')
 
   // 初始化数据根目录（已配置则读取；未配置则用临时默认目录，由界面引导用户选择）
   initDataRoot()
@@ -147,6 +152,9 @@ app.whenReady().then(() => {
   // 且要早于用户操作，这样在别的软件里按下就能直接复制话术
   startHotkeys()
 
+  // 待办到期提醒：事件驱动，只在有到期项时挂一个定时器（不是轮询）
+  startTodoReminders()
+
   createWindow()
 
   app.on('activate', function () {
@@ -168,6 +176,7 @@ app.on('window-all-closed', () => {
 // 退出前解绑全局快捷键（Electron 自己也会清，显式做一遍便于日志排查）
 app.on('will-quit', () => {
   stopHotkeys()
+  stopTodoReminders()
   closeDatabase()
 })
 

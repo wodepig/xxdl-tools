@@ -43,8 +43,10 @@ export interface TodoItem {
   note: string
   status: TodoStatus
   priority: TodoPriority
-  /** 截止日期（本地 00:00 时间戳），null 表示待定 */
+  /** 截止时间戳（本地时间）；null 表示待定 */
   dueAt: number | null
+  /** false = 仅日期（dueAt 为当天 00:00）；true = 精确到分钟 */
+  dueHasTime: boolean
   projectId: string | null
   projectName: string | null
   sortOrder: number
@@ -60,6 +62,7 @@ export interface TodoDraft {
   status?: TodoStatus
   priority?: TodoPriority
   dueAt?: number | null
+  dueHasTime?: boolean
   projectId?: string | null
   sortOrder?: number
 }
@@ -70,6 +73,7 @@ export interface TodoPatch {
   status?: TodoStatus
   priority?: TodoPriority
   dueAt?: number | null
+  dueHasTime?: boolean
   projectId?: string | null
   sortOrder?: number
 }
@@ -97,5 +101,6 @@ export interface TodoStats {
   done: number
   highPriority: number
   dueToday: number
+  overdue: number
   completedThisWeek: number
 }
