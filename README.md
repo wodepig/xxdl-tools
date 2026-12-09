@@ -48,7 +48,7 @@ $ pnpm build:linux
 
 | 分组 | 表 | 内容 |
 |------|----|------|
-| 工作台全局 | `workbench_config` | 纵向 KV：`max_history_records`（工具最大历史记录数）、`app_settings`、`data_dir_setup_dismissed` 等 |
+| 工作台全局 | `workbench_config` | 纵向 KV：`max_history_records`、`app_settings`（含个人资料/主题配色/菜单布局/待办提醒）、`data_dir_setup_dismissed` 等 |
 | 工作台全局 | `tool_registry` | 工具清单（由 `TOOL_IDS` 驱动 seed） |
 | 工作台全局 | `tool_state` | 上次打开时间、打开次数、排序 `sort_order`、分类 `category_override` |
 | 工作台全局 | `window_state` | 窗口上次位置 / 尺寸 / 最大化状态 |

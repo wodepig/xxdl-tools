@@ -80,6 +80,16 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / watermark-man
 - 组件：`components/todo/{TodoCard,TodoEditForm,TodoBoard}.vue` + `assets/todo.css`；页面只做编排。列表/看板编辑共用 `TodoEditForm`。
 - 提醒：`todoReminderAt` = 有时间 `dueAt` / 仅日期当天 09:00；`listEligible` 查询带 `due_has_time`。
 
+## 个人资料与主题配色（2026-12-09）
+
+- `app_settings` 新增 `profile`（`displayName/signature/avatar` data URL）、`accentColor`（null=主题默认）、`surfaceTone`（neutral/warm/cool）；`getAppSettings` 对 profile 深合并，`settings:set` 校验名称/签名长度、头像 data URL ≤200KB、hex、枚举。
+- 左下角 `.ds-profile`：图片/首字头像 + 名称 + 签名；点击开 `ProfileDialog`（ProjectModal + ProfileEditor）。`.ds-side` 是滚动容器，`.ds-side-foot` 必须 `sticky bottom:0` 才能常驻左下角；资料块与操作按钮分两行，否则 228px 侧栏文字被挤成省略号。
+- 表面色调：`assets/theme-palettes.css` 的 `:root[data-theme][data-surface]` 同时覆盖 `--ds-*` 与旧 `--bg-*`，否则设置页/工具页与工作台两套颜色。
+- 强调色：`useAppTheme` 写 `--ds-accent` + 按亮度写 `--ds-accent-fg`；`--ds-accent-soft` 用 `color-mix`；`project.css --pf-accent*` 从 accent 派生；`UButton.primary` 用 accent + accent-fg + color-mix。
+- 主题图标按 `theme` 模式显示 sun/moon/computer；`system` 模式监听 `prefers-color-scheme` 变化。
+- 重置：`resetAppearance()` 只重置 theme/accent/surface，保留个人资料。
+- 头像：`utils/avatar.ts` 用 FileReader→Image→Canvas 256×256 JPEG；CSP 只允许 `data:` 图片，不能用 blob:。
+
 ## 水印预设三条不变量
 - 预设可带 `items:{type,content}[]`（≤8 组），**`type`/`content` 是首项镜像**，`finalizeWatermarkPreset()` 同步；读取侧一律 `normalizeWatermarkItems()`（缺 items 退化单项，老数据零迁移）。
 - 多组只在 `position==='tile'` 生效，逐行循环、行高/步长按当行尺寸算、跨行不对齐；非平铺只画第 1 组。
