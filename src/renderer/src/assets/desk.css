@@ -23,7 +23,8 @@
   --ds-text-3: #8b93a1;
 
   --ds-accent: #4f6ef7;
-  --ds-accent-soft: rgba(79, 110, 247, 0.11);
+  --ds-accent-soft: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+  --ds-accent-fg: #fff;
   --ds-green: #10b981;
   --ds-rose: #f43f5e;
   --ds-amber: #f59e0b;
@@ -55,7 +56,8 @@
   --ds-text-3: #737f93;
 
   --ds-accent: #7c92ff;
-  --ds-accent-soft: rgba(124, 146, 255, 0.15);
+  --ds-accent-soft: color-mix(in srgb, var(--ds-accent) 15%, transparent);
+  --ds-accent-fg: #fff;
   --ds-green: #34d399;
   --ds-rose: #fb7185;
   --ds-amber: #fbbf24;
@@ -169,7 +171,7 @@
   place-items: center;
   border-radius: 9px;
   background: var(--ds-accent);
-  color: #fff;
+  color: var(--ds-accent-fg);
   font-family: var(--ds-mono);
   font-size: 13px;
   font-weight: 700;
@@ -283,30 +285,84 @@
   background: var(--ds-line-soft);
 }
 .ds-side-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: auto;
+  padding: 10px 8px 2px;
+  border-top: 1px solid var(--ds-line-soft);
+  background: var(--ds-bg-soft);
+}
+.ds-profile {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: auto;
-  padding: 12px 10px 2px;
-  border-top: 1px solid var(--ds-line-soft);
+  min-width: 0;
+  flex: 1;
+  padding: 3px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.ds-profile:hover {
+  background: var(--ds-panel-2);
+}
+.ds-profile:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
 }
 .ds-avatar {
+  position: relative;
   display: grid;
   width: 30px;
   height: 30px;
   flex: none;
   place-items: center;
+  overflow: hidden;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--ds-accent), var(--ds-purple));
-  color: #fff;
+  color: var(--ds-accent-fg);
   font-size: 12px;
   font-weight: 600;
 }
+.ds-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ds-avatar.has-image {
+  background: var(--ds-panel-2);
+}
+.ds-side-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.35;
+}
 .ds-side-meta .n {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
 }
 .ds-side-meta .e {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ds-text-3);
   font-family: var(--ds-mono);
   font-size: 11px;
@@ -314,8 +370,9 @@
 .ds-side-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
-  margin-left: auto;
+  margin-left: 0;
 }
 .ds-side-actions button {
   display: grid;
@@ -333,15 +390,23 @@
   background: var(--ds-panel-2);
   color: var(--ds-text);
 }
-/* 收起态：头像与操作区改竖排居中，避免横排挤出 68px 窄栏被 overflow 裁掉 */
+/* 收起态：头像 + 展开按钮竖排居中，避免横排挤出 68px 窄栏被 overflow 裁掉 */
 .ds-side-foot.is-mini {
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 12px 0 2px;
+}.ds-side-foot.is-mini .ds-profile {
+  flex: none;
+  padding: 0;
 }
-.ds-side-foot.is-mini .ds-avatar { display: none; }
+.ds-side-foot.is-mini .ds-side-meta {
+  display: none;
+}
+.ds-side-foot.is-mini .ds-avatar {
+  display: grid;
+}
 /* 收起态明确可见的「展开」按钮（图标 + 文字，不再藏在窄栏右侧） */
 .ds-side-expand {
   display: flex;
@@ -647,11 +712,12 @@ button.ds-search:hover {
 .ds-btn.primary {
   border-color: transparent;
   background: var(--ds-accent);
-  color: #fff;
+  color: var(--ds-accent-fg);
 }
 .ds-btn.primary:hover {
-  background: #4160e8;
-  color: #fff;
+  background: var(--ds-accent);
+  filter: brightness(0.94);
+  color: var(--ds-accent-fg);
 }
 .ds-btn.ghost {
   border-color: transparent;
@@ -1176,7 +1242,7 @@ button.ds-search:hover {
 .ds-check.done svg {
   width: 11px;
   height: 11px;
-  color: #fff;
+  color: var(--ds-accent-fg);
 }
 .ds-task-main {
   min-width: 0;
@@ -1719,8 +1785,8 @@ button.ds-search:hover {
 }
 .tk-btn:hover:not(:disabled) { border-color: var(--ds-accent); color: var(--ds-accent); }
 .tk-btn:disabled { opacity: .5; cursor: not-allowed; }
-.tk-btn.primary { background: var(--ds-accent); border-color: var(--ds-accent); color: #fff; }
-.tk-btn.primary:hover:not(:disabled) { filter: brightness(1.06); color: #fff; }
+.tk-btn.primary { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-accent-fg); }
+.tk-btn.primary:hover:not(:disabled) { filter: brightness(1.06); color: var(--ds-accent-fg); }
 .tk-btn.ghost { background: transparent; border-color: transparent; color: var(--ds-text-2); }
 .tk-btn.sm { padding: 5px 10px; font-size: 11.5px; }
 .tk-btn.xs { padding: 3px 8px; font-size: 10.5px; }
@@ -2052,7 +2118,7 @@ button.ds-search:hover {
   border: 1.5px solid var(--ds-line);
   border-radius: 6px;
   background: transparent;
-  color: #fff;
+  color: var(--ds-accent-fg);
   cursor: pointer;
 }
 .tk-check.done { background: var(--ds-accent); border-color: var(--ds-accent); }
@@ -2382,7 +2448,7 @@ button.ds-search:hover {
   -webkit-app-region: no-drag;
 }
 .tk-md-switch > button:hover { color: var(--ds-accent); }
-.tk-md-switch > button.active { background: var(--ds-accent); color: #fff; }
+.tk-md-switch > button.active { background: var(--ds-accent); color: var(--ds-accent-fg); }
 
 /* Markdown 预览：与 textarea 同背景，字号由 inline style 统一控制 */
 .tk-md-preview {
@@ -2760,7 +2826,7 @@ button.ds-search:hover {
   border: 1px solid var(--ds-accent);
   border-radius: 7px;
   background: var(--ds-accent);
-  color: #fff;
+  color: var(--ds-accent-fg);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 600;

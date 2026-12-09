@@ -18,9 +18,9 @@
   --pf-tone-danger-bg: rgba(220, 38, 38, 0.1);
   --pf-tone-muted: #8b93a1;
   --pf-tone-muted-bg: rgba(139, 147, 161, 0.12);
-  --pf-accent: #4f6ef7;
-  --pf-accent-soft: rgba(79, 110, 247, 0.11);
-  --pf-accent-border: rgba(79, 110, 247, 0.45);
+  --pf-accent: var(--ds-accent);
+  --pf-accent-soft: color-mix(in srgb, var(--ds-accent) 12%, transparent);
+  --pf-accent-border: color-mix(in srgb, var(--ds-accent) 45%, transparent);
   --pf-popover-shadow: 0 16px 48px rgba(16, 20, 28, 0.16);
 }
 [data-theme='dark'] {
@@ -36,9 +36,9 @@
   --pf-tone-danger-bg: rgba(248, 113, 113, 0.14);
   --pf-tone-muted: #737f93;
   --pf-tone-muted-bg: rgba(115, 127, 147, 0.14);
-  --pf-accent: #7c92ff;
-  --pf-accent-soft: rgba(124, 146, 255, 0.15);
-  --pf-accent-border: rgba(124, 146, 255, 0.5);
+  --pf-accent: var(--ds-accent);
+  --pf-accent-soft: color-mix(in srgb, var(--ds-accent) 15%, transparent);
+  --pf-accent-border: color-mix(in srgb, var(--ds-accent) 50%, transparent);
   --pf-popover-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
 }
 

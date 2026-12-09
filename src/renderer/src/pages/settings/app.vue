@@ -6,6 +6,8 @@ import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { ipcClient } from '../../ipc/client'
 import { useToast } from '../../composables/useToast'
 import SettingsPageShell from '../../components/settings/SettingsPageShell.vue'
+import ProfileEditor from '../../components/settings/ProfileEditor.vue'
+import AppearanceSettings from '../../components/settings/AppearanceSettings.vue'
 
 const settingsStore = useSettingsStore()
 const workbench = useWorkbenchStore()
@@ -64,16 +66,6 @@ async function handleExportJson(): Promise<void> {
 const ipc = window.electron.ipcRenderer
 const checkingUpdate = ref(false)
 const updateMessage = ref('')
-
-const themeItems = [
-  { label: '暗色', value: 'dark' },
-  { label: '亮色', value: 'light' },
-  { label: '跟随系统', value: 'system' }
-]
-
-function saveTheme(theme: 'dark' | 'light' | 'system'): void {
-  void settingsStore.setTheme(theme)
-}
 
 function resetSettings(): void {
   // settingsStore.reset() 统一写回 theme / pinnedTools / sidebarPinned /
@@ -180,10 +172,24 @@ onUnmounted(() => {
 <template>
   <SettingsPageShell
     title="应用设置"
-    description="主题、数据目录、数据管理与版本信息。菜单项、工具分类和菜单栏显示请在「设置」下的子菜单中维护。"
+    description="个人资料、外观主题、数据目录、数据管理与版本信息。菜单项、工具分类和菜单栏显示请在「设置」下的子菜单中维护。"
     badge="应用级配置"
     narrow
   >
+    <!-- 个人资料 -->
+    <section>
+      <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
+        <UIcon name="i-heroicons-user-circle" class="w-5 h-5" />
+        个人资料
+      </h2>
+      <div class="rounded-xl p-5 border" :style="{
+        backgroundColor: 'var(--bg-card)',
+        borderColor: 'var(--border)'
+      }">
+        <ProfileEditor />
+      </div>
+    </section>
+
     <!-- 外观设置 -->
     <section>
       <h2 class="text-base font-semibold mb-4 flex items-center gap-2" :style="{ color: 'var(--text-primary)' }">
@@ -194,19 +200,7 @@ onUnmounted(() => {
         backgroundColor: 'var(--bg-card)',
         borderColor: 'var(--border)'
       }">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium" :style="{ color: 'var(--text-primary)' }">主题</p>
-            <p class="text-xs mt-1" :style="{ color: 'var(--text-secondary)' }">选择应用的显示主题</p>
-          </div>
-          <USelectMenu
-            :model-value="settingsStore.theme.value"
-            :items="themeItems"
-            value-key="value"
-            class="w-36"
-            @update:model-value="saveTheme"
-          />
-        </div>
+        <AppearanceSettings />
       </div>
     </section>
 

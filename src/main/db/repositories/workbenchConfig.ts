@@ -44,16 +44,28 @@ export function clampHistory(n: unknown): number {
   return Math.min(MAX_HISTORY_RECORDS, Math.max(MIN_HISTORY_RECORDS, v))
 }
 
-/** settings:get/set 用的应用设置，始终与默认值浅合并（容忍旧数据缺字段） */
+/** settings:get/set 用的应用设置，始终与默认值浅合并（容忍旧数据缺字段）；profile 单独深合并 */
 export function getAppSettings(): AppSettings {
   const stored = getConfigValue<Partial<AppSettings>>('app_settings', {})
-  return { ...DEFAULT_APP_SETTINGS, ...stored }
+  const profile =
+    stored.profile && typeof stored.profile === 'object'
+      ? { ...DEFAULT_APP_SETTINGS.profile, ...stored.profile }
+      : { ...DEFAULT_APP_SETTINGS.profile }
+  return { ...DEFAULT_APP_SETTINGS, ...stored, profile }
 }
 
-/** settings:set 的浅合并语义：只覆盖传入的字段 */
+/** settings:set 的浅合并语义：只覆盖传入的字段；profile 做一层深合并 */
 export function setAppSettings(partial: Partial<AppSettings>): void {
   withTransaction(() => {
-    setConfigValue('app_settings', { ...getAppSettings(), ...partial })
+    const current = getAppSettings()
+    const next: AppSettings = {
+      ...current,
+      ...partial,
+      profile: partial.profile
+        ? { ...current.profile, ...partial.profile }
+        : current.profile
+    }
+    setConfigValue('app_settings', next)
   })
 }
 

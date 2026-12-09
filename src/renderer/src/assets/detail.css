@@ -526,8 +526,8 @@
   white-space: nowrap;
 }
 .pd-btn:hover { border-color: var(--ds-accent); color: var(--ds-accent); }
-.pd-btn.primary { background: var(--ds-accent); border-color: var(--ds-accent); color: #fff; }
-.pd-btn.primary:hover { filter: brightness(1.06); color: #fff; }
+.pd-btn.primary { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-accent-fg); }
+.pd-btn.primary:hover { filter: brightness(1.06); color: var(--ds-accent-fg); }
 .pd-btn.ghost { background: transparent; border-color: transparent; color: var(--ds-text-2); }
 .pd-btn.sm { padding: 5px 11px; font-size: 11.5px; }
 .pd-btn:disabled { opacity: 0.5; cursor: not-allowed; }

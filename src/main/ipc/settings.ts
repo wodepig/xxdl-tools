@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
-import type { AppSettings } from '../../shared/types/settings'
+import type { AppSettings, UserProfile } from '../../shared/types/settings'
+import { SURFACE_TONES } from '../../shared/types/settings'
 import { getAppSettings, setAppSettings } from '../db/repositories/workbenchConfig'
 import { rescheduleTodoReminders } from '../utils/todo-reminders'
 
@@ -15,6 +16,35 @@ import { rescheduleTodoReminders } from '../utils/todo-reminders'
 const MENU_POSITIONS = ['left', 'top', 'floating']
 const MENU_DENSITIES = ['detailed', 'icons', 'text']
 const THEMES = ['dark', 'light', 'system']
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+const AVATAR_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/
+const AVATAR_MAX = 200_000
+const PROFILE_NAME_MAX = 40
+const PROFILE_SIGNATURE_MAX = 80
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v)
+}
+
+function sanitizeProfile(raw: unknown): UserProfile | null {
+  if (!isObj(raw)) return null
+  const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : ''
+  if (!displayName || displayName.length > PROFILE_NAME_MAX) return null
+  const signature = typeof raw.signature === 'string' ? raw.signature.trim() : ''
+  if (signature.length > PROFILE_SIGNATURE_MAX) return null
+  let avatar: string | null = null
+  if (raw.avatar !== undefined && raw.avatar !== null) {
+    if (
+      typeof raw.avatar !== 'string' ||
+      raw.avatar.length > AVATAR_MAX ||
+      !AVATAR_RE.test(raw.avatar)
+    ) {
+      return null
+    }
+    avatar = raw.avatar
+  }
+  return { displayName, signature, avatar }
+}
 
 function sanitize(partial: unknown): Partial<AppSettings> | null {
   if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return null
@@ -60,6 +90,26 @@ function sanitize(partial: unknown): Partial<AppSettings> | null {
   if (p.todoReminders !== undefined) {
     if (typeof p.todoReminders !== 'boolean') return null
     out.todoReminders = p.todoReminders
+  }
+  if (p.profile !== undefined) {
+    const profile = sanitizeProfile(p.profile)
+    if (!profile) return null
+    out.profile = profile
+  }
+  if (p.accentColor !== undefined) {
+    if (p.accentColor === null) out.accentColor = null
+    else if (typeof p.accentColor === 'string' && HEX_COLOR_RE.test(p.accentColor)) {
+      out.accentColor = p.accentColor.toLowerCase()
+    } else return null
+  }
+  if (p.surfaceTone !== undefined) {
+    if (
+      typeof p.surfaceTone !== 'string' ||
+      !(SURFACE_TONES as readonly string[]).includes(p.surfaceTone)
+    ) {
+      return null
+    }
+    out.surfaceTone = p.surfaceTone as AppSettings['surfaceTone']
   }
   return out
 }

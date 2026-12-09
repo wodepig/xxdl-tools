@@ -1,0 +1,90 @@
+/* ==========================================================================
+   工作台表面色调（2026-12-09）
+   data-surface 由设置页切换：neutral（默认，不输出覆盖）/ warm / cool。
+   同时覆盖新工作台的 --ds-* 与旧工具页的 --bg-* / --border，
+   保证侧栏、设置页、工具页、项目页的背景/卡片/边框一起变化。
+   ========================================================================== */
+
+/* ——— 暖灰 · 亮色 ——— */
+:root[data-theme='light'][data-surface='warm'] {
+  --ds-bg: #f7f4ef;
+  --ds-bg-soft: #efe9df;
+  --ds-panel: #fffdf9;
+  --ds-panel-2: #f6f1e8;
+  --ds-line: #e4dbcd;
+  --ds-line-soft: #eee6d9;
+  --ds-topbar-bg: rgba(247, 244, 239, 0.82);
+  --ds-scroll-thumb: #c9bca8;
+  --ds-grid: rgba(120, 100, 80, 0.12);
+  --ds-track: rgba(120, 100, 80, 0.11);
+
+  --bg-base: #f7f4ef;
+  --bg-card: #fffdf9;
+  --bg-card-hover: #f6f1e8;
+  --bg-sidebar: #efe9df;
+  --bg-topbar: #f7f4ef;
+  --border: #e4dbcd;
+}
+
+/* ——— 暖灰 · 暗色 ——— */
+:root[data-theme='dark'][data-surface='warm'] {
+  --ds-bg: #1a1713;
+  --ds-bg-soft: #211d18;
+  --ds-panel: #28231d;
+  --ds-panel-2: #312a22;
+  --ds-line: #453b30;
+  --ds-line-soft: #352d25;
+  --ds-topbar-bg: rgba(26, 23, 19, 0.82);
+  --ds-scroll-thumb: #564a3b;
+  --ds-grid: rgba(190, 168, 140, 0.12);
+  --ds-track: rgba(190, 168, 140, 0.1);
+
+  --bg-base: #1a1713;
+  --bg-card: #28231d;
+  --bg-card-hover: #312a22;
+  --bg-sidebar: #211d18;
+  --bg-topbar: #1a1713;
+  --border: #453b30;
+}
+
+/* ——— 冷蓝 · 亮色 ——— */
+:root[data-theme='light'][data-surface='cool'] {
+  --ds-bg: #f2f6fa;
+  --ds-bg-soft: #e8eff6;
+  --ds-panel: #ffffff;
+  --ds-panel-2: #edf3f9;
+  --ds-line: #d9e3ee;
+  --ds-line-soft: #e6eef6;
+  --ds-topbar-bg: rgba(242, 246, 250, 0.82);
+  --ds-scroll-thumb: #b8c6d6;
+  --ds-grid: rgba(80, 110, 140, 0.11);
+  --ds-track: rgba(80, 110, 140, 0.1);
+
+  --bg-base: #f2f6fa;
+  --bg-card: #ffffff;
+  --bg-card-hover: #edf3f9;
+  --bg-sidebar: #e8eff6;
+  --bg-topbar: #f2f6fa;
+  --border: #d9e3ee;
+}
+
+/* ——— 冷蓝 · 暗色 ——— */
+:root[data-theme='dark'][data-surface='cool'] {
+  --ds-bg: #10161e;
+  --ds-bg-soft: #161e28;
+  --ds-panel: #1b2430;
+  --ds-panel-2: #22303f;
+  --ds-line: #2e3e50;
+  --ds-line-soft: #263443;
+  --ds-topbar-bg: rgba(16, 22, 30, 0.82);
+  --ds-scroll-thumb: #3a4d62;
+  --ds-grid: rgba(140, 170, 200, 0.1);
+  --ds-track: rgba(140, 170, 200, 0.09);
+
+  --bg-base: #10161e;
+  --bg-card: #1b2430;
+  --bg-card-hover: #22303f;
+  --bg-sidebar: #161e28;
+  --bg-topbar: #10161e;
+  --border: #2e3e50;
+}

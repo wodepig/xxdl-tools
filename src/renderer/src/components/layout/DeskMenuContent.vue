@@ -14,6 +14,8 @@ import { useProjectStore } from '../../stores/projectStore'
 import { WORKBENCH_MENU_GROUP_LABELS } from '../../../../shared/types/workbench-menu'
 import type { WorkbenchMenuItem, WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
 import type { WorkbenchTool } from '../../../../shared/types/workbench'
+import ProfileDialog from './ProfileDialog.vue'
+import { initialsOf } from '../../utils/avatar'
 
 interface Props {
   orientation?: 'vertical' | 'horizontal'
@@ -65,6 +67,24 @@ const vertical = computed(() => props.orientation === 'vertical')
 const iconsOnly = computed(() => props.density === 'icons')
 const showLabel = computed(() => props.density !== 'icons')
 const showCategoryBlock = computed(() => settingsStore.showToolCategories.value)
+
+// ——— 左下角个人资料 ———
+const profileOpen = ref(false)
+const avatarBroken = ref(false)
+const profile = computed(() => settingsStore.profile.value)
+const avatarText = computed(() => initialsOf(profile.value.displayName))
+const themeIcon = computed(() => {
+  const mode = settingsStore.theme.value
+  if (mode === 'dark') return 'i-heroicons-sun'
+  if (mode === 'system') return 'i-heroicons-computer-desktop'
+  return 'i-heroicons-moon'
+})
+watch(
+  () => profile.value.avatar,
+  () => {
+    avatarBroken.value = false
+  }
+)
 
 const menuItems = computed(() => workbench.visibleMenuItems.value)
 const mainItems = computed(() =>
@@ -456,16 +476,32 @@ function itemClass(m: WorkbenchMenuItem): string {
       </button>
     </template>
 
-    <!-- 竖栏底部：账号块 + 收起 / 固定 / 主题 -->
+    <!-- 竖栏底部：个人资料 + 收起 / 固定 / 主题 -->
     <div v-if="vertical" class="ds-side-foot" :class="{ 'is-mini': iconsOnly }">
-      <div class="ds-avatar">W</div>
-      <div v-if="showLabel" class="ds-side-meta min-w-0">
-        <div class="n">本地工作台</div>
-        <div class="e">offline · local</div>
-      </div>
+      <button
+        class="ds-profile"
+        type="button"
+        title="编辑个人资料"
+        aria-label="编辑个人资料"
+        @click="profileOpen = true"
+      >
+        <span class="ds-avatar" :class="{ 'has-image': !!profile.avatar && !avatarBroken }">
+          <img
+            v-if="profile.avatar && !avatarBroken"
+            :src="profile.avatar"
+            alt=""
+            @error="avatarBroken = true"
+          />
+          <span v-else>{{ avatarText }}</span>
+        </span>
+        <span v-if="showLabel" class="ds-side-meta min-w-0">
+          <span class="n">{{ profile.displayName || '本地工作台' }}</span>
+          <span class="e">{{ profile.signature || 'offline · local' }}</span>
+        </span>
+      </button>
       <div v-if="showLabel" class="ds-side-actions">
-        <button title="切换主题" @click="emit('toggleTheme')">
-          <UIcon name="i-heroicons-sun" :size="15" />
+        <button :title="settingsStore.theme.value === 'system' ? '跟随系统主题' : '切换主题'" @click="emit('toggleTheme')">
+          <UIcon :name="themeIcon" :size="15" />
         </button>
         <button :title="pinned ? '已固定，点击工具不自动收起' : '点击工具自动收起'" @click="emit('togglePin')">
           <UIcon :name="pinned ? 'i-heroicons-lock-closed' : 'i-heroicons-lock-open'" :size="15" />
@@ -479,5 +515,7 @@ function itemClass(m: WorkbenchMenuItem): string {
         <span>展开</span>
       </button>
     </div>
+
+    <ProfileDialog :open="profileOpen" @close="profileOpen = false" />
   </div>
 </template>

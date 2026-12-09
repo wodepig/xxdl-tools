@@ -30,7 +30,8 @@ const emit = defineEmits<{
 
 /** 颜色对应的 hex 值 */
 const colorMap: Record<BtnColor, string> = {
-  primary: '#6366f1',
+  // 强调色跟随工作台主题（--ds-accent 可由设置页覆盖）
+  primary: 'var(--ds-accent)',
   neutral: '',
   success: '#10b981',
   warning: '#f59e0b',
@@ -63,10 +64,17 @@ const sizeStyle = computed(() => {
 
 const colorHex = computed(() => colorMap[props.color])
 const isNeutral = computed(() => props.color === 'neutral')
+const isPrimary = computed(() => props.color === 'primary')
+
+/** 主题强调色是 CSS 变量，不能拼 hex 透明度；用 color-mix 派生 */
+const accentBorder = 'color-mix(in srgb, var(--ds-accent) 27%, transparent)'
+const accentSoft = 'color-mix(in srgb, var(--ds-accent) 9%, transparent)'
+const accentHover = 'color-mix(in srgb, var(--ds-accent) 88%, #000)'
 
 const btnStyle = computed(() => {
   const hex = colorHex.value
   const isN = isNeutral.value
+  const isP = isPrimary.value
 
   switch (props.variant) {
     case 'solid':
@@ -79,14 +87,14 @@ const btnStyle = computed(() => {
       }
       return {
         backgroundColor: hex,
-        color: '#fff',
+        color: isP ? 'var(--ds-accent-fg)' : '#fff',
         border: 'none'
       }
     case 'outline':
       return {
         backgroundColor: 'transparent',
         color: isN ? 'var(--text-primary)' : hex,
-        border: `1px solid ${isN ? 'var(--border)' : hex + '44'}`
+        border: `1px solid ${isN ? 'var(--border)' : isP ? accentBorder : hex + '44'}`
       }
     case 'ghost':
       return {
@@ -96,7 +104,7 @@ const btnStyle = computed(() => {
       }
     case 'soft':
       return {
-        backgroundColor: isN ? 'var(--bg-card)' : hex + '16',
+        backgroundColor: isN ? 'var(--bg-card)' : isP ? accentSoft : hex + '16',
         color: isN ? 'var(--text-primary)' : hex,
         border: 'none'
       }
@@ -106,7 +114,9 @@ const btnStyle = computed(() => {
 })
 
 const hoverBg = computed(() => {
-  if (props.variant === 'solid' && !isNeutral.value) return colorHex.value + 'dd'
+  if (props.variant === 'solid' && !isNeutral.value) {
+    return isPrimary.value ? accentHover : colorHex.value + 'dd'
+  }
   if (props.variant === 'ghost') return 'var(--bg-card-hover)'
   return ''
 })

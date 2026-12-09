@@ -1,4 +1,5 @@
 import type { AppSettings } from './settings'
+import { DEFAULT_USER_PROFILE } from './settings'
 
 /** 工作台 IPC channel（统一前缀，避免与工具自身 channel 冲突） */
 export const WORKBENCH_IPC = {
@@ -119,6 +120,9 @@ export interface DashboardStats {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   /** 参考 DevDesk 工作台：浅色为默认，深色仍可切换 */
   theme: 'light',
+  profile: { ...DEFAULT_USER_PROFILE },
+  accentColor: null,
+  surfaceTone: 'neutral',
   pinnedTools: [],
   pinnedTasks: [],
   sidebarCollapsed: false,

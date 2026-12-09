@@ -1,6 +1,11 @@
 import { ref, watch } from 'vue'
 import { ipcClient } from '../ipc/client'
 import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../shared/types/workbench-menu'
+import {
+  DEFAULT_USER_PROFILE,
+  SURFACE_TONES
+} from '../../../shared/types/settings'
+import type { SurfaceTone, UserProfile } from '../../../shared/types/settings'
 
 /**
  * 应用设置单例 store（项目无 Pinia）。
@@ -14,6 +19,12 @@ import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../share
 function useSettingsStoreInternal() {
   /** 工作台样式以浅色为默认；用户切换后随 app_settings 落盘 */
   const theme = ref<'dark' | 'light' | 'system'>('light')
+  /** 左下角个人资料 */
+  const profile = ref<UserProfile>({ ...DEFAULT_USER_PROFILE })
+  /** 强调色；null = 主题默认 */
+  const accentColor = ref<string | null>(null)
+  /** 表面色调 */
+  const surfaceTone = ref<SurfaceTone>('neutral')
   const sidebarCollapsed = ref(false)
   const sidebarPinned = ref(false)
   const menuPosition = ref<WorkbenchMenuPosition>('left')
@@ -39,6 +50,11 @@ function useSettingsStoreInternal() {
         const settings = await ipcClient.getSettings()
         console.log('[settingsStore] Settings loaded from IPC:', settings)
         theme.value = settings.theme
+        profile.value = { ...DEFAULT_USER_PROFILE, ...(settings.profile ?? {}) }
+        accentColor.value = settings.accentColor ?? null
+        surfaceTone.value = SURFACE_TONES.includes(settings.surfaceTone)
+          ? settings.surfaceTone
+          : 'neutral'
         // 新字段优先；老数据缺 menuDensity 时按旧 sidebarCollapsed 映射
         menuPosition.value = settings.menuPosition ?? 'left'
         menuDensity.value = settings.menuDensity ?? (settings.sidebarCollapsed ? 'icons' : 'detailed')
@@ -59,7 +75,7 @@ function useSettingsStoreInternal() {
 
   /** 切换数据目录后强制重读（新库的 app_settings 与旧库不同） */
   async function reloadSettings(): Promise<void> {
-    if (loadPromise) return loadPromise
+    loadPromise = null
     loaded.value = false
     return loadSettings()
   }
@@ -72,6 +88,9 @@ function useSettingsStoreInternal() {
     try {
       await ipcClient.setSettings({
         theme: theme.value,
+        profile: { ...profile.value },
+        accentColor: accentColor.value,
+        surfaceTone: surfaceTone.value,
         sidebarCollapsed: sidebarCollapsed.value,
         sidebarPinned: sidebarPinned.value,
         menuPosition: menuPosition.value,
@@ -117,7 +136,7 @@ function useSettingsStoreInternal() {
     await saveSettings()
   }
 
-  async function toggleTheme() {
+  async function toggleTheme(): Promise<void> {
     const next: Record<string, 'dark' | 'light' | 'system'> = {
       dark: 'light',
       light: 'system',
@@ -151,6 +170,31 @@ function useSettingsStoreInternal() {
     await saveSettings()
   }
 
+  // ——— 个人资料 / 主题配色 ———
+
+  async function setProfile(next: UserProfile): Promise<void> {
+    profile.value = { ...next }
+    await saveSettings()
+  }
+
+  async function setAccentColor(next: string | null): Promise<void> {
+    accentColor.value = next
+    await saveSettings()
+  }
+
+  async function setSurfaceTone(next: SurfaceTone): Promise<void> {
+    surfaceTone.value = next
+    await saveSettings()
+  }
+
+  /** 只重置主题模式 / 强调色 / 表面色调，保留个人资料 */
+  async function resetAppearance(): Promise<void> {
+    theme.value = 'light'
+    accentColor.value = null
+    surfaceTone.value = 'neutral'
+    await saveSettings()
+  }
+
   /** 收起/展开快捷切换：detailed ↔ icons；text 态收起进 icons、再展开回 detailed */
   async function toggleMenuCollapsed(): Promise<void> {
     const next: WorkbenchMenuDensity = menuDensity.value === 'icons' ? 'detailed' : 'icons'
@@ -163,13 +207,15 @@ function useSettingsStoreInternal() {
     else if (!v && menuDensity.value === 'icons') menuDensity.value = 'detailed'
   })
 
-  function toggleSidebarPin() {
+  function toggleSidebarPin(): void {
     sidebarPinned.value = !sidebarPinned.value
     void saveSettings()
   }
 
-  async function reset() {
+  async function reset(): Promise<void> {
     theme.value = 'light'
+    accentColor.value = null
+    surfaceTone.value = 'neutral'
     sidebarPinned.value = false
     menuPosition.value = 'left'
     menuDensity.value = 'detailed'
@@ -183,6 +229,9 @@ function useSettingsStoreInternal() {
 
   return {
     theme,
+    profile,
+    accentColor,
+    surfaceTone,
     sidebarCollapsed,
     sidebarPinned,
     menuPosition,
@@ -201,6 +250,10 @@ function useSettingsStoreInternal() {
     setMenuPosition,
     setShowToolCategories,
     setTodoReminders,
+    setProfile,
+    setAccentColor,
+    setSurfaceTone,
+    resetAppearance,
     toggleMenuCollapsed,
     isToolPinned,
     toggleToolPinned,
