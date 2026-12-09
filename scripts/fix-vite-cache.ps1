@@ -1,7 +1,14 @@
 ﻿<#
 .SYNOPSIS
-    修复 Windows 上 Vite 7 / electron-vite 依赖预构建时写 node_modules\.vite\deps_temp_*
-    报 "Access is denied"（EPERM/EPERM: operation not permitted）的问题。
+    Windows 上 Vite / electron-vite 写 node_modules\.vite\deps_temp_* 报
+    "Access is denied"（EPERM/EPERM: operation not permitted）时的体检与修复脚本。
+
+.NOTICE
+    ⚠️ 2026-12-08 更正：本项目实际踩到的 `Failed to write to output file ...: Access is denied`
+    真因是 **node_modules 里的 esbuild.exe 带 Low 完整性级别标签**，不是目录权限。
+    先跑 `pnpm fix:integrity`（详见 docs/memory/10_2026-12-08.md），不行再来用这个脚本；
+    本脚本剩下的价值是体检：卷文件系统、只读属性、ACL、占用进程、Defender 设置、同步盘。
+    `-Reinstall`（删 node_modules 重装）已基本无用，重装只会把 pnpm store 里的同一个文件再链回来。
 
 .DESCRIPTION
     按顺序做四件事：

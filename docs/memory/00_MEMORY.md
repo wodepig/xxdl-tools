@@ -68,6 +68,7 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / watermark-man
 
 ## 环境注意
 - **`unset ELECTRON_RUN_AS_NODE && pnpm dev`**（WorkBuddy 会话继承该变量会把 Electron 当纯 Node 跑）。
+- **`pnpm dev` 报 `Error during dependency optimization: Failed to write to output file ... Access is denied`** = `node_modules` 里的原生二进制（`esbuild.exe` 等）被打了 **Low 完整性级别** 标签，Low IL 进程写不了 Medium 项目目录。修：`pnpm fix:integrity`（`icacls <exe> /setintegritylevel medium`，已接入 `predev`/`prebuild`/`postinstall` 自愈，脚本 `scripts/fix-native-integrity.mjs`；node_modules 是 pnpm store 的硬链接，存量用 `pnpm fix:integrity --store` 清）。**别再去改缓存目录或关 sourcemap**（见 `10_2026-12-08.md`）。
 - **`pnpm build:win` 不带任何镜像变量直接跑**（约 1–2 分钟）；加 `ELECTRON_BUILDER_BINARIES_MIRROR` 会绕过本地缓存卡满 10 分钟 `Timeout awaiting 'request'`。缓存：`%LOCALAPPDATA%\electron-builder\Cache`、`%LOCALAPPDATA%\electron\Cache`。若偶发 `connect ETIMEDOUT 20.205.243.166:443`（GitHub 校验抖动），缓存其实齐全，直接 `pnpm exec electron-builder --win` 重试一次即可成功，不要放开镜像。
 - 打包报 `remove %TEMP%\esbuild-<hash>: Access is denied` = Defender 抢锁，非代码问题，已加 `Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\Temp"`。
 - GPU 磁盘缓存报错已在 `main/index.ts` 用 `disk-cache-size=0` + `disable-gpu-cache` 规避，勿删；自动更新依赖 `VITE_UPD_URL`/`VITE_UPD_SLUG`，未配置自动禁用。

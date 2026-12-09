@@ -16,7 +16,7 @@
 
 import { gunzipSync } from 'node:zlib'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, normalize, sep } from 'node:path'
+import { dirname, join, normalize, sep } from 'node:path'
 
 export interface TarEntry {
   /** 条目路径（tar 内记录的原始路径，不 strip） */
@@ -171,6 +171,3 @@ export function extractTgz(tgz: Buffer, destDir: string, strip = 1): number {
 
   return written
 }
-
-/** 是否是绝对路径（外部判断是否可用时复用） */
-export { isAbsolute }
