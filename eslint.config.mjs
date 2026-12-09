@@ -36,5 +36,12 @@ export default defineConfig(
       ]
     }
   },
+  {
+    // scripts/ 下是纯 Node ESM 脚本（.mjs，没有 TS 类型标注），返回类型规则不适用
+    files: ['**/*.mjs'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off'
+    }
+  },
   eslintConfigPrettier
 )
