@@ -6,6 +6,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 
 /** 工具页判断、上次打开上报、导航与固定操作，从 AppLayout.vue 抽出 */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useToolNavigation(markKeepOpen: () => void) {
   const router = useRouter()
   const route = useRoute()
@@ -38,8 +39,16 @@ export function useToolNavigation(markKeepOpen: () => void) {
     markKeepOpen()
     router.push(`/tools/${toolId}`)
   }
-  /** 侧栏分类按钮 → 工具管理页并带上分类筛选 */
+  /** 侧栏分类按钮 → 工具管理页并带上分类筛选；工具页内则右侧打开工具选择面板 */
   function selectCategory(category: string): void {
+    if (route.name === 'tool') {
+      void router.replace({
+        name: 'tool',
+        params: route.params,
+        query: { ...route.query, category }
+      })
+      return
+    }
     router.push({
       name: 'tool-manage',
       query: category && category !== 'all' ? { category } : {}

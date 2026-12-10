@@ -1,0 +1,416 @@
+/* 工具工作区：标签页 / 双栏布局（2026-12-10） */
+
+.tw-workspace {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  background: var(--ds-bg);
+}
+
+/* ——— 顶部模式栏 ——— */
+.tw-topbar {
+  display: flex;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel);
+}
+.tw-topbar-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ds-text-3);
+}
+.tw-count {
+  font-weight: 400;
+  color: var(--ds-text-3);
+  opacity: 0.8;
+}
+.tw-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ds-line);
+  border-radius: 7px;
+  background: var(--ds-panel-2);
+}
+.tw-modes button {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ds-text-3);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.tw-modes button:hover {
+  color: var(--ds-text);
+}
+.tw-modes button.active {
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.tw-badge {
+  display: inline-grid;
+  min-width: 14px;
+  height: 14px;
+  place-items: center;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ——— 双栏主体 ——— */
+.tw-panes {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.tw-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-bg);
+}
+.tw-pane-left {
+  flex: 0 0 auto;
+}
+.tw-pane-right {
+  flex: 1 1 0;
+}
+.tw-pane.is-focused .tw-tabbar {
+  box-shadow: inset 0 -2px 0 var(--ds-accent);
+}
+
+/* ——— 标签栏 ——— */
+.tw-tabbar {
+  display: flex;
+  height: 34px;
+  flex: none;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 6px 0;
+  border-bottom: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel);
+  scrollbar-width: none;
+}
+.tw-tabbar::-webkit-scrollbar {
+  display: none;
+}
+.tw-tab {
+  position: relative;
+  display: flex;
+  max-width: 200px;
+  min-width: 90px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px 0 9px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  color: var(--ds-text-2);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.tw-tab:hover {
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+}
+.tw-tab.active {
+  border-color: var(--ds-line);
+  background: var(--ds-bg);
+  color: var(--ds-text);
+}
+.tw-tab.active::after {
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  left: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ds-accent);
+  content: '';
+}
+.tw-tab-ico {
+  flex: none;
+  color: var(--ds-text-3);
+}
+.tw-tab.active .tw-tab-ico {
+  color: var(--ds-accent);
+}
+.tw-tab-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tw-tab-close {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ds-text-3);
+  cursor: pointer;
+  opacity: 0;
+}
+.tw-tab:hover .tw-tab-close,
+.tw-tab.active .tw-tab-close {
+  opacity: 1;
+}
+.tw-tab-close:hover {
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+}
+.tw-tabbar-empty {
+  align-self: center;
+  padding: 0 8px;
+  color: var(--ds-text-3);
+  font-size: 10.5px;
+}
+
+/* ——— 工具内容：同一 pane 内多标签 v-show，保持实例 ——— */
+.tw-pane-body {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.tw-tool-host {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 24px 28px;
+}
+.tw-workspace.is-split .tw-tool-host {
+  padding: 18px 20px;
+}
+.tw-empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 30px;
+  color: var(--ds-text-3);
+  text-align: center;
+}
+.tw-empty p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.tw-empty-sub {
+  font-size: 11px !important;
+  opacity: 0.75;
+}
+
+/* ——— 分栏分隔条 ——— */
+.tw-splitter {
+  width: 5px;
+  flex: none;
+  cursor: col-resize;
+  background: var(--ds-line-soft);
+  transition: background 0.12s;
+  touch-action: none;
+}
+.tw-splitter:hover,
+body.tw-resizing .tw-splitter {
+  background: var(--ds-accent);
+}
+body.tw-resizing {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+@media (max-width: 1100px) {
+  .tw-tool-host {
+    padding: 18px;
+  }
+  .tw-workspace.is-split .tw-tool-host {
+    padding: 14px;
+  }
+}
+
+/* ——— 右侧工具选择面板（侧栏分类点击） ——— */
+.tw-picker {
+  position: absolute;
+  z-index: 30;
+  top: 32px;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: 316px;
+  max-width: min(316px, 42vw);
+  flex-direction: column;
+  border-left: 1px solid var(--ds-line);
+  background: var(--ds-panel);
+  box-shadow: -10px 0 28px rgba(16, 20, 28, 0.1);
+}
+.tw-picker-head {
+  display: flex;
+  height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--ds-line-soft);
+}
+.tw-picker-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.tw-picker-count {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ds-text-3);
+}
+.tw-picker-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-3);
+  cursor: pointer;
+}
+.tw-picker-close:hover {
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+}
+.tw-picker-search {
+  display: flex;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 10px;
+  padding: 0 8px;
+  border: 1px solid var(--ds-line);
+  border-radius: 8px;
+  background: var(--ds-panel-2);
+  color: var(--ds-text-3);
+}
+.tw-picker-search input {
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--ds-text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.tw-picker-list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 2px 7px 8px;
+}
+.tw-picker-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text);
+  text-align: left;
+  cursor: pointer;
+}
+.tw-picker-item:hover {
+  border-color: var(--ds-line);
+  background: var(--ds-panel-2);
+}
+.tw-picker-ico {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+.tw-picker-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.tw-picker-main b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.tw-picker-main i {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-style: normal;
+  color: var(--ds-text-3);
+}
+.tw-picker-open {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  font-size: 9.5px;
+}
+.tw-picker-arrow {
+  flex: none;
+  color: var(--ds-text-3);
+}
+.tw-picker-empty {
+  padding: 28px 14px;
+  color: var(--ds-text-3);
+  font-size: 12px;
+  text-align: center;
+}
