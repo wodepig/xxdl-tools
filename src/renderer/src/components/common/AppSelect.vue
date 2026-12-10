@@ -353,7 +353,8 @@ watch(
 /* 弹层 */
 .as-panel {
   position: fixed;
-  z-index: 200;
+  /* 必须高于资料弹窗等业务浮层（tk-asset-pop = 210），否则选项会被弹窗盖住点不到 */
+  z-index: 300;
   display: flex;
   flex-direction: column;
   padding: 4px;

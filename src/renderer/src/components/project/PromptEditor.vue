@@ -11,13 +11,20 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { basicSetup } from 'codemirror'
-import { EditorView, keymap, placeholder } from '@codemirror/view'
+import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import { Compartment, EditorState, Prec } from '@codemirror/state'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import {
   autocompletion,
   startCompletion,
+  closeCompletion,
+  completionStatus,
+  moveCompletionSelection,
+  acceptCompletion,
+  setSelectedCompletion,
+  selectedCompletionIndex,
+  type CompletionResult,
   type CompletionSource
 } from '@codemirror/autocomplete'
 import { openSearchPanel } from '@codemirror/search'
@@ -89,7 +96,7 @@ const editorThemeSpec = {
     padding: '12px 0',
     caretColor: 'var(--ds-accent)'
   },
-  '.cm-line': { padding: '0 14px' },
+  '.cm-line': { padding: '0 14px', minHeight: '1.75em' },
   '.cm-gutters': {
     backgroundColor: 'var(--ds-panel-2)',
     color: 'var(--ds-text-3)',
@@ -98,7 +105,13 @@ const editorThemeSpec = {
   },
   '.cm-lineNumbers .cm-gutterElement': {
     padding: '0 8px 0 6px',
-    minWidth: '28px'
+    minWidth: '28px',
+    // 空行也必须有行高，否则某些字体/缩放组合下 gutter 行号会塌成 0 高
+    minHeight: '1.75em',
+    lineHeight: '1.75'
+  },
+  '.cm-lineNumbers .cm-gutterElement:first-child': {
+    minHeight: '0'
   },
   '.cm-foldGutter .cm-gutterElement': { padding: '0 3px' },
   '.cm-activeLineGutter': {
@@ -138,6 +151,12 @@ const editorThemeSpec = {
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     backgroundColor: 'var(--ds-accent-soft)',
     color: 'var(--ds-accent)'
+  },
+  '.cm-tooltip-autocomplete > ul > completion-section': {
+    padding: '5px 10px 3px',
+    color: 'var(--ds-text-3)',
+    fontSize: '10.5px',
+    borderBottom: '1px solid var(--ds-line-soft)'
   },
   '.cm-completionLabel': { color: 'var(--ds-text)' },
   '.cm-completionDetail': {
@@ -205,18 +224,19 @@ const markdownHighlight = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--ds-rose)' }
 ])
 
-// ——— @ 资料提及：复用原搜索评分与插入格式，改为 CM6 原生补全 ———
+// ——— @ 资料提及：把 @ 后的内容当资料库筛选条件（支持多词） ———
 
-const mentionSource: CompletionSource = (context) => {
-  const match = context.matchBefore(/@([^\s@]*)$/)
-  if (!match) return null
-  const from = match.from
-  // 邮箱 / 普通单词中间的 @ 不触发
-  const prev = from > 0 ? context.state.doc.sliceString(from - 1, from) : ''
-  if (prev && /[A-Za-z0-9._-]/.test(prev)) return null
-  const query = match[1] ?? ''
-  const options = props.assets
-    .filter((a) => !a.isArchived && !a.isDeleted)
+const MENTION_QUERY_RE = /@([^\n@]*)$/
+const MENTION_VALID_TEXT = /^@[^\n@]*$/
+
+/**
+ * 用 from/to 之间的 @query 现算补全结果。
+ * 关键：filter:false 时 CM6 不会自己再过滤，也不会重新调用 source；
+ * 必须提供 update，在每次输入/删除后同步重算，@ 后的内容才是真正的筛选条件。
+ */
+function buildMentionResult(from: number, to: number, query: string): CompletionResult {
+  const assets = props.assets.filter((a) => !a.isArchived && !a.isDeleted)
+  const matched = assets
     .map((asset) => ({ asset, score: scoreProjectAsset(asset, query) }))
     .filter((entry) => entry.score > 0)
     .sort(
@@ -225,27 +245,67 @@ const mentionSource: CompletionSource = (context) => {
         a.asset.sortOrder - b.asset.sortOrder ||
         a.asset.id.localeCompare(b.asset.id)
     )
-    .slice(0, 60)
-    .map(({ asset }) => ({
-      label: asset.label,
-      // 详情展示：正文前 40 字 + 分类，便于判断是不是要的那段
-      detail: `${asset.content.trim().slice(0, 40) || '（空正文）'} · ${ASSET_CATEGORY_LABELS[asset.category]}`,
-      // 用函数形式 apply：插入正文并通知父级累加该资料的使用热度
-      apply: (view, _completion, from, to) => {
-        const text = assetMentionText(asset)
-        view.dispatch({
-          changes: { from, to, insert: text },
-          selection: { anchor: from + text.length },
-          scrollIntoView: true
-        })
-        emit('asset-used', asset.id)
-      },
-      type: 'text' as const
-    }))
-  if (!options.length) return null
-  // from 含 @：选中后整段 `@查询词` 被替换成资料正文，不留孤立的 @
-  // 替换范围从 @ 起：validFor 允许开头的 @；filter:false 关掉 CM6 用 `@xxx` 做默认过滤（我们已按 query 打分）
-  return { from, options, validFor: /^@?[^\s@]*$/, filter: false }
+  const total = matched.length
+  const shown = matched.slice(0, 60)
+  const section = query
+    ? `搜索「${query}」 · ${total} 条${total > shown.length ? `（显示前 ${shown.length}）` : ''}`
+    : `${scopeLabel.value} · ${total} 条${total > shown.length ? `（显示前 ${shown.length}）` : ''}`
+
+  const result: CompletionResult = {
+    from,
+    to,
+    filter: false,
+    options: shown.length
+      ? shown.map(({ asset }) => ({
+          label: asset.label,
+          // 详情展示：正文前 40 字 + 分类，便于判断是不是要的那段
+          detail: `${asset.content.trim().slice(0, 40) || '（空正文）'} · ${ASSET_CATEGORY_LABELS[asset.category]}`,
+          section,
+          // 用函数形式 apply：插入正文并通知父级累加该资料的使用热度
+          apply: (view, _completion, applyFrom, applyTo) => {
+            const text = assetMentionText(asset)
+            view.dispatch({
+              changes: { from: applyFrom, to: applyTo, insert: text },
+              selection: { anchor: applyFrom + text.length },
+              scrollIntoView: true
+            })
+            emit('asset-used', asset.id)
+          },
+          type: 'text' as const
+        }))
+      : [
+          {
+            label: assets.length ? '没有匹配的资料' : `暂无${scopeLabel.value}`,
+            detail: assets.length
+              ? `「${query}」没有命中；换个关键词，或先去资料库添加`
+              : props.scope === 'public'
+                ? '先在资料库添加公共资料，再输入 @ 引用'
+                : '先在项目资料库添加资料，再输入 @ 引用',
+            section,
+            apply: () => {},
+            type: 'text' as const
+          }
+        ],
+    // 输入/删除时同步重算；text 必须是 @ + 查询词，且不能跨行/嵌套 @。
+    update: (current, nextFrom, nextTo, context) => {
+      const text = context.state.sliceDoc(nextFrom, nextTo)
+      if (!MENTION_VALID_TEXT.test(text)) return null
+      const nextQuery = text.slice(1).trim()
+      if (nextQuery === query) return current
+      return buildMentionResult(nextFrom, nextTo, nextQuery)
+    }
+  }
+  return result
+}
+
+const mentionSource: CompletionSource = (context) => {
+  const match = context.matchBefore(MENTION_QUERY_RE)
+  if (!match) return null
+  const from = match.from
+  // 邮箱 / 普通单词中间的 @ 不触发
+  const prev = from > 0 ? context.state.doc.sliceString(from - 1, from) : ''
+  if (prev && /[A-Za-z0-9._-]/.test(prev)) return null
+  return buildMentionResult(from, context.pos, (match[1] ?? '').trim())
 }
 
 // ——— 编辑动作 ———
@@ -272,6 +332,16 @@ function insertText(text: string): void {
   v.dispatch({
     changes: { from: range.from, to: range.to, insert: text },
     selection: { anchor: range.from + text.length },
+    scrollIntoView: true
+  })
+  v.focus()
+}
+/** 全选当前提示词（工具栏按钮/任务行全选共用） */
+function selectAll(): void {
+  const v = view.value
+  if (!v) return
+  v.dispatch({
+    selection: { anchor: 0, head: v.state.doc.length },
     scrollIntoView: true
   })
   v.focus()
@@ -339,7 +409,30 @@ function updateCursor(): void {
   docLength.value = v.state.doc.length
 }
 
+function withCompletion(
+  command: (view: EditorView) => boolean
+): (view: EditorView) => boolean {
+  return (view) => (completionStatus(view.state) === 'active' ? command(view) : false)
+}
+
+/** Tab：补全面板打开时直接选第一条，而不是先移动当前高亮项 */
+function acceptFirstCompletion(view: EditorView): boolean {
+  if (completionStatus(view.state) !== 'active') return false
+  if (selectedCompletionIndex(view.state) !== 0) {
+    view.dispatch({ effects: setSelectedCompletion(0) })
+  }
+  return acceptCompletion(view)
+}
+
 const customKeymap = keymap.of([
+  // @ 补全面板的键盘操作：上下移动 / Enter 确认 / Tab 直接取第一条
+  { key: 'ArrowDown', run: withCompletion(moveCompletionSelection(true)) },
+  { key: 'ArrowUp', run: withCompletion(moveCompletionSelection(false)) },
+  { key: 'PageDown', run: withCompletion(moveCompletionSelection(true, 'page')) },
+  { key: 'PageUp', run: withCompletion(moveCompletionSelection(false, 'page')) },
+  { key: 'Enter', run: withCompletion(acceptCompletion) },
+  { key: 'Tab', run: acceptFirstCompletion },
+  { key: 'Escape', run: withCompletion(closeCompletion) },
   {
     key: 'Mod-s',
     run: () => {
@@ -444,7 +537,7 @@ const extensions = [
   syntaxHighlighting(markdownHighlight),
   indentUnit.of('  '),
   EditorState.tabSize.of(2),
-  placeholderCompartment.of(placeholder(props.placeholder)),
+  placeholderCompartment.of(cmPlaceholder(props.placeholder)),
   readonlyCompartment.of(EditorView.editable.of(!props.readonly)),
   autocompletion({
     override: [mentionSource],
@@ -512,12 +605,12 @@ watch(
   () => props.placeholder,
   (text) => {
     view.value?.dispatch({
-      effects: placeholderCompartment.reconfigure(placeholder(text))
+      effects: placeholderCompartment.reconfigure(cmPlaceholder(text))
     })
   }
 )
 
-defineExpose({ focus, refresh, getView, getSelectionText, insertText })
+defineExpose({ focus, refresh, getView, getSelectionText, insertText, selectAll })
 </script>
 
 <template>
@@ -538,6 +631,7 @@ defineExpose({ focus, refresh, getView, getSelectionText, insertText })
       <button type="button" class="pe-tool" :title="`插入 @，检索${scopeLabel}`" @mousedown.prevent @click="insertMention">@</button>
       <button type="button" class="pe-tool" title="插入快捷短语" @mousedown.prevent @click="emit('openPhrases')">短语</button>
       <button type="button" class="pe-tool" title="查找 / 替换（Ctrl / ⌘ + F）" @mousedown.prevent @click="view && openSearchPanel(view)">查找</button>
+      <button type="button" class="pe-tool" title="全选当前提示词（Ctrl / ⌘ + A）" @mousedown.prevent @click="selectAll">全选</button>
       <span class="pe-tool-spacer" />
       <button
         v-if="showSave"
