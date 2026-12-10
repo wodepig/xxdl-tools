@@ -15,12 +15,18 @@ export interface UserProfile {
   displayName: string
   signature: string
   avatar: string | null
+  /** 左上角工作台品牌名 */
+  workspaceName: string
+  /** 左上角工作台头像；null 时回退 </> logo */
+  workspaceAvatar: string | null
 }
 
 export const DEFAULT_USER_PROFILE: UserProfile = {
   displayName: '本地工作台',
   signature: 'offline · local',
-  avatar: null
+  avatar: null,
+  workspaceName: '工作台',
+  workspaceAvatar: null
 }
 
 export interface AppSettings {

@@ -5,6 +5,8 @@ import { registerAllIpcHandlers } from './ipc'
 import { initDataRoot } from './utils/paths'
 import { initDatabase, closeDatabase } from './db/bootstrap'
 import { getWindowState, saveWindowState } from './db/repositories/windowState'
+import { getAppSettings } from './db/repositories/workbenchConfig'
+import { applyWorkspaceIcon } from './utils/app-icon'
 import type { WindowState } from '../shared/types/workbench'
 import { startHotkeys, stopHotkeys } from './utils/quick-phrase-hotkeys'
 import { startTodoReminders, stopTodoReminders, rescheduleTodoReminders } from './utils/todo-reminders'
@@ -66,6 +68,8 @@ function createWindow(): void {
     }
   }
   const mainWindow = new BrowserWindow(options)
+  // 启动时把数据库里的工作台头像同步到窗口/任务栏；无则保持默认 icon
+  applyWorkspaceIcon(getAppSettings().profile.workspaceAvatar)
 
   // 窗口 bounds 落盘：move/resize 高频，防抖 300ms；close 时强制 flush
   let saveTimer: ReturnType<typeof setTimeout> | null = null

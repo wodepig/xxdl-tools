@@ -1,8 +1,9 @@
 import { ipcMain } from 'electron'
 import type { AppSettings, UserProfile } from '../../shared/types/settings'
-import { SURFACE_TONES } from '../../shared/types/settings'
+import { DEFAULT_USER_PROFILE, SURFACE_TONES } from '../../shared/types/settings'
 import { getAppSettings, setAppSettings } from '../db/repositories/workbenchConfig'
 import { rescheduleTodoReminders } from '../utils/todo-reminders'
+import { applyWorkspaceIcon } from '../utils/app-icon'
 
 /**
  * 应用设置。
@@ -26,24 +27,31 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v)
 }
 
+function sanitizeAvatar(raw: unknown): string | null | undefined {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw !== 'string' || raw.length > AVATAR_MAX || !AVATAR_RE.test(raw)) return undefined
+  return raw
+}
+
 function sanitizeProfile(raw: unknown): UserProfile | null {
   if (!isObj(raw)) return null
   const displayName = typeof raw.displayName === 'string' ? raw.displayName.trim() : ''
   if (!displayName || displayName.length > PROFILE_NAME_MAX) return null
   const signature = typeof raw.signature === 'string' ? raw.signature.trim() : ''
   if (signature.length > PROFILE_SIGNATURE_MAX) return null
-  let avatar: string | null = null
-  if (raw.avatar !== undefined && raw.avatar !== null) {
-    if (
-      typeof raw.avatar !== 'string' ||
-      raw.avatar.length > AVATAR_MAX ||
-      !AVATAR_RE.test(raw.avatar)
-    ) {
-      return null
-    }
-    avatar = raw.avatar
-  }
-  return { displayName, signature, avatar }
+  const avatar = sanitizeAvatar(raw.avatar)
+  if (avatar === undefined) return null
+  // 老 profile 没有工作台字段时补默认，避免升级后保存被拒
+  const workspaceName =
+    raw.workspaceName === undefined
+      ? DEFAULT_USER_PROFILE.workspaceName
+      : typeof raw.workspaceName === 'string'
+        ? raw.workspaceName.trim()
+        : ''
+  if (!workspaceName || workspaceName.length > PROFILE_NAME_MAX) return null
+  const workspaceAvatar = sanitizeAvatar(raw.workspaceAvatar)
+  if (workspaceAvatar === undefined) return null
+  return { displayName, signature, avatar, workspaceName, workspaceAvatar }
 }
 
 function sanitize(partial: unknown): Partial<AppSettings> | null {
@@ -122,7 +130,12 @@ export function registerSettingsHandlers(): void {
   ipcMain.handle('settings:set', (_event, partial: unknown): void => {
     const safe = sanitize(partial)
     if (safe && Object.keys(safe).length > 0) {
+      const before = getAppSettings()
       setAppSettings(safe)
+      // 工作台头像变化时同步窗口/任务栏图标；只在变化时调用，避免其它设置反复重置图标
+      if (safe.profile && safe.profile.workspaceAvatar !== before.profile.workspaceAvatar) {
+        applyWorkspaceIcon(safe.profile.workspaceAvatar)
+      }
       // 提醒开关可能刚被改：立即按新设置重排（开启时马上补一次到期检查）
       if ('todoReminders' in safe) rescheduleTodoReminders()
     }

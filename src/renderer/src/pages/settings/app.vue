@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global __APP_VERSION__ */
 /** 应用设置：主题、数据目录、数据管理与版本信息。菜单 / 分类 / 布局在「设置」子菜单中维护。 */
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -12,6 +13,7 @@ import AppearanceSettings from '../../components/settings/AppearanceSettings.vue
 const settingsStore = useSettingsStore()
 const workbench = useWorkbenchStore()
 const { notify } = useToast()
+const appVersion = __APP_VERSION__
 const clearingData = ref(false)
 const clearDone = ref(false)
 const dataDir = ref('')
@@ -350,7 +352,7 @@ onUnmounted(() => {
         borderColor: 'var(--border)',
         color: 'var(--text-secondary)'
       }">
-        <p>工作台 v1.0.11</p>
+        <p>工作台 v{{ appVersion }}</p>
         <p class="mt-2">个人工作台 · 工具集合</p>
 
         <div class="flex items-center justify-between mt-4 pt-4 border-t" :style="{ borderColor: 'var(--border)' }">

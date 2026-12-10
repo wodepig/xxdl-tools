@@ -4,6 +4,8 @@ import { getDataRootDir, chooseDataRoot, isDataRootConfigured } from '../utils/p
 import { refreshHotkeys } from '../utils/quick-phrase-hotkeys'
 import { cancelFfmpegDownload } from '../utils/ffmpeg-manager'
 import { switchDatabase } from '../db/bootstrap'
+import { getAppSettings } from '../db/repositories/workbenchConfig'
+import { applyWorkspaceIcon } from '../utils/app-icon'
 import { mlog, resetLoggerCache } from '../utils/logger'
 
 /**
@@ -51,6 +53,8 @@ export function registerDataHandlers(): void {
     resetLoggerCache() // logger.ts 的 logFile 是进程内缓存
     cancelFfmpegDownload() // 正在下载的 ffmpeg 属于旧目录，取消掉
     refreshHotkeys() // 快捷短语配置来自新库，重新注册
+    // 新库的工作台头像可能不同，同步任务栏图标
+    applyWorkspaceIcon(getAppSettings().profile.workspaceAvatar)
     mlog('data', `数据目录已切换到 ${next}，数据库 / 日志 / 快捷键均已刷新`)
     return next
   })

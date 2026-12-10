@@ -1,12 +1,19 @@
+import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 
+const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf-8')) as { version: string }
+
 export default defineConfig({
   main: {},
   preload: {},
   renderer: {
+    // 版本号唯一真源：package.json；改版本后重新构建即可同步左上角/设置页
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version)
+    },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),
