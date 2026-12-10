@@ -91,6 +91,85 @@ timestamp / json-formatter / har-viewer / base64 / yingdao-study / watermark-man
 - 重置：`resetAppearance()` 只重置 theme/accent/surface，保留个人资料。
 - 头像：`utils/avatar.ts` 用 FileReader→Image→Canvas 256×256 JPEG；CSP 只允许 `data:` 图片，不能用 blob:。
 
+## 任务类型与点选表单（2026-12-09）
+
+- `project_task.kind` 固定枚举：`task/feature/bug/improvement/tech`（普通任务/功能/Bug/增强/技术）；新库 CHECK，老库 `ensureColumn` 默认 `task`；`ProjectTask/Draft.kind` 必填，所有转换入口默认 `task`。
+- 任务类型与模块正交：模块是功能域；提示词 `type` 是“提示词变更类型”，不要混用。
+- 点选组件 `components/project/TaskChips.vue`：支持 string/number（优先级 0..3）、icon/color、disabled、wrap、aria-pressed；新表单类型/优先级/模块都用它。
+- 项目详情 `DetailList` 新建表单：描述 textarea + 类型/优先级/模块 chips + 状态下拉；任务页新建/编辑弹窗同构；TaskWorkbench 编辑弹窗补类型/模块 chips。
+- 展示/筛选：任务列表、项目列表、看板、任务头都带类型 badge；任务页和项目详情有类型筛选；`taskKindTone` 用 `pf-tone-*`。
+- `pd-badge` 改为 inline-flex（图标），任务页需要引入 `detail.css` 才有徽标样式。
+
+## 提示词选中浮层修复（2026-12-10）
+
+- `desk.css` 中段混入 U+FEFF 会让 CSS 解析器丢弃其后的规则；`.tk-sel-actions` 因此失去 `position:fixed/display:flex/z-index`，Teleport 浮层退回文档流躺在页面底部，表现为“选中后不弹菜单”。
+- 已清除 `desk.css` 的 U+FEFF（文件里 2 个，其中一个是行首 BOM）；`detail.css` 开头的 U+FEFF 是正常 BOM，不要误删。
+- 浮层按钮改为「插入 ↑ N / 加入资料库」；宽度估算 170。
+- `AppSelect .as-panel` 的 z-index 必须高于业务浮层：资料弹窗 `.tk-asset-pop` 是 210、行内菜单 220，所以 `.as-panel` 用 300；否则下拉能渲染但被弹窗盖住点不到。
+- 新增/编辑 CSS 后扫一遍 U+FEFF；中段脏字符很难用肉眼发现。
+
+## 提示词 @ 补全（2026-12-10）
+
+- CM6 `autocompletion` 在 `defaultKeymap:false` 下必须自带补全 keymap：↑/↓/PageUp/PageDown/Enter，全部用 `completionStatus(state)==='active'` 守卫，避免拦截普通编辑键。
+- Tab 选第一条：先 `view.dispatch({effects: setSelectedCompletion(0)})`，再 `acceptCompletion`；否则只会确认当前高亮项。
+- 无资料时 `CompletionSource` 不要返回 `null`（会静默关闭面板）；返回一条信息项（label「暂无本项目资料」/「没有匹配的资料」，detail 提示去资料库，apply 空操作），面板位置最贴近输入。
+- 验证时注意草稿：旧 `prompt-draft:<taskId>` 会保留上一次的 `@`，测试前清 localStorage 才能确认替换范围干净。
+
+## @ 资料库筛选查询（2026-12-10）
+
+- `@` 后到行尾（允许空格，遇换行/下一个 @ 停止）作为 query，交给 `scoreProjectAsset` 搜索名称/正文/备注/分类；多词 AND。
+- **CM6 关键约束**：`filter:false` 不能配 `validFor`。否则输入后 CM6 认为旧结果仍有效、不重新调用 source，列表永远是空 query 的全量结果。应给 `CompletionResult.update` 同步重算 options + section。
+- 结果用 `<completion-section>` 显示 `搜索「query」 · N 条` / `本项目资料 · N 条`；超过 60 条标注“显示前 60”。
+- Esc 关闭面板并保留 `@query`；↑↓/PageUp/PageDown/Enter/Tab 保留。
+- 允许空格后，未选中需 Esc 结束补全。
+
+## 提示词行复制（2026-12-10）
+
+- `.tk-rec-acts` 默认 opacity 0 会让展开/复制不可发现；高频操作改为常显，更多菜单仍保留低频操作。
+- 菜单项模板里不能先 `closeMenu()` 再读 `menuEntry.content`：关闭会把 ref 置空，表达式抛空指针，表现为“点复制没反应”。先捕获 entry，再关菜单，再复制。
+- 剪贴板不要只依赖 `navigator.clipboard`（Electron 下可能 resolve 但不写系统剪贴板）。preload 暴露 `api.copyText` 调 Electron `clipboard.writeText`，再降级 navigator / execCommand。
+- 测试剪贴板用主进程 `clipboard.readText()` 验证，不要只看 toast。
+
+## 工作台品牌与版本更新（2026-12-10）
+
+- 左上角工作台品牌与左下角个人身份分开：`workspaceName/workspaceAvatar` vs `displayName/signature/avatar`；都存 `app_settings.profile`，老库深合并补默认。
+- 版本号唯一真源 `package.json.version`，由 `electron.vite.config.ts` 读取后 define `__APP_VERSION__`；左上角、设置页关于、资料预览共用。改版本必须重新构建。
+- 版本号是 button（品牌块 `-webkit-app-region: drag`，按钮必须 no-drag）；点击走 `useUpdateCheck` → 既有 `update:check`；有更新交给 `UpdateDialog`，无更新/错误/超时用 toast。
+- `useUpdateCheck` 用模块级 checking 防连点，监听器是一次性并在结束/30s 超时后清理。
+
+## 头像存储与任务栏图标（2026-12-10）
+
+- 工作台/个人头像都存 `workbench_config.app_settings.profile`（`workspaceAvatar` / `avatar`），是 data URL，不是文件；随当前 workbench.db。
+- 工作台头像变化通过 `src/main/utils/app-icon.ts` 的 `nativeImage.createFromDataURL` + `BrowserWindow.setIcon` 同步窗口/任务栏；null 回退 `resources/icon.png`。
+- 接入点：启动创建窗口、`settings:set` 比较 workspaceAvatar 变化、切换数据目录后。个人头像不驱动任务栏。
+- Windows：运行中窗口可实时更新；固定到任务栏/开始菜单的快捷方式图标来自安装包资源，运行时通常不改，需取消固定重固定或重新打包。
+
+## 提示词编辑空行行号（2026-12-10）
+
+- CodeMirror 每个逻辑行都会生成行号；本次 8 行含 3 空行的测试中 DOM 行号 1..8 均在，高度 22.75 对齐。
+- 防“特定字体/缩放/首次测量时空行 gutter 高度塌陷”：PromptEditor 主题给 `.cm-line` 和 `.cm-lineNumbers .cm-gutterElement` 加 `min-height:1.75em`、`line-height:1.75`；首个 0 高 spacer 保持 min-height 0。
+- 行内编辑从菜单打开时，`nextTick` 聚焦后补一次 `refresh()`（requestMeasure），避免同帧挂载测量不完整。
+
+## 提示词全选作用域（2026-12-10）
+
+- 展开提示词后 Ctrl+A 会默认选整页：在 TaskWorkbench document keydown 里按优先级处理 Ctrl/Cmd+A：输入控件/`.cm-editor` 放行 → editing → expanded → recordOpen → 默认。
+- 展开内容选中用 Range + Selection 选 `.tk-full[data-entry]`；PromptEditor 暴露 `selectAll()` 给工具栏/行内按钮。
+- `.tk-full` 加 `tabindex=0` 与 focus-visible；行内「全选」只在展开/编辑时显示。
+
+## 工具页面多开（2026-12-10）
+
+- `/tools/:id` 现在由 `ToolWorkspace` 承载：标签页/双栏两模式；标签/active/焦点栏/分栏比例存 localStorage `xxdl-tools:tool-workspace:v1`，恢复时按 enabled 清理。
+- 同一工具只一个标签；标签页模式下右栏隐藏但保持挂载（v-show），状态不丢；侧栏打开隐藏右栏工具会自动切分栏。
+- `ToolPane` 每标签用 `v-show` 宿主并首激活才动态 import；`toolComponents.ts` 用 `import.meta.glob` 缓存定义。
+- 路由表示焦点栏 active 工具；标签/焦点切换用 `router.replace`，侧栏打开仍 `router.push`；全关回首页。
+- 工具图标可能不存在（如 JSON 的 braces），`heroicons.ts` 检查后回退 wrench，避免标签出现 `?`。
+
+## 分类点击右侧工具列表（2026-12-10）
+
+- 工具页侧栏分类点击不再跳工具管理，而是 `router.replace('/tools/id?category=xxx')`；`ToolWorkspace` watch query 打开右侧 `ToolPicker`。
+- ToolPicker 覆盖式抽屉：分类工具列表/搜索/已开角标；点工具 `router.push('/tools/id')` 清 query 并关闭；关闭按钮删 category query。
+- 工具管理页的分类筛选仍走原 `tool-manage` 路由。
+
 ## 水印预设三条不变量
 - 预设可带 `items:{type,content}[]`（≤8 组），**`type`/`content` 是首项镜像**，`finalizeWatermarkPreset()` 同步；读取侧一律 `normalizeWatermarkItems()`（缺 items 退化单项，老数据零迁移）。
 - 多组只在 `position==='tile'` 生效，逐行循环、行高/步长按当行尺寸算、跨行不对齐；非平铺只画第 1 组。
