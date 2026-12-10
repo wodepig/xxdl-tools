@@ -15,6 +15,8 @@ import type { LocationQueryRaw } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useLeadStore } from '../../stores/leadStore'
 import type { LeadStatus } from '../../../../shared/types/lead'
+import { TASK_KINDS, TASK_KIND_LABELS } from '../../../../shared/types/project'
+import type { TaskKind } from '../../../../shared/types/project'
 import TaskWorkbench from './TaskWorkbench.vue'
 import DetailHead from './detail/DetailHead.vue'
 import DetailKpi from './detail/DetailKpi.vue'
@@ -64,6 +66,11 @@ const taskView = ref<'board' | 'list'>('board')
 /** 筛选（由右侧栏图表点击带入） */
 const statusFilter = ref<'' | 'pending' | 'in_progress' | 'completed'>('')
 const moduleFilter = ref('')
+const kindFilter = ref<'' | TaskKind>('')
+const kindOptions = computed(() => [
+  { value: '', label: '全部类型' },
+  ...TASK_KINDS.map((k) => ({ value: k, label: TASK_KIND_LABELS[k] }))
+])
 
 /** 子组件实例：供「＋ 新建」直接打开对应表单 */
 const listRef = ref<InstanceType<typeof DetailList> | null>(null)
@@ -76,6 +83,7 @@ function setTab(key: TabKey): void {
   if (key !== 'task') {
     statusFilter.value = ''
     moduleFilter.value = ''
+    kindFilter.value = ''
   }
 
 }
@@ -117,6 +125,7 @@ const filteredTasks = computed(() =>
   tasks.value.filter((t) => {
     if (statusFilter.value && t.status !== statusFilter.value) return false
     if (moduleFilter.value && t.moduleId !== moduleFilter.value) return false
+    if (kindFilter.value && t.kind !== kindFilter.value) return false
     return true
   })
 )
@@ -356,6 +365,13 @@ watch(projView, (v) => {
         <button class="pd-chip sm" :class="{ active: statusFilter === 'pending' }" @click="statusFilter = 'pending'">待办</button>
         <button class="pd-chip sm" :class="{ active: statusFilter === 'in_progress' }" @click="statusFilter = 'in_progress'">进行中</button>
         <button class="pd-chip sm" :class="{ active: statusFilter === 'completed' }" @click="statusFilter = 'completed'">已完成</button>
+        <AppSelect
+          v-model="kindFilter"
+          :options="kindOptions"
+          size="sm"
+          class="!w-[112px]"
+          aria-label="按任务类型筛选"
+        />
         <AppSelect
           v-model="moduleFilter"
           :options="moduleOptions"

@@ -1,8 +1,14 @@
-import { contextBridge } from 'electron'
+import { contextBridge, clipboard } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 // Custom APIs for renderer
-const api = {}
+const api = {
+  /** 写系统剪贴板；Electron 主进程路径，不依赖 navigator.clipboard 的权限/焦点状态 */
+  copyText: (text: string): boolean => {
+    clipboard.writeText(text)
+    return true
+  }
+}
 
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise

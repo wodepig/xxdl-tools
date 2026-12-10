@@ -54,6 +54,26 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
   3: '高'
 }
 
+/** 任务类型：固定枚举，与状态/优先级/模块正交 */
+export const TASK_KINDS = ['task', 'feature', 'bug', 'improvement', 'tech'] as const
+export type TaskKind = (typeof TASK_KINDS)[number]
+
+export const TASK_KIND_LABELS: Record<TaskKind, string> = {
+  task: '普通任务',
+  feature: '功能',
+  bug: 'Bug',
+  improvement: '增强',
+  tech: '技术'
+}
+
+export const TASK_KIND_ICONS: Record<TaskKind, string> = {
+  task: 'i-heroicons-clipboard-document-list',
+  feature: 'i-heroicons-sparkles',
+  bug: 'i-heroicons-bug-ant',
+  improvement: 'i-heroicons-arrow-trending-up',
+  tech: 'i-heroicons-wrench-screwdriver'
+}
+
 export const CHANGE_TYPES = [
   'bug_fix',
   'requirement',
@@ -128,6 +148,8 @@ export interface ProjectTask extends ProjectTimeFields, ProjectFlags {
   seq: number
   title: string
   description: string
+  /** 任务类型：普通任务 / 功能 / Bug / 增强 / 技术 */
+  kind: TaskKind
   status: WorkStatus
   priority: Priority
   progress: number
@@ -226,6 +248,7 @@ export interface ProjectTaskDraft {
   moduleId: string | null
   title: string
   description: string
+  kind: TaskKind
   status: WorkStatus
   priority: Priority
   progress: number

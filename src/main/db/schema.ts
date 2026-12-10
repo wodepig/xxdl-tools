@@ -180,6 +180,8 @@ CREATE TABLE IF NOT EXISTS project_task (
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0,1)),
   archived_at INTEGER,
   module_id TEXT,
+  kind TEXT NOT NULL DEFAULT 'task'
+    CHECK (kind IN ('task','feature','bug','improvement','tech')),
   is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
   deleted_at INTEGER,
   created_at INTEGER NOT NULL,
@@ -604,6 +606,8 @@ export function ensureSchema(): void {
     }
   }
   ensureColumn('project_task', 'module_id', 'TEXT')
+  // 任务类型（2026-12-09）：老任务默认普通任务；CHECK 只在新库建表时生效
+  ensureColumn('project_task', 'kind', "TEXT NOT NULL DEFAULT 'task'")
   // 索引必须晚于补列：老库的 project_task 原本没有 module_id
   db.exec(`CREATE INDEX IF NOT EXISTS idx_project_task_module
     ON project_task (module_id, sort_order, id)`)

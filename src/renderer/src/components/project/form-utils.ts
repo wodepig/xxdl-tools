@@ -7,12 +7,15 @@ import {
   WORK_STATUS_LABELS,
   PRIORITIES,
   PRIORITY_LABELS,
+  TASK_KINDS,
+  TASK_KIND_LABELS,
+  TASK_KIND_ICONS,
   CHANGE_TYPES,
   CHANGE_TYPE_LABELS,
   ASSET_CATEGORIES,
   ASSET_CATEGORY_LABELS
 } from '../../../../shared/types/project'
-import type { ProjectAsset, ProjectStatus, WorkStatus, Priority } from '../../../../shared/types/project'
+import type { ProjectAsset, ProjectStatus, WorkStatus, Priority, TaskKind } from '../../../../shared/types/project'
 
 /** 表单共用的常量选项与日期转换，避免在多个 .vue 里重复写映射 */
 
@@ -22,6 +25,19 @@ export const WORK_STATUS_OPTIONS = WORK_STATUSES.map((v) => ({ value: v, label: 
 export const PRIORITY_OPTIONS = PRIORITIES.map((v) => ({ value: String(v), label: PRIORITY_LABELS[v] }))
 /** 表单里 priority 是 number，而 PRIORITY_OPTIONS 的 value 是 string；给自研下拉用这一份 */
 export const PRIORITY_SELECT_OPTIONS = PRIORITIES.map((v) => ({ value: v as number, label: PRIORITY_LABELS[v] }))
+/** 任务类型点选：图标 + 文案 */
+export const TASK_KIND_OPTIONS = TASK_KINDS.map((v) => ({
+  value: v,
+  label: TASK_KIND_LABELS[v],
+  icon: TASK_KIND_ICONS[v]
+}))
+/** 优先级点选：色点 + 文案 */
+export const PRIORITY_CHIP_OPTIONS = PRIORITIES.map((v) => ({
+  value: v as number,
+  label: PRIORITY_LABELS[v],
+  color:
+    v === 3 ? 'var(--ds-rose)' : v === 2 ? 'var(--ds-amber)' : v === 1 ? 'var(--ds-sky)' : 'var(--ds-text-3)'
+}))
 export const CHANGE_TYPE_OPTIONS = CHANGE_TYPES.map((v) => ({ value: v, label: CHANGE_TYPE_LABELS[v] }))
 export const ASSET_CATEGORY_OPTIONS = ASSET_CATEGORIES.map((v) => ({
   value: v,
@@ -102,6 +118,22 @@ export function priorityTone(p: Priority): string {
       return 'pf-tone-neutral'
     default:
       return 'pf-tone-muted'
+  }
+}
+
+/** 任务类型 → 语义色类名（与状态/优先级同一套 pf-tone-*） */
+export function taskKindTone(k: TaskKind): string {
+  switch (k) {
+    case 'bug':
+      return 'pf-tone-danger'
+    case 'feature':
+      return 'pf-tone-info'
+    case 'improvement':
+      return 'pf-tone-warning'
+    case 'tech':
+      return 'pf-tone-muted'
+    default:
+      return 'pf-tone-neutral'
   }
 }
 

@@ -16,24 +16,31 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useToast } from '../../composables/useToast'
 import ProjectModal from '../../components/project/ProjectModal.vue'
 import TaskWorkbench from '../../components/project/TaskWorkbench.vue'
+import TaskChips from '../../components/project/TaskChips.vue'
 import {
   WORK_STATUS_OPTIONS,
-  PRIORITY_SELECT_OPTIONS,
+  TASK_KIND_OPTIONS,
+  PRIORITY_CHIP_OPTIONS,
   dateInputToTs,
-  formatDate
+  formatDate,
+  taskKindTone
 } from '../../components/project/form-utils'
 import {
   WORK_STATUS_LABELS,
-  PRIORITY_LABELS
+  PRIORITY_LABELS,
+  TASK_KIND_LABELS,
+  TASK_KIND_ICONS
 } from '../../../../shared/types/project'
 import type {
   ProjectTask,
   ProjectTaskDraft,
   WorkStatus,
-  Priority
+  Priority,
+  TaskKind
 } from '../../../../shared/types/project'
 import '../../assets/desk.css'
 import '../../assets/project.css'
+import '../../assets/detail.css'
 
 const route = useRoute()
 const router = useRouter()
@@ -82,9 +89,14 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'high', label: '高优先级' }
 ]
 const filter = ref<FilterKey>('all')
+const kindFilter = ref<'all' | TaskKind>('all')
 const projectFilter = ref('')
 const moduleFilter = ref('')
 const search = ref('')
+const kindFilterOptions = [
+  { value: 'all', label: '全部类型' },
+  ...TASK_KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label }))
+]
 /** 模块筛选跟随项目筛选：未选具体项目时禁用（跨项目模块重名会误导） */
 const moduleFilterOptions = computed(() => {
   const pid = projectFilter.value && projectFilter.value !== '__unbound__' ? projectFilter.value : null
@@ -111,6 +123,7 @@ const rows = computed<ProjectTask[]>(() => {
   const arr = allowedTasks.value.filter((t) => {
     if (filter.value === 'high' && t.priority !== 3) return false
     if (filter.value !== 'all' && filter.value !== 'high' && t.status !== filter.value) return false
+    if (kindFilter.value !== 'all' && t.kind !== kindFilter.value) return false
     if (projectFilter.value === '__unbound__' && t.projectId !== null) return false
     if (projectFilter.value && projectFilter.value !== '__unbound__' && t.projectId !== projectFilter.value)
       return false
@@ -154,6 +167,7 @@ async function toggleDone(t: ProjectTask): Promise<void> {
     moduleId: t.moduleId,
     title: t.title,
     description: t.description,
+    kind: t.kind,
     status: next,
     priority: t.priority,
     progress: t.progress,
@@ -174,6 +188,7 @@ const saving = ref(false)
 const form = reactive({
   title: '',
   description: '',
+  kind: 'task' as TaskKind,
   projectId: '',
   moduleId: '',
   status: 'pending' as WorkStatus,
@@ -194,10 +209,21 @@ watch(
     form.moduleId = ''
   }
 )
+
+function setKind(value: string | number): void {
+  form.kind = String(value) as TaskKind
+}
+function setPriority(value: string | number): void {
+  form.priority = Number(value) as Priority
+}
+function setModule(value: string | number): void {
+  form.moduleId = String(value)
+}
 function startCreate(): void {
   Object.assign(form, {
     title: '',
     description: '',
+    kind: 'task',
     projectId: '',
     moduleId: '',
     status: 'pending',
@@ -215,6 +241,7 @@ async function submit(): Promise<void> {
       moduleId: form.moduleId || null,
       title: form.title.trim(),
       description: form.description,
+      kind: form.kind,
       status: form.status,
       priority: form.priority,
       progress: 0,
@@ -267,6 +294,13 @@ async function submit(): Promise<void> {
       </div>
       <div class="tk-toolbar-right">
         <AppSelect
+          v-model="kindFilter"
+          :options="kindFilterOptions"
+          size="sm"
+          class="!w-[116px]"
+          title="按任务类型筛选"
+        />
+        <AppSelect
           v-model="projectFilter"
           :options="projectOptions"
           size="sm"
@@ -300,6 +334,9 @@ async function submit(): Promise<void> {
           <div class="tk-task-title"><span class="tk-seq">#{{ t.seq }}</span>{{ t.title }}</div>
           <div class="tk-task-desc">{{ t.description || '暂无描述' }}</div>
           <div class="tk-task-sub">
+            <span class="pd-badge sm" :class="taskKindTone(t.kind)">
+              <UIcon :name="TASK_KIND_ICONS[t.kind]" :size="11" />{{ TASK_KIND_LABELS[t.kind] }}
+            </span>
             <span><UIcon name="i-heroicons-folder" :size="12" />{{ projectName(t.projectId) }}</span>
             <span class="tk-prio" :class="PRIO_CLASS[t.priority]">{{ PRIORITY_LABELS[t.priority] }}优先级</span>
             <span><UIcon name="i-heroicons-clock" :size="12" />{{ formatDate(t.endAt) }}</span>
@@ -321,7 +358,7 @@ async function submit(): Promise<void> {
         <span class="tk-badge" :class="'tk-s-' + t.status">{{ WORK_STATUS_LABELS[t.status] }}</span>
       </div>
       <div v-if="!rows.length" class="tk-empty" style="padding: 40px 14px">
-        {{ search || filter !== 'all' || projectFilter || moduleFilter ? '没有符合条件的任务' : '还没有任务' }}
+        {{ search || filter !== 'all' || kindFilter !== 'all' || projectFilter || moduleFilter ? '没有符合条件的任务' : '还没有任务' }}
       </div>
     </div>
 
@@ -333,7 +370,7 @@ async function submit(): Promise<void> {
         </div>
         <div class="tk-field">
           <label>描述</label>
-          <textarea v-model="form.description" class="tk-textarea" rows="2" />
+          <textarea v-model="form.description" class="tk-textarea" rows="3" placeholder="任务描述 / 验收标准 / 备注…" />
         </div>
         <div class="tk-form-row">
           <div class="tk-field">
@@ -341,28 +378,42 @@ async function submit(): Promise<void> {
             <AppSelect v-model="form.projectId" :options="formProjectOptions" />
           </div>
           <div class="tk-field">
-            <label>模块（可选）</label>
-            <AppSelect
-              v-model="form.moduleId"
-              :options="formModuleOptions"
-              :disabled="!form.projectId"
-              placeholder="不归属模块"
-            />
-          </div>
-        </div>
-        <div class="tk-form-row">
-          <div class="tk-field">
             <label>状态</label>
             <AppSelect v-model="form.status" :options="WORK_STATUS_OPTIONS" />
           </div>
-          <div class="tk-field">
-            <label>优先级</label>
-            <AppSelect v-model="form.priority" :options="PRIORITY_SELECT_OPTIONS" />
-          </div>
-          <div class="tk-field">
-            <label>截止日期</label>
-            <input v-model="form.endAt" type="date" class="tk-input" />
-          </div>
+        </div>
+        <div class="tk-field">
+          <label>任务类型</label>
+          <TaskChips
+            :model-value="form.kind"
+            :options="TASK_KIND_OPTIONS"
+            aria-label="任务类型"
+            @update:model-value="setKind"
+          />
+        </div>
+        <div class="tk-field">
+          <label>优先级</label>
+          <TaskChips
+            :model-value="form.priority"
+            :options="PRIORITY_CHIP_OPTIONS"
+            aria-label="优先级"
+            @update:model-value="setPriority"
+          />
+        </div>
+        <div class="tk-field">
+          <label>截止日期</label>
+          <input v-model="form.endAt" type="date" class="tk-input" />
+        </div>
+        <div class="tk-field">
+          <label>模块（可选）</label>
+          <TaskChips
+            :model-value="form.moduleId"
+            :options="formModuleOptions"
+            :disabled="!form.projectId"
+            aria-label="归属模块"
+            @update:model-value="setModule"
+          />
+          <p v-if="!form.projectId" class="tk-field-hint">先选择所属项目，再选择模块。</p>
         </div>
       </div>
       <template #footer>

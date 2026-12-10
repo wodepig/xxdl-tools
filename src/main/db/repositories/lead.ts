@@ -252,6 +252,7 @@ export function convertLead(id: string): LeadConvertResult {
       moduleId: null,
       title: lead.title,
       description: lead.note,
+      kind: 'task',
       status: 'pending',
       priority: LEAD_PRIORITY_TO_TASK[lead.priority],
       progress: 0,

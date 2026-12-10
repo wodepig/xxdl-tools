@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** 项目详情「看板」Tab：待办 / 进行中 / 已完成 三列任务卡（只读分组，无新增入口） */
 import { computed } from 'vue'
-import { formatDate } from '../form-utils'
-import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
+import { formatDate, taskKindTone } from '../form-utils'
+import { WORK_STATUS_LABELS, PRIORITY_LABELS, TASK_KIND_LABELS, TASK_KIND_ICONS } from '../../../../../shared/types/project'
 import type { ProjectTask, ProjectPrompt, ProjectModule, WorkStatus } from '../../../../../shared/types/project'
 
 const props = defineProps<{
@@ -65,6 +65,9 @@ function moduleName(id: string | null): string {
       >
         <div class="t"><span class="pd-seq">#{{ t.seq }}</span>{{ t.title }}</div>
         <div class="sub">
+          <span class="pd-badge sm" :class="taskKindTone(t.kind)">
+            <UIcon :name="TASK_KIND_ICONS[t.kind]" :size="10" />{{ TASK_KIND_LABELS[t.kind] }}
+          </span>
           <span class="pd-badge sm" :class="STATUS_CLASS[t.status]">{{ WORK_STATUS_LABELS[t.status] }}</span>
           <span class="pd-badge sm" :class="PRIO_CLASS[t.priority]">{{ PRIORITY_LABELS[t.priority] }}</span>
           <span class="pd-due">

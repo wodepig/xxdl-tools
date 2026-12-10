@@ -150,6 +150,9 @@
 
 /* ——— 状态 / 优先级 / 来源 徽标 ——— */
 .pd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   font-weight: 600;
   padding: 3px 10px;
@@ -552,6 +555,7 @@
 .pd-form-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .pd-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pd-field > label { font-size: 11.5px; color: var(--ds-text-3); }
+.pd-field-hint { margin: 0; font-size: 11px; color: var(--ds-text-3); }
 .pd-form-card { margin-bottom: 16px; }
 .pd-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .pd-mono { font-family: var(--pd-mono); }
@@ -992,6 +996,7 @@
   flex: 1;
   min-width: 0;
   justify-content: flex-end;
+  flex-wrap: wrap;
 }
 .pd-chip.sm {
   padding: 4px 9px;

@@ -69,6 +69,7 @@ type ProjectRow = BaseRow & {
 type TaskRow = BaseRow & {
   project_id: string | null
   module_id: string | null
+  kind: string
   seq: number
   title: string
   description: string
@@ -232,6 +233,7 @@ function toTask(r: TaskRow): ProjectTask {
     seq: r.seq,
     title: r.title,
     description: r.description,
+    kind: (r.kind as ProjectTask['kind']) || 'task',
     status: r.status as ProjectTask['status'],
     priority: r.priority as ProjectTask['priority'],
     progress: r.progress,
@@ -322,6 +324,7 @@ const TASK_COLUMNS: Readonly<Record<keyof ProjectTaskDraft & string, string>> = 
   moduleId: 'module_id',
   title: 'title',
   description: 'description',
+  kind: 'kind',
   status: 'status',
   priority: 'priority',
   progress: 'progress',
@@ -504,10 +507,10 @@ export function createTask(draft: ProjectTaskDraft): ProjectTask {
   getDb()
     .prepare(
       `INSERT INTO project_task
-       (id, project_id, module_id, title, description, status, priority, progress,
+       (id, project_id, module_id, title, description, kind, status, priority, progress,
         start_at, end_at, actual_start_at, actual_end_at, sort_order, seq,
         is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
@@ -515,6 +518,7 @@ export function createTask(draft: ProjectTaskDraft): ProjectTask {
       draft.moduleId,
       draft.title,
       draft.description,
+      draft.kind,
       draft.status,
       draft.priority,
       draft.progress,

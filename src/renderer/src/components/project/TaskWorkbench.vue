@@ -24,18 +24,27 @@ import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
 import PromptEditor from './PromptEditor.vue'
+import TaskChips from './TaskChips.vue'
 import {
   WORK_STATUS_OPTIONS,
-  PRIORITY_SELECT_OPTIONS,
+  TASK_KIND_OPTIONS,
+  PRIORITY_CHIP_OPTIONS,
   CHANGE_TYPE_OPTIONS,
   ASSET_CATEGORY_OPTIONS,
   tsToDateInput,
   dateInputToTs,
   formatDate,
   formatDateTime,
-  shortId
+  shortId,
+  taskKindTone
 } from './form-utils'
-import { WORK_STATUS_LABELS, PRIORITY_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
+import {
+  WORK_STATUS_LABELS,
+  PRIORITY_LABELS,
+  TASK_KIND_LABELS,
+  TASK_KIND_ICONS,
+  CHANGE_TYPE_LABELS
+} from '../../../../shared/types/project'
 import type {
   ProjectTask,
   ProjectPrompt,
@@ -44,6 +53,7 @@ import type {
   ProjectPromptPatch,
   WorkStatus,
   Priority,
+  TaskKind,
   ChangeType,
   AssetCategory
 } from '../../../../shared/types/project'
@@ -330,6 +340,31 @@ function formatLength(n: number): string {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 }
 
+/** 选中某条提示词的「展开全文」只读内容，避免页面级 Ctrl+A 选中整页 */
+function selectFullEntry(id: string): void {
+  const el = document.querySelector<HTMLElement>(`.tk-full[data-entry="${CSS.escape(id)}"]`)
+  if (!el) return
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(range)
+  el.focus()
+}
+
+/** 行内「全选」：编辑中选编辑器，否则先展开再选中全文 */
+function selectEntry(e: PromptEntry): void {
+  if (editingId.value === e.id) {
+    editEditorRef.value?.selectAll()
+    return
+  }
+  if (expandedId.value !== e.id) {
+    expandedId.value = e.id
+    activeId.value = e.id
+  }
+  void nextTick(() => selectFullEntry(e.id))
+}
+
 // ——— 菜单（头部 ⋯ 与行内 ⋯ 共用一个开关） ———
 
 const openMenu = ref<'head' | string | null>(null)
@@ -557,7 +592,12 @@ function startEditEntry(e: PromptEntry): void {
   expandedId.value = null
   activeId.value = e.id
   Object.assign(editForm, { title: e.title, content: e.content, type: e.type })
-  void nextTick(() => editEditorRef.value?.focus())
+  void nextTick(() => {
+    const ed = editEditorRef.value
+    ed?.focus()
+    // 行内编辑器在收起记录条后的同一帧挂载，补一次测量，避免空行 gutter 行号首次测量异常
+    ed?.refresh()
+  })
 }
 function cancelEditEntry(): void {
   editingId.value = null
@@ -736,7 +776,7 @@ function readSelection(): void {
     selText.value = text
     selVer.value = label
     const rect = range.getBoundingClientRect()
-    const btnW = 104
+    const btnW = 170
     const btnH = 26
     const gap = 8
     let y = rect.top - btnH - gap
@@ -759,6 +799,26 @@ function onDocKeyUp(e: KeyboardEvent): void {
   if (e.key === 'Shift' || e.key.startsWith('Arrow')) readSelection()
 }
 function onGlobalKeydown(e: KeyboardEvent): void {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+    const target = e.target as HTMLElement | null
+    // 输入框 / CodeMirror 内部保留原生全选
+    if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return
+    if (editingId.value) {
+      e.preventDefault()
+      editEditorRef.value?.selectAll()
+      return
+    }
+    if (expandedId.value) {
+      e.preventDefault()
+      selectFullEntry(expandedId.value)
+      return
+    }
+    if (recordOpen.value) {
+      e.preventDefault()
+      recordEditorRef.value?.selectAll()
+      return
+    }
+  }
   if (e.key === 'Escape') {
     if (openMenu.value) closeMenu()
     else if (recordFull.value) recordFull.value = false
@@ -884,14 +944,49 @@ function onRecordKeydown(e: KeyboardEvent): void {
   }
 }
 
+async function writeClipboard(text: string): Promise<boolean> {
+  // Electron preload 直写系统剪贴板：不依赖页面焦点 / user activation / 权限
+  try {
+    if (window.api?.copyText) return window.api.copyText(text)
+  } catch {
+    // 继续走浏览器 API / execCommand 兜底
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // 某些 Electron/权限环境 navigator.clipboard 不可用，走下面的 execCommand 兜底
+  }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.top = '-9999px'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    document.body.removeChild(ta)
+  }
+}
+
 async function copyText(text: string): Promise<void> {
   if (!text) return
-  try {
-    await navigator.clipboard.writeText(text)
-    notify('已复制到剪贴板')
-  } catch {
-    notify('复制失败', 'error')
-  }
+  const ok = await writeClipboard(text)
+  notify(ok ? '已复制到剪贴板' : '复制失败', ok ? 'success' : 'error')
+}
+
+/** 行内「更多 → 复制全文」：先捕获当前行再关菜单，避免 computed/ref 被清空后取不到内容 */
+function copyMenuEntry(entry: PromptEntry | null): void {
+  if (!entry) return
+  closeMenu()
+  void copyText(entry.content)
 }
 
 // ——— 快捷短语桥 ———
@@ -928,6 +1023,8 @@ const statusSaving = ref(false)
 const taskForm = reactive({
   title: '',
   description: '',
+  kind: 'task' as TaskKind,
+  moduleId: '',
   status: 'pending' as WorkStatus,
   priority: 2 as Priority,
   endAt: ''
@@ -939,11 +1036,22 @@ function startEditTask(): void {
   Object.assign(taskForm, {
     title: t.title,
     description: t.description,
+    kind: t.kind,
+    moduleId: t.moduleId ?? '',
     status: t.status,
     priority: t.priority,
     endAt: tsToDateInput(t.endAt)
   })
   taskOpen.value = true
+}
+function setTaskKind(value: string | number): void {
+  taskForm.kind = String(value) as TaskKind
+}
+function setTaskPriority(value: string | number): void {
+  taskForm.priority = Number(value) as Priority
+}
+function setTaskModule(value: string | number): void {
+  taskForm.moduleId = String(value)
 }
 function taskDraftOf(t: ProjectTask, overrides: Partial<ProjectTaskDraft> = {}): ProjectTaskDraft {
   return {
@@ -951,6 +1059,7 @@ function taskDraftOf(t: ProjectTask, overrides: Partial<ProjectTaskDraft> = {}):
     moduleId: t.moduleId,
     title: t.title,
     description: t.description,
+    kind: t.kind,
     status: t.status,
     priority: t.priority,
     progress: t.progress,
@@ -970,6 +1079,8 @@ async function submitTask(): Promise<void> {
     const draft = taskDraftOf(t, {
       title: taskForm.title.trim(),
       description: taskForm.description,
+      kind: taskForm.kind,
+      moduleId: taskForm.moduleId || null,
       status: taskForm.status,
       priority: taskForm.priority,
       endAt: dateInputToTs(taskForm.endAt)
@@ -1051,6 +1162,9 @@ onBeforeUnmount(() => {
             aria-label="归属模块"
             @update:model-value="setModule"
           />
+          <span class="pd-badge sm" :class="taskKindTone(task.kind)">
+            <UIcon :name="TASK_KIND_ICONS[task.kind]" :size="11" />{{ TASK_KIND_LABELS[task.kind] }}
+          </span>
           <span><UIcon name="i-heroicons-flag" :size="13" />优先级 {{ PRIORITY_LABELS[task.priority] }}</span>
           <span><UIcon name="i-heroicons-clock" :size="13" />截止 {{ formatDate(task.endAt) }}</span>
           <span><UIcon name="i-heroicons-document-text" :size="13" />{{ entries.length }} 条提示词</span>
@@ -1217,6 +1331,17 @@ onBeforeUnmount(() => {
                 {{ expandedId === e.id ? '收起' : '展开全文' }}
               </button>
               <button
+                v-if="expandedId === e.id || editingId === e.id"
+                class="tk-btn ghost xs"
+                title="全选当前提示词"
+                @click.stop="selectEntry(e)"
+              >
+                全选
+              </button>
+              <button class="tk-btn ghost xs" title="复制全文" @click.stop="copyText(e.content)">
+                <UIcon name="i-heroicons-clipboard" :size="12" />复制
+              </button>
+              <button
                 class="tk-icon-btn sm tk-menu-trigger"
                 :class="{ active: openMenu === e.id }"
                 title="更多操作"
@@ -1235,6 +1360,8 @@ onBeforeUnmount(() => {
           <div
             v-if="expandedId === e.id && editingId !== e.id"
             class="tk-full"
+            :data-entry="e.id"
+            tabindex="0"
             :data-ver="'#' + e.index"
           >{{ e.content || '（空内容）' }}</div>
 
@@ -1312,19 +1439,42 @@ onBeforeUnmount(() => {
           <label>描述</label>
           <textarea v-model="taskForm.description" class="tk-textarea" rows="2" />
         </div>
+        <div class="tk-field">
+          <label>任务类型</label>
+          <TaskChips
+            :model-value="taskForm.kind"
+            :options="TASK_KIND_OPTIONS"
+            aria-label="任务类型"
+            @update:model-value="setTaskKind"
+          />
+        </div>
         <div class="tk-form-row">
           <div class="tk-field">
             <label>状态</label>
             <AppSelect v-model="taskForm.status" :options="WORK_STATUS_OPTIONS" />
           </div>
           <div class="tk-field">
-            <label>优先级</label>
-            <AppSelect v-model="taskForm.priority" :options="PRIORITY_SELECT_OPTIONS" />
-          </div>
-          <div class="tk-field">
             <label>截止日期</label>
             <input v-model="taskForm.endAt" type="date" class="tk-input" />
           </div>
+        </div>
+        <div class="tk-field">
+          <label>优先级</label>
+          <TaskChips
+            :model-value="taskForm.priority"
+            :options="PRIORITY_CHIP_OPTIONS"
+            aria-label="优先级"
+            @update:model-value="setTaskPriority"
+          />
+        </div>
+        <div class="tk-field">
+          <label>归属模块</label>
+          <TaskChips
+            :model-value="taskForm.moduleId"
+            :options="moduleOptions"
+            aria-label="归属模块"
+            @update:model-value="setTaskModule"
+          />
         </div>
       </div>
       <template #footer>
@@ -1382,7 +1532,7 @@ onBeforeUnmount(() => {
         <button class="tk-menu-item" role="menuitem" @click.stop="insertEntry(menuEntry)">
           <UIcon name="i-heroicons-arrow-up-tray" :size="13" />插入到记录条
         </button>
-        <button class="tk-menu-item" role="menuitem" @click.stop="closeMenu(); copyText(menuEntry.content)">
+        <button class="tk-menu-item" role="menuitem" @click.stop="copyMenuEntry(menuEntry)">
           <UIcon name="i-heroicons-clipboard" :size="13" />复制全文
         </button>
         <button class="tk-menu-item" role="menuitem" @click.stop="startEditEntry(menuEntry)">
@@ -1450,7 +1600,7 @@ onBeforeUnmount(() => {
           @mousedown.prevent
           @click="openSaveAsset"
         >
-          加入资料
+          加入资料库
         </button>
       </div>
     </Teleport>

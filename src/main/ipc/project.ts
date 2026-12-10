@@ -5,6 +5,7 @@ import {
   PROJECT_STATUSES,
   WORK_STATUSES,
   PRIORITIES,
+  TASK_KINDS,
   CHANGE_TYPES,
   ASSET_CATEGORIES,
   PROJECT_VIEWS
@@ -239,6 +240,8 @@ function parseTaskDraft(raw: unknown): ProjectTaskDraft | null {
   if (moduleId === undefined) return null
   const status = oneOf(raw.status, WORK_STATUSES) ? raw.status : undefined
   if (!status) return null
+  const kind = raw.kind === undefined ? 'task' : oneOf(raw.kind, TASK_KINDS) ? raw.kind : null
+  if (!kind) return null
   const priority = isInt(raw.priority) && (PRIORITIES as readonly number[]).includes(raw.priority)
     ? (raw.priority as ProjectTaskDraft['priority'])
     : null
@@ -255,6 +258,7 @@ function parseTaskDraft(raw: unknown): ProjectTaskDraft | null {
     moduleId: moduleId ?? null,
     title,
     description,
+    kind,
     status,
     priority,
     progress,
@@ -288,6 +292,10 @@ function parseTaskPatch(raw: unknown): ProjectTaskPatch | null {
     const t = text(raw.description)
     if (t === null) return null
     patch.description = t
+  }
+  if ('kind' in raw) {
+    if (!oneOf(raw.kind, TASK_KINDS)) return null
+    patch.kind = raw.kind
   }
   if ('status' in raw) {
     if (!oneOf(raw.status, WORK_STATUSES)) return null

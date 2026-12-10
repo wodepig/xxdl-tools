@@ -5,20 +5,22 @@
  * 父组件的概览 / 看板 / 侧栏计数会随之自动更新。
  */
 import { computed, reactive, ref, watch } from 'vue'
-import { formatDate, WORK_STATUS_OPTIONS, PRIORITY_SELECT_OPTIONS } from '../form-utils'
-import { WORK_STATUS_LABELS, PRIORITY_LABELS } from '../../../../../shared/types/project'
+import { formatDate, WORK_STATUS_OPTIONS, TASK_KIND_OPTIONS, PRIORITY_CHIP_OPTIONS, taskKindTone } from '../form-utils'
+import { WORK_STATUS_LABELS, PRIORITY_LABELS, TASK_KIND_LABELS } from '../../../../../shared/types/project'
 import type {
   ProjectTask,
   ProjectPrompt,
   ProjectModule,
   WorkStatus,
   ProjectTaskDraft,
-  Priority
+  Priority,
+  TaskKind
 } from '../../../../../shared/types/project'
 import { ipcClient } from '../../../ipc/client'
 import { useProjectStore } from '../../../stores/projectStore'
 import { useSettingsStore } from '../../../stores/settingsStore'
 import { useToast } from '../../../composables/useToast'
+import TaskChips from '../TaskChips.vue'
 
 const props = defineProps<{
   tasks: ProjectTask[]
@@ -49,8 +51,18 @@ const PRIO_CLASS: Record<number, string> = { 0: 'p-low', 1: 'p-low', 2: 'p-mid',
 
 const moduleOptions = computed(() => [
   { value: '', label: '未归属模块' },
-  ...props.modules.map((m) => ({ value: m.id, label: m.name }))
+  ...props.modules.map((m) => ({ value: m.id, label: m.name, title: m.name }))
 ])
+
+function setKind(value: string | number): void {
+  form.kind = String(value) as TaskKind
+}
+function setPriority(value: string | number): void {
+  form.priority = Number(value) as Priority
+}
+function setModule(value: string | number): void {
+  form.moduleId = String(value)
+}
 
 /** 首页最多展示这么多条，避免任务多了把页面拉成一条长列 */
 const PAGE_SIZE = 20
@@ -79,6 +91,8 @@ watch(
 
 const form = reactive({
   title: '',
+  description: '',
+  kind: 'task' as TaskKind,
   status: 'pending' as WorkStatus,
   priority: 2 as Priority,
   moduleId: ''
@@ -86,6 +100,8 @@ const form = reactive({
 
 function openForm(): void {
   form.title = ''
+  form.description = ''
+  form.kind = 'task'
   form.status = 'pending'
   form.priority = 2
   form.moduleId = ''
@@ -109,7 +125,8 @@ async function submit(): Promise<void> {
       projectId: props.projectId,
       moduleId: form.moduleId || null,
       title,
-      description: '',
+      description: form.description,
+      kind: form.kind,
       status: form.status,
       priority: form.priority,
       progress: 0,
@@ -155,19 +172,48 @@ defineExpose({ openForm })
           <label>任务标题 *</label>
           <input v-model="form.title" class="pd-input" placeholder="任务标题" @keydown.enter.prevent="submit" />
         </div>
+        <div class="pd-field" style="margin-bottom: 12px">
+          <label>描述</label>
+          <textarea
+            v-model="form.description"
+            class="pd-textarea"
+            rows="3"
+            placeholder="任务描述 / 验收标准 / 备注…"
+          />
+        </div>
+        <div class="pd-field" style="margin-bottom: 12px">
+          <label>任务类型</label>
+          <TaskChips
+            :model-value="form.kind"
+            :options="TASK_KIND_OPTIONS"
+            aria-label="任务类型"
+            @update:model-value="setKind"
+          />
+        </div>
         <div class="pd-form-row">
+          <div class="pd-field">
+            <label>优先级</label>
+            <TaskChips
+              :model-value="form.priority"
+              :options="PRIORITY_CHIP_OPTIONS"
+              aria-label="优先级"
+              @update:model-value="setPriority"
+            />
+          </div>
           <div class="pd-field">
             <label>状态</label>
             <AppSelect v-model="form.status" :options="WORK_STATUS_OPTIONS" />
           </div>
-          <div class="pd-field">
-            <label>优先级</label>
-            <AppSelect v-model="form.priority" :options="PRIORITY_SELECT_OPTIONS" />
-          </div>
-          <div class="pd-field">
-            <label>模块</label>
-            <AppSelect v-model="form.moduleId" :options="moduleOptions" />
-          </div>
+        </div>
+        <div class="pd-field" style="margin-bottom: 12px">
+          <label>模块</label>
+          <TaskChips
+            :model-value="form.moduleId"
+            :options="moduleOptions"
+            aria-label="归属模块"
+            @update:model-value="setModule"
+          />
+          <p v-if="!modules.length" class="pd-field-hint">当前项目还没有模块，可先创建模块再归属。</p>
         </div>
         <div class="pd-form-actions">
           <button class="pd-btn" @click="formOpen = false">取消</button>
@@ -188,7 +234,11 @@ defineExpose({ openForm })
       <div v-for="r in shownRows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
         <div class="pd-lt-first">
           <div style="min-width: 0">
-            <div class="pd-lt-title"><span class="pd-seq">#{{ r.task.seq }}</span>{{ r.task.title }}</div>
+            <div class="pd-lt-title">
+              <span class="pd-seq">#{{ r.task.seq }}</span>
+              <span class="pd-badge sm" :class="taskKindTone(r.task.kind)">{{ TASK_KIND_LABELS[r.task.kind] }}</span>
+              {{ r.task.title }}
+            </div>
             <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
           </div>
           <button

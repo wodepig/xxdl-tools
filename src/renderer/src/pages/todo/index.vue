@@ -456,6 +456,7 @@ async function submitConvert(): Promise<void> {
       moduleId: null,
       title: convertForm.title.trim(),
       description: convertForm.description,
+      kind: 'task',
       status: 'pending',
       priority,
       progress: 0,

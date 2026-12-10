@@ -169,6 +169,7 @@
   height: 32px;
   flex: none;
   place-items: center;
+  overflow: hidden;
   border-radius: 9px;
   background: var(--ds-accent);
   color: var(--ds-accent-fg);
@@ -177,17 +178,46 @@
   font-weight: 700;
   letter-spacing: -0.5px;
 }
+.ds-brand-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ds-brand-logo.has-image {
+  background: var(--ds-panel-2);
+}
 .ds-brand-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.2px;
-  white-space: nowrap;
 }
 .ds-brand-sub {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--ds-text-3);
   font-family: var(--ds-mono);
   font-size: 11px;
   white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.ds-brand-sub:hover:not(:disabled) {
+  color: var(--ds-accent);
+}
+.ds-brand-sub:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+.ds-brand-sub:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
 }
 .ds-nav-label {
   padding: 14px 10px 6px;
@@ -1807,6 +1837,7 @@ button.ds-search:hover {
 .tk-form-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .tk-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tk-field > label { font-size: 11.5px; color: var(--ds-text-3); }
+.tk-field-hint { margin: 0; font-size: 11px; color: var(--ds-text-3); }
 
 /* 两栏外壳 */
 .tk-grid {
@@ -2087,7 +2118,7 @@ button.ds-search:hover {
 
 /* 任务列表页 */
 .tk-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
-.tk-toolbar-right { display: flex; align-items: center; gap: 8px; }
+.tk-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 .tk-toolbar-right .tk-select { width: 150px; }
 .tk-search { width: 230px; }
 .tk-toolbar-count { font-size: 11.5px; color: var(--ds-text-3); }
@@ -2767,7 +2798,7 @@ button.ds-search:hover {
   font-size: 10.5px;
   color: var(--ds-text-3);
 }
-.tk-rec-acts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity 0.12s; }
+.tk-rec-acts { display: flex; gap: 2px; flex: none; opacity: 1; transition: opacity 0.12s; }
 .tk-rec-acts .tk-btn.xs { padding: 3px 6px; }
 .tk-rec-row:hover .tk-rec-acts,
 .tk-rec-row.is-active .tk-rec-acts { opacity: 1; }
@@ -2803,6 +2834,11 @@ button.ds-search:hover {
   overflow-wrap: anywhere;
   user-select: text;
   cursor: text;
+  outline: none;
+}
+.tk-full:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 2px;
 }
 .tk-full::selection { background: var(--ds-accent-soft); }
 
@@ -3171,7 +3207,7 @@ select.pf-select:hover {
 }
 /* 行内编辑的 meta 行与记录条保持同一节奏：按钮右对齐、提示占位 */
 .tk-rec-edit .tk-rec-meta .tk-input { max-width: 260px; }
-﻿
+
 /* —— 任务序号（项目内 #N）与短码 —— */
 .pd-seq {
   display: inline-block;
@@ -3198,7 +3234,7 @@ select.pf-select:hover {
   letter-spacing: 0.04em;
   color: var(--ds-text-3);
 }
-﻿
+
 /* —— 选中浮层（两按钮）与「加入资料」气泡 —— */
 .tk-sel-actions {
   position: fixed;
