@@ -17,7 +17,6 @@ interface Props {
   crumbs?: Crumb[]
   showNav?: boolean
   density?: WorkbenchMenuDensity
-  isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
   activeToolId?: string
@@ -29,7 +28,6 @@ withDefaults(defineProps<Props>(), {
   ],
   showNav: false,
   density: 'detailed',
-  isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
   activeToolId: ''
@@ -40,8 +38,6 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
-  toggleCurrentPin: []
-  back: []
   toggleTheme: []
   toggleMessages: []
 }>()
@@ -85,7 +81,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       v-if="showNav"
       orientation="horizontal"
       :density="density"
-      :is-tool-page="isToolPage"
       :active-category="activeCategory"
       :pinned-tool-ids="pinnedToolIds"
       :active-tool-id="activeToolId"
@@ -95,8 +90,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"
-      @toggle-current-pin="emit('toggleCurrentPin')"
-      @back="emit('back')"
       @toggle-collapse="() => {}"
       @toggle-pin="() => {}"
       @toggle-theme="emit('toggleTheme')"

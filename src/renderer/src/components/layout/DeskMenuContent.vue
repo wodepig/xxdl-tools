@@ -20,7 +20,6 @@ import { initialsOf } from '../../utils/avatar'
 interface Props {
   orientation?: 'vertical' | 'horizontal'
   density?: WorkbenchMenuDensity
-  isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
   /** 已收藏任务 id；任务标题 / 所属项目名从 projectStore 派生，不落菜单表 */
@@ -33,7 +32,6 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   orientation: 'vertical',
   density: 'detailed',
-  isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
   pinnedTaskIds: () => [],
@@ -51,8 +49,6 @@ const emit = defineEmits<{
   /** 侧栏「已收藏任务」：下钻任务详情 / 取消收藏 */
   openTask: [taskId: string]
   unpinTask: [taskId: string]
-  toggleCurrentPin: []
-  back: []
   toggleCollapse: []
   togglePin: []
   toggleTheme: []
@@ -117,9 +113,6 @@ const pinnedTools = computed<WorkbenchTool[]>(() =>
     .map((id) => workbench.enabledTools.value.find((t) => t.toolId === id))
     .filter((t): t is WorkbenchTool => Boolean(t))
 )
-const isCurrentPinned = computed(
-  () => Boolean(props.activeToolId) && props.pinnedToolIds.includes(props.activeToolId)
-)
 
 interface PinnedTaskRow {
   id: string
@@ -179,13 +172,19 @@ function isGroupActive(m: WorkbenchMenuItem): boolean {
   return isActive(m) || childrenOf(m.id).some((c) => isActive(c))
 }
 
-/** 竖栏手风琴 / 横栏下拉；当前命中子菜单时自动展开 */
+/**
+ * 竖栏手风琴 / 横栏下拉。
+ * 有自己路由的父项（如「项目」）点击只导航，子菜单由右侧箭头按钮显式展开；
+ * 只有纯分组父项（如「设置」）才按当前命中的子菜单自动展开。
+ */
 const expanded = ref<Set<string>>(new Set())
 const openDropdown = ref<string | null>(null)
 const activeParentIds = computed<Set<string>>(() => {
   const ids = new Set<string>()
   for (const m of menuItems.value) {
-    if (m.parentId && isActive(m)) ids.add(m.parentId)
+    if (!m.parentId || !isActive(m)) continue
+    const parent = menuItems.value.find((p) => p.id === m.parentId)
+    if (parent && !parent.routeName) ids.add(parent.id)
   }
   return ids
 })
@@ -212,21 +211,25 @@ watch(
   }
 )
 
+function isSubmenuOpen(m: WorkbenchMenuItem): boolean {
+  return vertical.value ? expanded.value.has(m.id) : openDropdown.value === m.id
+}
+function toggleSubmenu(m: WorkbenchMenuItem): void {
+  if (m.disabled) return
+  if (vertical.value) {
+    const next = new Set(expanded.value)
+    if (next.has(m.id)) next.delete(m.id)
+    else next.add(m.id)
+    expanded.value = next
+    return
+  }
+  openDropdown.value = openDropdown.value === m.id ? null : m.id
+}
 function onMenuClick(m: WorkbenchMenuItem): void {
   if (m.disabled) return
-  if (hasChildren(m)) {
-    if (vertical.value) {
-      const next = new Set(expanded.value)
-      if (next.has(m.id)) next.delete(m.id)
-      else next.add(m.id)
-      expanded.value = next
-    } else {
-      openDropdown.value = openDropdown.value === m.id ? null : m.id
-    }
-    // 带 routeName 的分组父项（「项目」）：从其它页面或详情页点击时顺带回到默认列表页
-    if (m.routeName && (route.name !== m.routeName || inProjectDetail.value)) {
-      emit('navigate', m.routeName, m.routeQuery ?? undefined)
-    }
+  // 没有自身路由的父项（如设置）仍是分组开关
+  if (hasChildren(m) && !m.routeName) {
+    toggleSubmenu(m)
     return
   }
   openDropdown.value = null
@@ -244,49 +247,42 @@ function itemClass(m: WorkbenchMenuItem): string {
 
 <template>
   <div :class="vertical ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'flex min-w-0 items-center gap-1'">
-    <!-- 工具页：返回 + 固定当前工具 -->
-    <template v-if="isToolPage">
-      <button class="ds-nav-item" :class="iconsOnly ? '!w-9 !justify-center !px-0' : ''" @click="emit('back')">
-        <UIcon name="i-heroicons-arrow-left" class="ds-nav-ico" :size="17" />
-        <span v-if="showLabel" class="ds-nav-text">返回</span>
-      </button>
-      <button
-        v-if="activeToolId"
-        class="ds-nav-item"
-        :class="iconsOnly ? '!w-9 !justify-center !px-0' : ''"
-        :title="isCurrentPinned ? '取消固定当前工具' : '固定到侧栏'"
-        @click="emit('toggleCurrentPin')"
-      >
-        <UIcon
-          :name="isCurrentPinned ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
-          class="ds-nav-ico"
-          :size="17"
-        />
-        <span v-if="showLabel" class="ds-nav-text">{{ isCurrentPinned ? '已固定' : '固定工具' }}</span>
-      </button>
-      <div v-if="vertical" class="ds-nav-divider" />
-    </template>
-
     <!-- 主菜单 -->
     <template v-if="vertical">
       <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.main }}</div>
-      <template v-for="m in mainItems" :key="m.id">
-        <button
-          :class="[itemClass(m), iconsOnly ? '!w-full !justify-center !px-0' : '']"
-          :title="m.label"
-          :aria-label="m.label"
-          :disabled="m.disabled"
-          @click="onMenuClick(m)"
-        >
-          <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
-          <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
-          <span v-if="m.badge && showLabel" class="ds-nav-badge">{{ m.badge }}</span>
-          <UIcon
+      <div v-for="m in mainItems" :key="m.id" class="ds-nav-group">
+        <div class="ds-nav-row">
+          <button
+            :class="[
+              itemClass(m),
+              iconsOnly ? '!w-full !justify-center !px-0' : '',
+              showLabel && hasChildren(m) ? 'has-submenu-toggle' : ''
+            ]"
+            :title="m.label"
+            :aria-label="m.label"
+            :disabled="m.disabled"
+            @click="onMenuClick(m)"
+          >
+            <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
+            <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
+            <span v-if="m.badge && showLabel" class="ds-nav-badge">{{ m.badge }}</span>
+          </button>
+          <button
             v-if="showLabel && hasChildren(m)"
-            :name="expanded.has(m.id) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
-            :size="13"
-          />
-        </button>
+            type="button"
+            class="ds-nav-toggle"
+            :class="{ 'is-open': isSubmenuOpen(m) }"
+            :title="isSubmenuOpen(m) ? '收起二级菜单' : '展开二级菜单'"
+            :aria-label="`${isSubmenuOpen(m) ? '收起' : '展开'}${m.label}二级菜单`"
+            :aria-expanded="isSubmenuOpen(m)"
+            @click.stop="toggleSubmenu(m)"
+          >
+            <UIcon
+              :name="isSubmenuOpen(m) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
+              :size="13"
+            />
+          </button>
+        </div>
         <div v-if="showLabel && hasChildren(m) && expanded.has(m.id)" class="ds-nav-children">
           <button
             v-for="c in childrenOf(m.id)"
@@ -299,24 +295,40 @@ function itemClass(m: WorkbenchMenuItem): string {
             <span class="truncate">{{ c.label }}</span>
           </button>
         </div>
-      </template>
+      </div>
 
       <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.system }}</div>
-      <template v-for="m in systemItems" :key="m.id">
-        <button
-          :class="[itemClass(m), iconsOnly ? '!w-full !justify-center !px-0' : '']"
-          :title="m.label"
-          :aria-label="m.label"
-          @click="onMenuClick(m)"
-        >
-          <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
-          <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
-          <UIcon
+      <div v-for="m in systemItems" :key="m.id" class="ds-nav-group">
+        <div class="ds-nav-row">
+          <button
+            :class="[
+              itemClass(m),
+              iconsOnly ? '!w-full !justify-center !px-0' : '',
+              showLabel && hasChildren(m) ? 'has-submenu-toggle' : ''
+            ]"
+            :title="m.label"
+            :aria-label="m.label"
+            @click="onMenuClick(m)"
+          >
+            <UIcon :name="m.icon" class="ds-nav-ico" :size="17" />
+            <span v-if="showLabel" class="ds-nav-text">{{ m.label }}</span>
+          </button>
+          <button
             v-if="showLabel && hasChildren(m)"
-            :name="expanded.has(m.id) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
-            :size="13"
-          />
-        </button>
+            type="button"
+            class="ds-nav-toggle"
+            :class="{ 'is-open': isSubmenuOpen(m) }"
+            :title="isSubmenuOpen(m) ? '收起二级菜单' : '展开二级菜单'"
+            :aria-label="`${isSubmenuOpen(m) ? '收起' : '展开'}${m.label}二级菜单`"
+            :aria-expanded="isSubmenuOpen(m)"
+            @click.stop="toggleSubmenu(m)"
+          >
+            <UIcon
+              :name="isSubmenuOpen(m) ? 'i-heroicons-chevron-down' : 'i-heroicons-chevron-right'"
+              :size="13"
+            />
+          </button>
+        </div>
         <div v-if="showLabel && hasChildren(m) && expanded.has(m.id)" class="ds-nav-children">
           <button
             v-for="c in childrenOf(m.id)"
@@ -329,21 +341,35 @@ function itemClass(m: WorkbenchMenuItem): string {
             <span class="truncate">{{ c.label }}</span>
           </button>
         </div>
-      </template>
+      </div>
     </template>
 
     <!-- 顶部横栏 / 悬浮条：一级菜单 + 下拉子菜单 -->
     <template v-else>
-      <div v-for="m in [...mainItems, ...systemItems]" :key="m.id" class="relative">
+      <div v-for="m in [...mainItems, ...systemItems]" :key="m.id" class="ds-nav-row">
         <button
           class="ds-nav-item !w-auto"
-          :class="isGroupActive(m) ? 'active' : ''"
+          :class="[isGroupActive(m) ? 'active' : '', hasChildren(m) ? 'has-submenu-toggle' : '']"
           :disabled="m.disabled"
           @click="onMenuClick(m)"
         >
           <UIcon :name="m.icon" class="ds-nav-ico" :size="16" />
           <span v-if="showLabel">{{ m.label }}</span>
-          <UIcon v-if="hasChildren(m)" name="i-heroicons-chevron-down" :size="12" />
+        </button>
+        <button
+          v-if="hasChildren(m)"
+          type="button"
+          class="ds-nav-toggle"
+          :class="{ 'is-open': isSubmenuOpen(m) }"
+          :title="isSubmenuOpen(m) ? '收起二级菜单' : '展开二级菜单'"
+          :aria-label="`${isSubmenuOpen(m) ? '收起' : '展开'}${m.label}二级菜单`"
+          :aria-expanded="isSubmenuOpen(m)"
+          @click.stop="toggleSubmenu(m)"
+        >
+          <UIcon
+            :name="isSubmenuOpen(m) ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'"
+            :size="12"
+          />
         </button>
         <div
           v-if="hasChildren(m) && openDropdown === m.id"

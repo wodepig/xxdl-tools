@@ -7,7 +7,7 @@
  *
  * 本版相对上一版的改动（见 docs/plans/12）：
  *   - 头部去重：状态只留分段控件（不再有 badge），「编辑任务」收进 ⋯ 菜单，模块下拉移入 meta 行；
- *   - 行操作收敛：「展开全文」常驻，其余（插入 / 复制 / 编辑 / 另存为新记录 / 删除）收进 ⋯；
+ *   - 行操作：展开全文 / 复制 / 编辑 / 更多常驻；插入 / 另存为新记录 / 删除收进 ⋯；
  *   - 记录条吸顶，编辑器高度可拖拽，支持一键全屏（取消原来的「列表/聚焦」双模式）；
  *   - 进度由任务状态推导（待开始 0 / 进行中 50 / 已完成 100 / 已取消 0），不手工填写。
  *
@@ -241,7 +241,8 @@ interface PromptEntry {
   hay: string
 }
 
-const SUMMARY_MAX = 200
+const SUMMARY_MAX = 30
+const TITLE_DISPLAY_MAX = 30
 
 function summaryOf(text: string): string {
   if (!text) return ''
@@ -250,7 +251,15 @@ function summaryOf(text: string): string {
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\r?\n+/g, ' ⏎ ')
     .trim()
-  return flat.length > SUMMARY_MAX ? flat.slice(0, SUMMARY_MAX) + '…' : flat
+  const chars = Array.from(flat)
+  return chars.length > SUMMARY_MAX ? `${chars.slice(0, SUMMARY_MAX).join('')}…` : flat
+}
+function shortTitle(title: string): string {
+  const text = title || '未命名提示词'
+  const chars = Array.from(text)
+  return chars.length > TITLE_DISPLAY_MAX
+    ? `${chars.slice(0, TITLE_DISPLAY_MAX).join('')}…`
+    : text
 }
 function deriveTitle(text: string): string {
   const first =
@@ -1322,10 +1331,11 @@ onBeforeUnmount(() => {
         >
           <div class="tk-rec-head" @dblclick.stop="toggleExpand(e)">
             <span class="tk-rec-ver">#{{ e.index }}</span>
-            <span class="tk-rec-title" :class="{ 'is-untitled': !e.title }">{{ e.title || '未命名提示词' }}</span>
-            <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
-            <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
-            <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
+            <span
+              class="tk-rec-title tk-rec-title-short"
+              :class="{ 'is-untitled': !e.title }"
+              :title="e.title || '未命名提示词'"
+            >{{ shortTitle(e.title) }}</span>
             <div class="tk-rec-acts">
               <button class="tk-btn ghost xs" @click.stop="toggleExpand(e)">
                 {{ expandedId === e.id ? '收起' : '展开全文' }}
@@ -1341,6 +1351,9 @@ onBeforeUnmount(() => {
               <button class="tk-btn ghost xs" title="复制全文" @click.stop="copyText(e.content)">
                 <UIcon name="i-heroicons-clipboard" :size="12" />复制
               </button>
+              <button class="tk-btn ghost xs" title="编辑当前提示词" @click.stop="startEditEntry(e)">
+                <UIcon name="i-heroicons-pencil" :size="12" />编辑
+              </button>
               <button
                 class="tk-icon-btn sm tk-menu-trigger"
                 :class="{ active: openMenu === e.id }"
@@ -1350,6 +1363,11 @@ onBeforeUnmount(() => {
               >
                 <UIcon name="i-heroicons-ellipsis-horizontal" :size="15" />
               </button>
+            </div>
+            <div class="tk-rec-info">
+              <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
+              <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
+              <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
             </div>
           </div>
 
@@ -1407,7 +1425,11 @@ onBeforeUnmount(() => {
       <div v-else class="tk-rec-list">
         <div v-for="p in trashedEntries" :key="p.id" class="tk-rec-row">
           <div class="tk-rec-head">
-            <span class="tk-rec-title" :class="{ 'is-untitled': !p.title }">{{ p.title || '未命名提示词' }}</span>
+            <span
+              class="tk-rec-title tk-rec-title-short"
+              :class="{ 'is-untitled': !p.title }"
+              :title="p.title || '未命名提示词'"
+            >{{ shortTitle(p.title) }}</span>
             <span class="tk-rec-cat">{{ p.taskTitle || '任务' }}</span>
             <span class="tk-rec-time">{{ p.deletedAt ? formatDateTime(p.deletedAt) : '' }}</span>
             <div class="tk-rec-acts">

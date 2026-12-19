@@ -13,7 +13,6 @@ export function useToolNavigation(markKeepOpen: () => void) {
   const settingsStore = useSettingsStore()
   const workbench = useWorkbenchStore()
 
-  const isToolPage = computed(() => route.name === 'tool')
   const activeToolId = computed(() =>
     route.name === 'tool' ? String(route.params.id ?? '') : ''
   )
@@ -27,9 +26,6 @@ export function useToolNavigation(markKeepOpen: () => void) {
     { immediate: true }
   )
 
-  function back(): void {
-    router.push('/')
-  }
   function openSettings(): void {
     router.push('/settings')
   }
@@ -73,9 +69,6 @@ export function useToolNavigation(markKeepOpen: () => void) {
   function unpinTool(toolId: string): void {
     void settingsStore.toggleToolPinned(toolId)
   }
-  function toggleCurrentPin(): void {
-    if (activeToolId.value) void settingsStore.toggleToolPinned(activeToolId.value)
-  }
   /** 侧栏「已固定任务」点击：走一级任务页下钻（跨项目 / 未绑定项目任务都能进） */
   function openTask(taskId: string): void {
     if (!taskId) return
@@ -86,15 +79,12 @@ export function useToolNavigation(markKeepOpen: () => void) {
   }
 
   return {
-    isToolPage,
     activeToolId,
-    back,
     openSettings,
     openTool,
     selectCategory,
     navigate,
     unpinTool,
-    toggleCurrentPin,
     openTask,
     unpinTask
   }

@@ -12,14 +12,12 @@ import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-me
 
 interface Props {
   density?: WorkbenchMenuDensity
-  isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
   activeToolId?: string
 }
 withDefaults(defineProps<Props>(), {
   density: 'detailed',
-  isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
   activeToolId: ''
@@ -30,8 +28,6 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
-  toggleCurrentPin: []
-  back: []
   toggleTheme: []
   toggleMessages: []
 }>()
@@ -54,7 +50,6 @@ const hasMessages = computed(() => history.value.length > 0)
     <DeskMenuContent
       orientation="horizontal"
       :density="density"
-      :is-tool-page="isToolPage"
       :active-category="activeCategory"
       :pinned-tool-ids="pinnedToolIds"
       :active-tool-id="activeToolId"
@@ -64,8 +59,6 @@ const hasMessages = computed(() => history.value.length > 0)
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"
-      @toggle-current-pin="emit('toggleCurrentPin')"
-      @back="emit('back')"
       @toggle-collapse="() => {}"
       @toggle-pin="() => {}"
       @toggle-theme="emit('toggleTheme')"

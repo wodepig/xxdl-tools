@@ -41,7 +41,7 @@ const {
   close: closeDataSetup
 } = useDataDirSetup()
 const nav = useToolNavigation(markKeepOpen)
-const { isToolPage, activeToolId } = nav
+const { activeToolId } = nav
 const { crumbs } = useBreadcrumbs()
 const { toggleMessages } = useToast()
 
@@ -71,7 +71,6 @@ watch(
 
 const menuProps = computed(() => ({
   density: density.value,
-  isToolPage: isToolPage.value,
   activeCategory: activeCategory.value,
   pinnedToolIds: settingsStore.pinnedTools.value,
   pinnedTaskIds: settingsStore.pinnedTasks.value,
@@ -80,7 +79,6 @@ const menuProps = computed(() => ({
 }))
 const barProps = computed(() => ({
   density: density.value,
-  isToolPage: isToolPage.value,
   activeCategory: activeCategory.value,
   pinnedToolIds: settingsStore.pinnedTools.value,
   activeToolId: activeToolId.value
@@ -112,8 +110,6 @@ onBeforeUnmount(() => {
       @unpin-tool="nav.unpinTool"
       @open-task="nav.openTask"
       @unpin-task="nav.unpinTask"
-      @toggle-current-pin="nav.toggleCurrentPin"
-      @back="nav.back"
       @toggle-collapse="toggleCollapse"
       @toggle-pin="togglePin"
       @toggle-theme="toggleTheme"
@@ -129,8 +125,6 @@ onBeforeUnmount(() => {
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
-        @toggle-current-pin="nav.toggleCurrentPin"
-        @back="nav.back"
         @toggle-theme="toggleTheme"
         @toggle-messages="toggleMessages"
       />
@@ -142,8 +136,6 @@ onBeforeUnmount(() => {
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
-        @toggle-current-pin="nav.toggleCurrentPin"
-        @back="nav.back"
         @toggle-theme="toggleTheme"
         @toggle-messages="toggleMessages"
       />

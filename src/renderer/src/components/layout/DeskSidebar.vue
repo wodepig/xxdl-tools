@@ -12,7 +12,6 @@ import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-me
 
 interface Props {
   density?: WorkbenchMenuDensity
-  isToolPage?: boolean
   activeCategory?: string
   pinnedToolIds?: string[]
   pinnedTaskIds?: string[]
@@ -21,7 +20,6 @@ interface Props {
 }
 const props = withDefaults(defineProps<Props>(), {
   density: 'detailed',
-  isToolPage: false,
   activeCategory: 'all',
   pinnedToolIds: () => [],
   pinnedTaskIds: () => [],
@@ -36,8 +34,6 @@ const emit = defineEmits<{
   unpinTool: [toolId: string]
   openTask: [taskId: string]
   unpinTask: [taskId: string]
-  toggleCurrentPin: []
-  back: []
   toggleCollapse: []
   togglePin: []
   toggleTheme: []
@@ -88,7 +84,6 @@ watch(workspaceAvatar, () => {
     <DeskMenuContent
       orientation="vertical"
       :density="density"
-      :is-tool-page="isToolPage"
       :active-category="activeCategory"
       :pinned-tool-ids="pinnedToolIds"
       :pinned-task-ids="pinnedTaskIds"
@@ -100,8 +95,6 @@ watch(workspaceAvatar, () => {
       @unpin-tool="emit('unpinTool', $event)"
       @open-task="emit('openTask', $event)"
       @unpin-task="emit('unpinTask', $event)"
-      @toggle-current-pin="emit('toggleCurrentPin')"
-      @back="emit('back')"
       @toggle-collapse="emit('toggleCollapse')"
       @toggle-pin="emit('togglePin')"
       @toggle-theme="emit('toggleTheme')"

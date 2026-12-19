@@ -259,6 +259,49 @@
 .ds-nav-item.active .ds-nav-ico {
   color: var(--ds-accent);
 }
+.ds-nav-group {
+  min-width: 0;
+}
+.ds-nav-row {
+  position: relative;
+  min-width: 0;
+}
+.ds-nav-item.has-submenu-toggle {
+  padding-right: 32px;
+}
+.ds-nav-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  z-index: 1;
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--ds-text-3);
+  background: transparent;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    color 0.15s,
+    background-color 0.15s;
+  -webkit-app-region: no-drag;
+}
+.ds-nav-toggle:hover {
+  color: var(--ds-text);
+  background: var(--ds-panel-2);
+}
+.ds-nav-toggle:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+.ds-nav-toggle.is-open {
+  color: var(--ds-text-2);
+}
 .ds-nav-ico {
   width: 17px;
   height: 17px;
@@ -2763,6 +2806,7 @@ button.ds-search:hover {
   white-space: nowrap;
 }
 .tk-rec-title.is-untitled { color: var(--ds-text-3); font-weight: 400; font-style: italic; }
+.tk-rec-title-short { flex: 0 1 auto; }
 .tk-rec-cat {
   flex: none;
   display: inline-flex;
@@ -2798,6 +2842,8 @@ button.ds-search:hover {
   font-size: 10.5px;
   color: var(--ds-text-3);
 }
+.tk-rec-info { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
+.tk-rec-info .tk-rec-time { margin-left: 0; }
 .tk-rec-acts { display: flex; gap: 2px; flex: none; opacity: 1; transition: opacity 0.12s; }
 .tk-rec-acts .tk-btn.xs { padding: 3px 6px; }
 .tk-rec-row:hover .tk-rec-acts,
