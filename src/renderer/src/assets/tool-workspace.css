@@ -1,4 +1,4 @@
-/* 工具工作区：标签页 / 双栏布局（2026-12-10） */
+/* 工具工作区：无上限多分栏标签页 */
 
 .tw-workspace {
   position: relative;
@@ -9,76 +9,7 @@
   background: var(--ds-bg);
 }
 
-/* ——— 顶部模式栏 ——— */
-.tw-topbar {
-  display: flex;
-  height: 32px;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--ds-line-soft);
-  background: var(--ds-panel);
-}
-.tw-topbar-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ds-text-3);
-}
-.tw-count {
-  font-weight: 400;
-  color: var(--ds-text-3);
-  opacity: 0.8;
-}
-.tw-modes {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--ds-line);
-  border-radius: 7px;
-  background: var(--ds-panel-2);
-}
-.tw-modes button {
-  display: inline-flex;
-  height: 22px;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--ds-text-3);
-  font: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-.tw-modes button:hover {
-  color: var(--ds-text);
-}
-.tw-modes button.active {
-  background: var(--ds-panel);
-  color: var(--ds-text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-.tw-badge {
-  display: inline-grid;
-  min-width: 14px;
-  height: 14px;
-  place-items: center;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--ds-accent-soft);
-  color: var(--ds-accent);
-  font-size: 9px;
-  font-weight: 700;
-}
-
-/* ——— 双栏主体 ——— */
+/* ——— 多分栏主体 ——— */
 .tw-panes {
   display: flex;
   min-height: 0;
@@ -89,15 +20,10 @@
   display: flex;
   min-width: 0;
   min-height: 0;
+  flex: 1 1 0;
   flex-direction: column;
   overflow: hidden;
   background: var(--ds-bg);
-}
-.tw-pane-left {
-  flex: 0 0 auto;
-}
-.tw-pane-right {
-  flex: 1 1 0;
 }
 .tw-pane.is-focused .tw-tabbar {
   box-shadow: inset 0 -2px 0 var(--ds-accent);
@@ -109,16 +35,50 @@
   height: 34px;
   flex: none;
   align-items: stretch;
-  gap: 2px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  gap: 4px;
   padding: 4px 6px 0;
   border-bottom: 1px solid var(--ds-line-soft);
   background: var(--ds-panel);
+}
+.tw-tab-scroll {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
 }
-.tw-tabbar::-webkit-scrollbar {
+.tw-tab-scroll::-webkit-scrollbar {
   display: none;
+}
+.tw-tab-add {
+  display: inline-flex;
+  height: 24px;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-3);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.tw-tab-add:hover {
+  border-color: var(--ds-line);
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+}
+.tw-tab-add:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
 }
 .tw-tab {
   position: relative;
@@ -205,6 +165,8 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
+  container-type: inline-size;
+  container-name: tool-pane;
 }
 .tw-tool-host {
   position: absolute;
@@ -213,7 +175,7 @@
   overflow-x: hidden;
   padding: 24px 28px;
 }
-.tw-workspace.is-split .tw-tool-host {
+.tw-workspace.is-multi .tw-tool-host {
   padding: 18px 20px;
 }
 .tw-empty {
@@ -246,7 +208,7 @@
   touch-action: none;
 }
 .tw-splitter:hover,
-body.tw-resizing .tw-splitter {
+.tw-splitter.is-dragging {
   background: var(--ds-accent);
 }
 body.tw-resizing {
@@ -258,7 +220,7 @@ body.tw-resizing {
   .tw-tool-host {
     padding: 18px;
   }
-  .tw-workspace.is-split .tw-tool-host {
+  .tw-workspace.is-multi .tw-tool-host {
     padding: 14px;
   }
 }
@@ -267,7 +229,7 @@ body.tw-resizing {
 .tw-picker {
   position: absolute;
   z-index: 30;
-  top: 32px;
+  top: 0;
   right: 0;
   bottom: 0;
   display: flex;
@@ -277,6 +239,17 @@ body.tw-resizing {
   border-left: 1px solid var(--ds-line);
   background: var(--ds-panel);
   box-shadow: -10px 0 28px rgba(16, 20, 28, 0.1);
+}
+.tw-picker.is-popover {
+  position: fixed;
+  z-index: 90;
+  right: auto;
+  bottom: auto;
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(16, 20, 28, 0.24);
 }
 .tw-picker-head {
   display: flex;
@@ -413,4 +386,16 @@ body.tw-resizing {
   color: var(--ds-text-3);
   font-size: 12px;
   text-align: center;
+}
+
+/* ——— 按 pane 宽度而非窗口宽度响应（所有工具共用） ——— */
+@container tool-pane (max-width: 720px) {
+  .tw-workspace .tw-pane-body .tw-tool-host {
+    padding: 14px;
+  }
+}
+@container tool-pane (max-width: 480px) {
+  .tw-workspace .tw-pane-body .tw-tool-host {
+    padding: 12px;
+  }
 }

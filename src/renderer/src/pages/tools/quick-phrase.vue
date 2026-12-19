@@ -1022,10 +1022,10 @@ function onExportSubmit(p: {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden">
+  <div class="tool-page tool-quick-phrase flex h-full min-h-0 flex-col overflow-hidden">
     <!-- 顶部标题栏 -->
     <div
-      class="flex shrink-0 items-center gap-3 border-b px-1 pb-3"
+      class="qp-head flex shrink-0 items-center gap-3 border-b px-1 pb-3"
       :style="{ borderColor: 'var(--border)' }"
     >
       <div
@@ -1055,10 +1055,10 @@ function onExportSubmit(p: {
     </div>
 
     <!-- 主体 -->
-    <div class="flex min-h-0 flex-1 gap-4 pt-3">
+    <div class="qp-layout flex min-h-0 flex-1 gap-4 pt-3">
       <!-- 左栏：分组 -->
       <aside
-        class="flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border"
+        class="qp-groups flex w-56 shrink-0 flex-col overflow-hidden rounded-xl border"
         :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
       >
         <div class="border-b p-3" :style="{ borderColor: 'var(--border)' }">
@@ -1139,9 +1139,9 @@ function onExportSubmit(p: {
       </aside>
 
       <!-- 右栏 -->
-      <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <div class="qp-main flex min-w-0 flex-1 flex-col gap-3">
         <!-- 搜索行 -->
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="qp-search-row flex shrink-0 items-center gap-2">
           <div
             class="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border px-2.5 py-1.5"
             :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-base)' }"
@@ -1191,7 +1191,7 @@ function onExportSubmit(p: {
         </div>
 
         <!-- 次级工具栏 -->
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
+        <div class="qp-toolbar flex shrink-0 flex-wrap items-center gap-2">
           <template v-if="!batchMode">
             <span class="text-[13px] font-medium" :style="{ color: 'var(--text-primary)' }">
               {{ loaded?.groupFile.group.name || '未选择分组' }}

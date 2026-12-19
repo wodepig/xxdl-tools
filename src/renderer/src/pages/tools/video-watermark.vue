@@ -474,8 +474,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
+  <div class="tool-page tool-video-watermark flex h-full flex-col overflow-hidden">
+    <div class="tool-scroll flex-1 overflow-y-auto p-6">
       <div class="mx-auto max-w-5xl space-y-6">
         <!-- ⓪ ffmpeg 设置 -->
         <div
@@ -1049,7 +1049,7 @@ onBeforeUnmount(() => {
                   <template v-if="previewMeta.isHdr"> · HDR/10bit（输出转 SDR）</template>
                 </span>
               </div>
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="wm-preview-grid grid gap-3 sm:grid-cols-2">
                 <div>
                   <p class="mb-1 text-[10px]" :style="{ color: 'var(--text-muted)' }">原帧</p>
                   <div

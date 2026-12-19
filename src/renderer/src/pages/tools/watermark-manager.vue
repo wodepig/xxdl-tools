@@ -150,10 +150,10 @@ function cancelEdit(): void {
 </script>
 
 <template>
-  <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
+  <div class="tool-page tool-watermark-manager relative flex h-full min-h-0 flex-col overflow-hidden">
     <!-- 顶部标题栏 -->
     <div
-      class="flex shrink-0 items-center gap-3 border-b px-1 pb-3"
+      class="wm-head flex shrink-0 items-center gap-3 border-b px-1 pb-3"
       :style="{ borderColor: 'var(--border)' }"
     >
       <div
@@ -179,10 +179,10 @@ function cancelEdit(): void {
     </div>
 
     <!-- 主体 -->
-    <div class="flex min-h-0 flex-1 gap-4 pt-3">
+    <div class="wm-layout flex min-h-0 flex-1 gap-4 pt-3">
       <!-- 左栏：预设列表 -->
       <aside
-        class="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border"
+        class="wm-presets flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border"
         :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
       >
         <div
@@ -320,7 +320,7 @@ function cancelEdit(): void {
 
       <!-- 右栏：编辑表单 -->
       <section
-        class="flex min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border"
+        class="wm-editor-section flex min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border"
         :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
       >
         <WatermarkPresetForm

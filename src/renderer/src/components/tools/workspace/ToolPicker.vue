@@ -1,28 +1,54 @@
 <script setup lang="ts">
-/** 工具工作区右侧的工具选择面板：按侧栏分类快速打开工具，不离开当前工作区。 */
-import { computed, ref } from 'vue'
+/**
+ * 工具选择器：侧栏分类点击后的右侧面板，以及标签栏「新增」的锚定弹层共用同一份
+ * 启用工具清单、搜索、排序和“已开”提示。本组件只发出 select，不自行决定目标栏。
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
 import { safeHeroicon } from '../../../utils/heroicons'
 
-const props = defineProps<{
-  category: string
-  openToolIds: string[]
-}>()
-const emit = defineEmits<{ open: [toolId: string]; close: [] }>()
+interface PickerAnchor {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  width: number
+  height: number
+}
+
+const props = withDefaults(
+  defineProps<{
+    category?: string | null
+    placement?: 'panel' | 'popover'
+    anchorRect?: PickerAnchor | null
+    openToolIds: string[]
+  }>(),
+  {
+    category: null,
+    placement: 'panel',
+    anchorRect: null
+  }
+)
+const emit = defineEmits<{ select: [toolId: string]; close: [] }>()
 
 const workbench = useWorkbenchStore()
 const keyword = ref('')
+const rootRef = ref<HTMLElement | null>(null)
+const popoverStyle = ref<Record<string, string>>({})
+const isPopover = computed(() => props.placement === 'popover')
 
 const categoryLabel = computed(() => {
-  if (props.category === 'all') return '全部工具'
+  if (!props.category || props.category === 'all')
+    return isPopover.value ? '新增标签页' : '全部工具'
   return workbench.categories.value.find((c) => c.code === props.category)?.label || props.category
 })
 const openSet = computed(() => new Set(props.openToolIds))
 const list = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
+  const category = props.category
   return workbench.tools.value
     .filter((t) => t.enabled)
-    .filter((t) => props.category === 'all' || t.effectiveCategory === props.category)
+    .filter((t) => !category || category === 'all' || t.effectiveCategory === category)
     .filter((t) => {
       if (!kw) return true
       return (
@@ -34,10 +60,62 @@ const list = computed(() => {
     .slice()
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
 })
+
+function updatePopoverPosition(): void {
+  if (!isPopover.value) return
+  const anchor = props.anchorRect
+  const padding = 8
+  const width = Math.min(320, window.innerWidth - padding * 2)
+  const rawLeft = anchor ? anchor.right - width : padding
+  const left = Math.max(padding, Math.min(rawLeft, window.innerWidth - width - padding))
+  const top = Math.max(padding, (anchor?.bottom ?? padding) + 6)
+  popoverStyle.value = {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    maxHeight: `${Math.max(160, window.innerHeight - top - padding)}px`
+  }
+}
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!isPopover.value) return
+  if (rootRef.value?.contains(event.target as Node)) return
+  emit('close')
+}
+function onDocumentKeyDown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  emit('close')
+}
+
+onMounted(() => {
+  updatePopoverPosition()
+  window.addEventListener('resize', updatePopoverPosition)
+  window.addEventListener('pointerdown', onDocumentPointerDown, true)
+  window.addEventListener('keydown', onDocumentKeyDown, true)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updatePopoverPosition)
+  window.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  window.removeEventListener('keydown', onDocumentKeyDown, true)
+})
+
+watch(
+  () => [props.placement, props.anchorRect?.left, props.anchorRect?.top, props.anchorRect?.bottom],
+  async () => {
+    await nextTick()
+    updatePopoverPosition()
+  }
+)
 </script>
 
 <template>
-  <aside class="tw-picker" aria-label="工具列表">
+  <aside
+    ref="rootRef"
+    class="tw-picker"
+    :class="isPopover ? 'is-popover' : 'is-panel'"
+    :style="isPopover ? popoverStyle : undefined"
+    aria-label="工具列表"
+  >
     <div class="tw-picker-head">
       <div class="tw-picker-title">
         <span>{{ categoryLabel }}</span>
@@ -58,7 +136,7 @@ const list = computed(() => {
         class="tw-picker-item"
         type="button"
         :title="tool.description || tool.name"
-        @click="emit('open', tool.toolId)"
+        @click="emit('select', tool.toolId)"
       >
         <span class="tw-picker-ico"><UIcon :name="safeHeroicon(tool.icon)" :size="16" /></span>
         <span class="tw-picker-main">

@@ -5,7 +5,7 @@ defineProps<{ ctx: FenxiWorkspace }>()
 </script>
 
 <template>
-  <div class="mb-4 grid grid-cols-5 gap-2">
+  <div class="fx-step-nav mb-4 grid grid-cols-5 gap-2">
     <button
       v-for="(s, i) in ctx.STEPS"
       :key="s.title"

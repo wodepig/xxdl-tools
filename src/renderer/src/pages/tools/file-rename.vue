@@ -408,8 +408,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
+  <div class="tool-page tool-file-rename flex h-full flex-col overflow-hidden">
+    <div class="tool-scroll flex-1 overflow-y-auto p-6">
       <div class="mx-auto max-w-5xl space-y-6">
         <!-- ① 选择主目录 -->
         <div
@@ -688,7 +688,7 @@ onBeforeUnmount(() => {
 
           <div class="space-y-4 p-5">
             <!-- 前后缀 -->
-            <div v-if="ruleKind === 'affix'" class="grid gap-3 sm:grid-cols-2">
+            <div v-if="ruleKind === 'affix'" class="fr-rule-grid grid gap-3 sm:grid-cols-2">
               <div>
                 <label class="mb-1.5 block text-xs" :style="{ color: 'var(--text-secondary)' }">
                   前缀（加在原文件名之前）
@@ -786,7 +786,7 @@ onBeforeUnmount(() => {
 
             <!-- 查找替换 -->
             <div v-else class="space-y-3">
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="fr-rule-grid grid gap-3 sm:grid-cols-2">
                 <div>
                   <label class="mb-1.5 block text-xs" :style="{ color: 'var(--text-secondary)' }">
                     查找内容

@@ -195,7 +195,7 @@ updateDtToTs()
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="tool-page tool-timestamp flex flex-col gap-6">
 
     <!-- 通知 -->
     <Teleport to="body">
@@ -212,7 +212,7 @@ updateDtToTs()
 
     <!-- ===== 当前时间栏 ===== -->
     <div
-      class="flex items-center justify-between rounded-xl border px-6 py-5"
+      class="ts-top flex items-center justify-between rounded-xl border px-6 py-5"
       :style="{
         backgroundColor: 'var(--bg-card)',
         borderColor: 'var(--border)',
@@ -229,7 +229,7 @@ updateDtToTs()
         <div>
           <div class="text-sm" :style="{ color: 'var(--text-secondary)' }">当前时间</div>
           <div
-            class="text-[26px] font-bold tracking-wider font-mono"
+            class="ts-clock text-[26px] font-bold tracking-wider font-mono"
             :style="{
               background: 'linear-gradient(90deg, #6366f1, #10b981)',
               WebkitBackgroundClip: 'text',
@@ -239,13 +239,13 @@ updateDtToTs()
           >{{ nowTime }}</div>
         </div>
       </div>
-      <div class="flex flex-col items-end gap-2">
+      <div class="ts-top-side flex flex-col items-end gap-2">
         <div
           class="flex items-center gap-2 rounded-lg border px-3 py-2"
           :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)' }"
         >
           <span
-            class="min-w-[130px] text-right text-lg font-semibold font-mono"
+            class="ts-now-ts min-w-[130px] text-right text-lg font-semibold font-mono"
             :style="{ color: '#6366f1' }"
           >{{ nowTimestamp }}</span>
           <div
@@ -281,10 +281,10 @@ updateDtToTs()
     </div>
 
     <!-- ===== 转换区域 ===== -->
-    <div class="flex items-start gap-5">
+    <div class="ts-grid flex items-start gap-5">
       <!-- 左侧：时间戳 → 日期 -->
       <div
-        class="flex-1 rounded-xl border"
+        class="ts-card flex-1 rounded-xl border"
         :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
       >
         <div
@@ -363,7 +363,7 @@ updateDtToTs()
 
       <!-- 交换按钮 -->
       <button
-        class="mt-14 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all duration-300 hover:rotate-180"
+        class="ts-swap mt-14 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all duration-300 hover:rotate-180"
         :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)', color: '#6366f1' }"
         title="交换方向"
         @mouseenter="($event.currentTarget as HTMLElement).style.backgroundColor = '#6366f1'; ($event.currentTarget as HTMLElement).style.color = '#fff'"
@@ -375,7 +375,7 @@ updateDtToTs()
 
       <!-- 右侧：日期 → 时间戳 -->
       <div
-        class="flex-1 rounded-xl border"
+        class="ts-card flex-1 rounded-xl border"
         :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
       >
         <div
@@ -460,7 +460,7 @@ updateDtToTs()
 
     <!-- ===== 常用格式参考 ===== -->
     <div
-      class="rounded-xl border"
+      class="ts-ref rounded-xl border"
       :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }"
     >
       <div
@@ -470,7 +470,7 @@ updateDtToTs()
         <UIcon name="i-heroicons-calendar" size="16" style="color: #f59e0b" />
         常用格式参考
       </div>
-      <div class="grid grid-cols-3 gap-3 p-5">
+      <div class="ts-ref-grid grid grid-cols-3 gap-3 p-5">
         <div
           v-for="item in formatItems"
           :key="item.name"
@@ -485,7 +485,7 @@ updateDtToTs()
             <UIcon name="i-heroicons-document-duplicate" size="12" />
           </div>
           <div class="mb-1 text-xs" :style="{ color: 'var(--text-muted)' }">{{ item.name }}</div>
-          <div class="truncate text-sm font-mono font-medium" :style="{ color: 'var(--text-primary)' }">{{ item.value }}</div>
+          <div class="ts-ref-value truncate text-sm font-mono font-medium" :style="{ color: 'var(--text-primary)' }">{{ item.value }}</div>
         </div>
       </div>
     </div>

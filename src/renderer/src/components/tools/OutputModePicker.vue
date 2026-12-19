@@ -68,9 +68,9 @@ const nestedWarning = computed(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="out-mode space-y-4">
     <!-- 三选一 -->
-    <div class="grid gap-3 sm:grid-cols-3">
+    <div class="out-modes grid gap-3 sm:grid-cols-3">
       <button
         v-for="m in modes"
         :key="m.value"

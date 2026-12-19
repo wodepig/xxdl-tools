@@ -1,54 +1,70 @@
 <script setup lang="ts">
 /**
- * 工具工作区：标签页模式 / 双栏模式。
- * 两栏都保持挂载（右栏在标签页模式仅 v-show 隐藏），切换布局不销毁工具实例。
+ * 工具工作区：通用多分栏。每个 pane 有独立标签栏、焦点、可拖拽宽度；
+ * 「向右分割」由标签右键菜单触发，不设最大分栏数量。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
 import { useToolWorkspaceStore } from '../../../stores/toolWorkspaceStore'
-import type { ToolPaneId, ToolWorkspaceMode } from '../../../stores/toolWorkspaceStore'
-import { useToast } from '../../../composables/useToast'
+import type { ToolPaneId } from '../../../stores/toolWorkspaceStore'
 import ToolPane from './ToolPane.vue'
 import ToolPicker from './ToolPicker.vue'
+import ContextMenu from '../../common/ContextMenu.vue'
+
+interface PickerAnchor {
+  left: number
+  right: number
+  top: number
+  bottom: number
+  width: number
+  height: number
+}
+
+interface TabMenuState {
+  paneId: ToolPaneId
+  toolId: string
+  x: number
+  y: number
+}
+
+const SPLITTER_WIDTH = 5
 
 const route = useRoute()
 const router = useRouter()
 const workbench = useWorkbenchStore()
 const workspace = useToolWorkspaceStore()
-const { notify } = useToast()
 
 const ready = ref(false)
 const bodyRef = ref<HTMLElement | null>(null)
-const leftRef = ref<InstanceType<typeof ToolPane> | null>(null)
-const rightRef = ref<InstanceType<typeof ToolPane> | null>(null)
-const dragRatio = ref<number | null>(null)
 /** 侧栏分类点击后打开的右侧工具列表 */
 const pickerCategory = ref<string | null>(null)
+/** 标签栏「新增」打开的锚定工具弹层 */
+const addPicker = ref<{ paneId: ToolPaneId; anchor: PickerAnchor } | null>(null)
+/** 标签右键菜单目标 */
+const tabMenu = ref<TabMenuState | null>(null)
+const activeSplitter = ref<number | null>(null)
 
-const split = computed(() => workspace.state.mode === 'split')
-const left = computed(() => workspace.state.left)
-const right = computed(() => workspace.state.right)
-const focusedPane = computed(() => workspace.state.focusedPane)
-const rightTabCount = computed(() => workspace.rightTabCount.value)
+const panes = computed(() => workspace.state.panes)
+const focusedPaneId = computed(() => workspace.state.focusedPaneId)
 const enabledIds = computed(() =>
   workbench.tools.value.filter((t) => t.enabled).map((t) => t.toolId)
 )
-const displayRatio = computed(() => dragRatio.value ?? workspace.state.splitRatio)
-const leftStyle = computed(() =>
-  split.value ? { flexBasis: `calc(${displayRatio.value * 100}% - 3px)` } : { flexBasis: '100%' }
-)
 
-function clampRatio(v: number): number {
-  return Math.min(0.72, Math.max(0.28, v))
-}
+const tabMenuItems = computed(() => {
+  const menu = tabMenu.value
+  if (!menu) return []
+  const pane = workspace.state.panes.find((item) => item.id === menu.paneId)
+  const onlyOne = !pane || pane.tabs.length <= 1
+  return [
+    { key: 'close-others', label: '关闭其他', icon: 'i-heroicons-x-mark', disabled: onlyOne },
+    { key: 'close-all', label: '关闭所有', icon: 'i-heroicons-trash' },
+    { key: 'split-right', label: '向右分割', icon: 'i-heroicons-view-columns' }
+  ]
+})
 
 function refreshPanes(): void {
-  void nextTick(() => {
-    leftRef.value?.refresh()
-    rightRef.value?.refresh()
-    window.dispatchEvent(new Event('resize'))
-  })
+  void nextTick(() => window.dispatchEvent(new Event('resize')))
 }
 
 function routeTo(toolId: string | null): void {
@@ -56,7 +72,15 @@ function routeTo(toolId: string | null): void {
     void router.push('/')
     return
   }
-  if (route.name === 'tool' && String(route.params.id ?? '') === toolId) return
+  if (route.name === 'tool' && String(route.params.id ?? '') === toolId) {
+    // 工具未变但可能还带着分类选择器的 query；清理掉，避免面板残留
+    if ('category' in route.query) {
+      const q = { ...route.query }
+      delete q.category
+      void router.replace({ name: 'tool', params: route.params, query: q })
+    }
+    return
+  }
   void router.replace({ name: 'tool', params: { id: toolId } })
 }
 
@@ -72,82 +96,180 @@ async function syncFromRoute(): Promise<void> {
     void router.replace('/')
     return
   }
+  // 内部点标签/切焦点已同步好状态并回写 URL；路由回声不能再去“打开”而跳到另一个重复分栏
+  if (workspace.focusedActive.value === id) return
   workspace.openTool(id)
   refreshPanes()
 }
 
-function activateTab(pane: ToolPaneId, toolId: string): void {
-  workspace.activate(pane, toolId)
+function activateTab(paneId: ToolPaneId, toolId: string): void {
+  workspace.activate(paneId, toolId)
   routeTo(toolId)
   refreshPanes()
 }
 
-function closeTab(pane: ToolPaneId, toolId: string): void {
-  const next = workspace.closeTool(pane, toolId)
+function closeTab(paneId: ToolPaneId, toolId: string): void {
+  const next = workspace.closeTool(paneId, toolId)
   routeTo(next)
   refreshPanes()
 }
 
-function focusPane(pane: ToolPaneId): void {
-  if (pane === 'right' && !split.value) return
-  workspace.focusPane(pane)
-  // 切换焦点栏时 URL 跟随该栏 active；右栏为空则保持当前 URL
-  const active = workspace.activeOf(pane)
+function focusPane(paneId: ToolPaneId): void {
+  workspace.focusPane(paneId)
+  // 切换焦点栏时 URL 跟随该栏 active；空栏则保持当前 URL
+  const active = workspace.activeOf(paneId)
   if (active) routeTo(active)
 }
 
-function setMode(mode: ToolWorkspaceMode): void {
-  if (!workspace.setMode(mode)) {
-    notify('左栏没有标签，无法切换到标签页模式', 'info')
-    return
+function anchorOf(el: HTMLElement): PickerAnchor {
+  const rect = el.getBoundingClientRect()
+  return {
+    left: rect.left,
+    right: rect.right,
+    top: rect.top,
+    bottom: rect.bottom,
+    width: rect.width,
+    height: rect.height
   }
-  const active = workspace.focusedActive.value ?? workspace.activeOf('left')
-  routeTo(active)
-  refreshPanes()
 }
 
-function onSplitterDown(ev: PointerEvent): void {
-  if (!split.value) return
-  ev.preventDefault()
-  document.body.classList.add('tw-resizing')
-  const onMove = (e: PointerEvent): void => {
-    const rect = bodyRef.value?.getBoundingClientRect()
-    if (!rect || !rect.width) return
-    dragRatio.value = clampRatio((e.clientX - rect.left) / rect.width)
-  }
-  const onUp = (): void => {
-    document.body.classList.remove('tw-resizing')
-    if (dragRatio.value !== null) workspace.setSplitRatio(dragRatio.value)
-    dragRatio.value = null
-    document.removeEventListener('pointermove', onMove)
-    document.removeEventListener('pointerup', onUp)
-    refreshPanes()
-  }
-  document.addEventListener('pointermove', onMove)
-  document.addEventListener('pointerup', onUp, { once: true })
-}
-
-function resetSplitter(): void {
-  workspace.resetSplitRatio()
-  dragRatio.value = null
-  refreshPanes()
-}
-
-function closePicker(): void {
+function removeCategoryQuery(): void {
+  if (route.name !== 'tool' || !('category' in route.query)) return
   const q = { ...route.query }
   delete q.category
   void router.replace({ name: 'tool', params: route.params, query: q })
 }
 
+function closeCategoryPicker(): void {
+  pickerCategory.value = null
+  removeCategoryQuery()
+}
+
+function openAddPicker(paneId: ToolPaneId, anchorEl: HTMLElement): void {
+  tabMenu.value = null
+  focusPane(paneId)
+  // 同一时间只保留一个工具选择器
+  pickerCategory.value = null
+  removeCategoryQuery()
+  addPicker.value = { paneId, anchor: anchorOf(anchorEl) }
+}
+
+function closeAddPicker(): void {
+  addPicker.value = null
+}
+
+function selectAddTool(toolId: string): void {
+  const target = addPicker.value
+  addPicker.value = null
+  if (!target) return
+  if (!workspace.openInPane(target.paneId, toolId)) return
+  routeTo(workspace.activeOf(target.paneId) ?? toolId)
+  refreshPanes()
+}
+
 function openPicked(toolId: string): void {
-  // 不带 category query：路由参数变化后上面的 watch 自动关闭选择面板
-  void router.push({ name: 'tool', params: { id: toolId } })
+  if (!currentEnabled(toolId)) return
+  pickerCategory.value = null
+  workspace.openTool(toolId)
+  routeTo(workspace.focusedActive.value ?? toolId)
+  refreshPanes()
+}
+
+function openTabMenu(paneId: ToolPaneId, payload: { toolId: string; x: number; y: number }): void {
+  addPicker.value = null
+  tabMenu.value = { paneId, toolId: payload.toolId, x: payload.x, y: payload.y }
+}
+
+function onTabMenuSelect(key: string): void {
+  const menu = tabMenu.value
+  if (!menu) return
+  const { paneId, toolId } = menu
+  if (key === 'close-others') {
+    const active = workspace.closeOthers(paneId, toolId)
+    routeTo(active)
+    refreshPanes()
+    return
+  }
+  if (key === 'close-all') {
+    const next = workspace.closeAll(paneId)
+    routeTo(next)
+    refreshPanes()
+    return
+  }
+  if (key === 'split-right') {
+    const newPaneId = workspace.splitRight(paneId, toolId)
+    if (!newPaneId) return
+    routeTo(workspace.activeOf(newPaneId) ?? toolId)
+    refreshPanes()
+  }
+}
+
+let endSplitDrag: (() => void) | null = null
+
+function onSplitterDown(ev: PointerEvent, index: number): void {
+  if (ev.button !== 0) return
+  const left = panes.value[index]
+  const right = panes.value[index + 1]
+  if (!left || !right) return
+  const rect = bodyRef.value?.getBoundingClientRect()
+  if (!rect || rect.width <= 0) return
+  ev.preventDefault()
+  endSplitDrag?.()
+
+  const availableWidth = Math.max(
+    1,
+    rect.width - Math.max(0, panes.value.length - 1) * SPLITTER_WIDTH
+  )
+  const totalWeight = panes.value.reduce((sum, pane) => sum + pane.weight, 0)
+  const weightPerPx = totalWeight / availableWidth
+  const sum = left.weight + right.weight
+  const minWeight = Math.min(24 * weightPerPx, sum / 2)
+  const startX = ev.clientX
+  const startLeft = left.weight
+
+  activeSplitter.value = index
+  document.body.classList.add('tw-resizing')
+
+  const onMove = (event: PointerEvent): void => {
+    const nextLeft = Math.max(
+      minWeight,
+      Math.min(sum - minWeight, startLeft + (event.clientX - startX) * weightPerPx)
+    )
+    workspace.setPaneWeights({ [left.id]: nextLeft, [right.id]: sum - nextLeft })
+  }
+  const finish = (): void => {
+    document.removeEventListener('pointermove', onMove)
+    document.removeEventListener('pointerup', finish)
+    document.removeEventListener('pointercancel', finish)
+    document.body.classList.remove('tw-resizing')
+    activeSplitter.value = null
+    endSplitDrag = null
+    refreshPanes()
+  }
+  endSplitDrag = finish
+  document.addEventListener('pointermove', onMove)
+  document.addEventListener('pointerup', finish)
+  document.addEventListener('pointercancel', finish)
+}
+
+function resetSplitter(index: number): void {
+  const left = panes.value[index]
+  const right = panes.value[index + 1]
+  if (!left || !right) return
+  const average = (left.weight + right.weight) / 2
+  workspace.setPaneWeights({ [left.id]: average, [right.id]: average })
+  refreshPanes()
 }
 
 watch(
   () => route.query.category,
   (v) => {
-    pickerCategory.value = typeof v === 'string' && v ? v : null
+    const category = typeof v === 'string' && v ? v : null
+    pickerCategory.value = category
+    if (category) {
+      addPicker.value = null
+      tabMenu.value = null
+    }
   },
   { immediate: true }
 )
@@ -171,6 +293,10 @@ onMounted(async () => {
     const next = workspace.focusedActive.value
     if (next) routeTo(next)
     else if (!workspace.allToolIds.value.length) routeTo(null)
+    // 清理后可能移除空 pane，关闭对应工具弹层
+    if (addPicker.value && !workspace.state.panes.some((p) => p.id === addPicker.value?.paneId)) {
+      addPicker.value = null
+    }
     refreshPanes()
   })
 })
@@ -178,69 +304,60 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   stopRouteWatch?.()
   stopRouteWatch = null
+  endSplitDrag?.()
 })
 </script>
 
 <template>
-  <div class="tw-workspace" :class="{ 'is-split': split }">
-    <div class="tw-topbar">
-      <span class="tw-topbar-label">
-        工具工作区
-        <span class="tw-count">{{ workspace.allToolIds.value.length }} 个工具</span>
-      </span>
-      <div class="tw-modes" role="group" aria-label="工具布局">
-        <button type="button" :class="{ active: !split }" title="标签页模式" @click="setMode('tabs')">
-          <UIcon name="i-heroicons-rectangle-stack" :size="14" />标签页
-        </button>
-        <button type="button" :class="{ active: split }" title="左右分栏" @click="setMode('split')">
-          <UIcon name="i-heroicons-view-columns" :size="14" />分栏
-          <span v-if="!split && rightTabCount" class="tw-badge">{{ rightTabCount }}</span>
-        </button>
-      </div>
-    </div>
-
+  <div class="tw-workspace" :class="{ 'is-multi': panes.length > 1 }">
     <div ref="bodyRef" class="tw-panes">
-      <ToolPane
-        ref="leftRef"
-        class="tw-pane-left"
-        pane="left"
-        :tabs="left.tabs"
-        :active-id="left.activeToolId"
-        :focused="split && focusedPane === 'left'"
-        :style="leftStyle"
-        @activate="(id) => activateTab('left', id)"
-        @close="(id) => closeTab('left', id)"
-        @focus="focusPane('left')"
-      />
-      <div
-        v-if="split"
-        class="tw-splitter"
-        role="separator"
-        aria-orientation="vertical"
-        title="拖动调整左右宽度，双击恢复 50%"
-        @pointerdown="onSplitterDown"
-        @dblclick="resetSplitter"
-      />
-      <ToolPane
-        v-show="split"
-        ref="rightRef"
-        class="tw-pane-right"
-        pane="right"
-        :tabs="right.tabs"
-        :active-id="right.activeToolId"
-        :focused="split && focusedPane === 'right'"
-        @activate="(id) => activateTab('right', id)"
-        @close="(id) => closeTab('right', id)"
-        @focus="focusPane('right')"
-      />
+      <template v-for="(pane, index) in panes" :key="pane.id">
+        <ToolPane
+          :pane-id="pane.id"
+          :pane-index="index"
+          :tabs="pane.tabs"
+          :active-id="pane.activeToolId"
+          :focused="panes.length > 1 && focusedPaneId === pane.id"
+          :style="{ flexGrow: pane.weight, flexShrink: 1, flexBasis: '0%' }"
+          @activate="(id) => activateTab(pane.id, id)"
+          @close="(id) => closeTab(pane.id, id)"
+          @focus="focusPane(pane.id)"
+          @add="(anchor) => openAddPicker(pane.id, anchor)"
+          @tab-menu="(payload) => openTabMenu(pane.id, payload)"
+        />
+        <div
+          v-if="index < panes.length - 1"
+          :key="`splitter-${pane.id}`"
+          class="tw-splitter"
+          :class="{ 'is-dragging': activeSplitter === index }"
+          role="separator"
+          aria-orientation="vertical"
+          :aria-label="`第 ${index + 1} 与第 ${index + 2} 栏之间的分隔条`"
+          title="拖动调整相邻两栏宽度，双击恢复等宽"
+          @pointerdown="(ev) => onSplitterDown(ev, index)"
+          @dblclick="resetSplitter(index)"
+        />
+      </template>
     </div>
 
     <ToolPicker
-      v-if="pickerCategory"
-      :category="pickerCategory"
+      v-if="addPicker || pickerCategory"
+      :key="addPicker ? `add-${addPicker.paneId}` : `category-${pickerCategory}`"
+      :category="addPicker ? null : pickerCategory"
+      :placement="addPicker ? 'popover' : 'panel'"
+      :anchor-rect="addPicker?.anchor ?? null"
       :open-tool-ids="workspace.allToolIds.value"
-      @open="openPicked"
-      @close="closePicker"
+      @select="addPicker ? selectAddTool($event) : openPicked($event)"
+      @close="addPicker ? closeAddPicker() : closeCategoryPicker()"
+    />
+
+    <ContextMenu
+      :open="!!tabMenu"
+      :x="tabMenu?.x ?? 0"
+      :y="tabMenu?.y ?? 0"
+      :items="tabMenuItems"
+      @select="onTabMenuSelect"
+      @close="tabMenu = null"
     />
   </div>
 </template>

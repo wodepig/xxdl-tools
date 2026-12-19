@@ -96,7 +96,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl space-y-5">
+  <div class="tool-page tool-image-hosting mx-auto max-w-5xl space-y-5">
     <!-- 全局通知（参考 watermark.vue 模式） -->
     <Teleport to="body">
       <Transition name="fade">

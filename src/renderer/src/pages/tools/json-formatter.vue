@@ -422,11 +422,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex min-h-0 flex-1 gap-4">
+  <div class="tool-page tool-json flex h-full flex-col overflow-hidden">
+    <div class="json-layout flex min-h-0 flex-1 gap-4">
       <!-- ===== 会话列表面板 ===== -->
       <aside
-        class="flex w-60 shrink-0 flex-col overflow-hidden rounded-xl border"
+        class="json-sessions flex w-60 shrink-0 flex-col overflow-hidden rounded-xl border"
         :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
       >
         <div class="border-b p-4" :style="{ borderColor: 'var(--border)' }">
@@ -509,10 +509,10 @@ onBeforeUnmount(() => {
       </aside>
 
       <!-- ===== 右侧主区 ===== -->
-      <div class="flex min-w-0 flex-1 flex-col gap-4">
+      <div class="json-main flex min-w-0 flex-1 flex-col gap-4">
         <!-- 工具栏 -->
         <div
-          class="flex flex-wrap items-center gap-2 rounded-xl border p-3"
+          class="json-toolbar flex flex-wrap items-center gap-2 rounded-xl border p-3"
           :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
         >
           <UButton icon="i-heroicons-braces" color="primary" size="sm" @click="formatJSON"
@@ -604,7 +604,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 双栏编辑器 -->
-        <div class="flex min-h-0 flex-1 gap-4">
+        <div class="json-editors flex min-h-0 flex-1 gap-4">
           <!-- 输入面板 -->
           <div
             class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border"

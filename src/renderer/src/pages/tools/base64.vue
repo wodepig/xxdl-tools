@@ -11,6 +11,7 @@ const imageBase64Full = ref('')
 const imageBase64Pure = ref('')
 const imageFileName = ref('')
 const isDragOver = ref(false)
+const imageFileInput = ref<HTMLInputElement | null>(null)
 const copiedKey = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -75,8 +76,7 @@ function loadImageFile(file: File): void {
 
 function reSelectImage(): void {
   imageSrc.value = ''; imageBase64Full.value = ''; imageBase64Pure.value = ''; imageFileName.value = ''
-  const input = document.getElementById('image-file-input') as HTMLInputElement | null
-  input?.click()
+  imageFileInput.value?.click()
 }
 
 function handleFileChange(event: Event): void {
@@ -98,7 +98,7 @@ function handlePaste(e: ClipboardEvent): void {
 
 function handleDropzoneClick(e: MouseEvent): void {
   if (imageSrc.value && (e.target as HTMLElement).tagName === 'IMG') return
-  document.getElementById('image-file-input')?.click()
+  imageFileInput.value?.click()
 }
 
 function copyText(text: string, key: string): void {
@@ -108,12 +108,12 @@ function copyText(text: string, key: string): void {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
-      <div class="mx-auto flex max-w-5xl flex-col gap-6 xl:flex-row">
+  <div class="tool-page tool-base64 flex h-full flex-col overflow-hidden">
+    <div class="b64-scroll flex-1 overflow-y-auto p-6">
+      <div class="b64-grid mx-auto flex max-w-5xl gap-6">
 
         <!-- ===== 卡片 1：文本编解码 ===== -->
-        <div class="flex flex-1 flex-col rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
+        <div class="b64-card flex flex-1 flex-col rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
           <!-- 卡片头部 -->
           <div class="flex items-center justify-between border-b px-5 py-3.5" :style="{ borderColor: 'var(--border)' }">
             <div class="flex items-center gap-2.5">
@@ -131,7 +131,7 @@ function copyText(text: string, key: string): void {
           </div>
 
           <!-- 卡片内容 -->
-          <div class="flex flex-col gap-5 p-5">
+          <div class="b64-body flex flex-col gap-5 p-5">
             <!-- 输入 -->
             <div>
               <label class="mb-1.5 block text-xs font-medium" :style="{ color: 'var(--text-muted)' }">输入</label>
@@ -202,7 +202,7 @@ function copyText(text: string, key: string): void {
         </div>
 
         <!-- ===== 卡片 2：图片转 Base64 ===== -->
-        <div class="flex flex-1 flex-col rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
+        <div class="b64-card flex flex-1 flex-col rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
           <!-- 卡片头部 -->
           <div class="flex items-center justify-between border-b px-5 py-3.5" :style="{ borderColor: 'var(--border)' }">
             <div class="flex items-center gap-2.5">
@@ -212,7 +212,7 @@ function copyText(text: string, key: string): void {
           </div>
 
           <!-- 卡片内容 -->
-          <div class="flex flex-col gap-5 p-5">
+          <div class="b64-body flex flex-col gap-5 p-5">
             <!-- 拖拽/选择区域 -->
             <div
               class="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed py-10 transition-all"
@@ -229,7 +229,7 @@ function copyText(text: string, key: string): void {
               @paste="handlePaste"
             >
               <input
-                id="image-file-input"
+                ref="imageFileInput"
                 type="file"
                 accept="image/*"
                 class="hidden"

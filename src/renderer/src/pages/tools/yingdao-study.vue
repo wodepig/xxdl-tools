@@ -156,13 +156,13 @@ async function sendRequest(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
-      <div class="mx-auto flex max-w-5xl flex-col gap-6">
+  <div class="tool-page tool-yingdao flex h-full flex-col overflow-hidden">
+    <div class="yd-scroll flex-1 overflow-y-auto p-6">
+      <div class="yd-content mx-auto flex max-w-5xl flex-col gap-6">
 
         <!-- ===== 当前时间栏 ===== -->
         <div
-          class="flex items-center justify-between rounded-xl border px-6 py-4"
+          class="yd-top flex items-center justify-between rounded-xl border px-6 py-4"
           :style="{
             borderColor: 'var(--border)',
             backgroundColor: 'var(--bg-card)'
@@ -177,17 +177,17 @@ async function sendRequest(): Promise<void> {
             </div>
             <div>
               <div class="text-xs" :style="{ color: 'var(--text-muted)' }">当前系统时间</div>
-              <div class="text-xl font-bold font-mono tracking-wider" style="color: #f59e0b">{{ nowTime }}</div>
+              <div class="yd-clock text-xl font-bold font-mono tracking-wider" style="color: #f59e0b">{{ nowTime }}</div>
             </div>
           </div>
-          <div class="text-xs" :style="{ color: 'var(--text-muted)' }">
+          <div class="yd-api text-xs" :style="{ color: 'var(--text-muted)' }">
             接口：<code class="rounded bg-[#f59e0b12] px-2 py-0.5 text-[11px] font-mono">{{ API_URL }}</code>
           </div>
         </div>
 
-        <div class="flex flex-col gap-6 xl:flex-row">
+        <div class="yd-main flex flex-col gap-6">
           <!-- ===== 左侧：参数配置 ===== -->
-          <div class="flex flex-1 flex-col gap-5">
+          <div class="yd-left flex flex-1 flex-col gap-5">
             <!-- 级别选择 -->
             <div class="rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
               <div class="border-b px-5 py-3.5" :style="{ borderColor: 'var(--border)' }">
@@ -286,7 +286,7 @@ async function sendRequest(): Promise<void> {
                   计算结果
                 </div>
               </div>
-              <div class="grid grid-cols-3 gap-4 p-5">
+                <div class="yd-result-grid grid grid-cols-3 gap-4 p-5">
                 <div class="rounded-lg border p-3.5 text-center" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }">
                   <div class="mb-1 text-xs" :style="{ color: 'var(--text-muted)' }">回溯后时间</div>
                   <div class="text-sm font-bold font-mono" style="color: #10b981">{{ calculated.startStr }}</div>
@@ -304,9 +304,9 @@ async function sendRequest(): Promise<void> {
           </div>
 
           <!-- ===== 右侧：JSON / CURL / 发送 ===== -->
-          <div class="flex w-[550px] shrink-0 flex-col gap-5">
+          <div class="yd-right flex w-[550px] shrink-0 flex-col gap-5">
             <!-- JSON + CURL 一排 -->
-            <div class="flex gap-5">
+            <div class="yd-outputs flex gap-5">
               <!-- JSON -->
               <div class="flex flex-1 flex-col rounded-xl border" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
                 <div class="flex items-center justify-between border-b px-4 py-3" :style="{ borderColor: 'var(--border)' }">

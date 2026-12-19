@@ -1,0 +1,606 @@
+/*
+ * 工具页的宽度适配：容器查询基于 pane-body 的宽度（container-name: tool-pane）。
+ * - 单栏宽屏：各工具原有布局
+ * - 2 栏（约 581px）：收紧间距、折叠侧栏、减少次要信息
+ * - 3 栏及以上（约 383px）：改为单列/紧凑工具，仍保留主要操作
+ */
+
+.tool-page {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* 右侧主区或子组件的最小宽度由 pane 决定，不能把页面撑出滚动条 */
+@container tool-pane (max-width: 720px) {
+  .tool-page {
+    overflow-wrap: anywhere;
+  }
+  .tool-page [class~='p-6'] {
+    padding: 14px;
+  }
+  .tool-page [class~='p-5'] {
+    padding: 16px;
+  }
+  .tool-page [class~='px-5'] {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-page [class~='p-5'] {
+    padding: 12px;
+  }
+  .tool-page [class~='px-5'] {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .tool-page [class~='gap-6'],
+  .tool-page [class~='gap-5'] {
+    gap: 12px;
+  }
+  .tool-page [class~='space-y-6'] > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 14px;
+  }
+  .tool-page [class~='space-y-5'] > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 12px;
+  }
+  .tool-page [class~='border-b'][class~='justify-between'] {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+/* ——— 时间戳 ——— */
+@container tool-pane (max-width: 760px) {
+  .tool-timestamp .ts-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+  }
+  .tool-timestamp .ts-top-side {
+    width: 100%;
+    align-items: flex-start;
+  }
+  .tool-timestamp .ts-clock {
+    font-size: 24px;
+    white-space: nowrap;
+  }
+  .tool-timestamp .ts-grid {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .tool-timestamp .ts-card {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+  .tool-timestamp .ts-swap {
+    align-self: center;
+    width: 36px;
+    height: 36px;
+    margin-top: 0;
+  }
+  .tool-timestamp .ts-card .space-y-4 {
+    padding: 16px;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-timestamp .ts-clock {
+    font-size: 21px;
+  }
+  .tool-timestamp .ts-top-side > div:first-child {
+    max-width: 100%;
+    gap: 6px;
+    padding: 6px 10px;
+  }
+  .tool-timestamp .ts-now-ts {
+    min-width: 0 !important;
+    font-size: 16px;
+  }
+  .tool-timestamp .ts-ref-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+  }
+  .tool-timestamp .ts-ref-value {
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .tool-timestamp .ts-card .space-y-4 {
+    padding: 12px;
+  }
+}
+
+/* ——— Base64 ——— */
+.tool-base64 .b64-grid {
+  display: flex;
+  flex-direction: row;
+}
+
+@container tool-pane (max-width: 720px) {
+  .tool-base64 .b64-grid {
+    gap: 16px;
+  }
+  .tool-base64 .b64-body {
+    gap: 16px;
+  }
+}
+
+@container tool-pane (max-width: 520px) {
+  .tool-base64 .b64-grid {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tool-base64 .b64-card {
+    width: 100%;
+    flex: none;
+  }
+  .tool-base64 .b64-body {
+    gap: 14px;
+  }
+}
+
+/* ——— JSON 格式化 ——— */
+@container tool-pane (max-width: 760px) {
+  .tool-json .json-layout {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tool-json .json-sessions {
+    width: 100%;
+    max-width: 100%;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+    border-radius: 10px;
+  }
+  .tool-json .json-sessions > div:first-child {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: 4px 6px 4px 0;
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+  }
+  .tool-json .json-sessions > div:first-child h2 {
+    display: none;
+  }
+  .tool-json .json-sessions > div:first-child button {
+    width: 30px;
+    height: 30px;
+    gap: 0;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 0;
+  }
+  .tool-json .json-sessions > div:last-child {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .tool-json .json-sessions > div:last-child::-webkit-scrollbar {
+    display: none;
+  }
+  .tool-json .json-sessions > div:last-child > div {
+    flex: none;
+    max-width: 170px;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 7px;
+  }
+  .tool-json .json-sessions > div:last-child > div > div:first-child {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+  .tool-json .json-sessions > div:last-child > div > div:first-child svg {
+    width: 13px;
+    height: 13px;
+  }
+  .tool-json .json-toolbar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .tool-json .json-editors {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tool-json .json-editors > div {
+    min-height: 150px;
+  }
+}
+
+/* ——— HAR 查看 ——— */
+@container tool-pane (max-width: 760px) {
+  .tool-har .har-layout {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tool-har .har-files {
+    width: 100%;
+    max-width: 100%;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+    border-radius: 10px;
+  }
+  .tool-har .har-files > div:first-child {
+    display: flex;
+    flex: none;
+    align-items: center;
+    padding: 4px 6px 4px 0;
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+  }
+  .tool-har .har-files > div:first-child h2 {
+    display: none;
+  }
+  .tool-har .har-files > div:first-child button {
+    width: 32px;
+    height: 30px;
+    gap: 0;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 0;
+  }
+  .tool-har .har-files > div:last-child {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 4px;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+  .tool-har .har-files > div:last-child::-webkit-scrollbar {
+    display: none;
+  }
+  .tool-har .har-files > div:last-child > div {
+    flex: none;
+    max-width: 190px;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 7px;
+  }
+  .tool-har .har-files > div:last-child > div > div:first-child {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+  .tool-har .har-files > div:last-child > div > div:first-child svg {
+    width: 13px;
+    height: 13px;
+  }
+  .tool-har .har-toolbar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .tool-har .har-toolbar > div:first-child {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .tool-har .har-main {
+    min-height: 0;
+  }
+  .tool-har .har-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tool-har .har-stats > :nth-child(n + 4) {
+    display: none;
+  }
+  .tool-har .har-stats > div {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .tool-har .har-stats .text-lg {
+    font-size: 15px;
+  }
+  .tool-har .har-table {
+    min-width: 650px;
+  }
+  .tool-har .har-table th,
+  .tool-har .har-table td {
+    white-space: nowrap;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-har .har-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tool-har .har-stats > :nth-child(n + 3) {
+    display: none;
+  }
+  .tool-har .har-table {
+    min-width: 0;
+  }
+  .tool-har .har-col-minor {
+    display: none;
+  }
+}
+
+/* ——— 影刀学习时长 ——— */
+@container tool-pane (min-width: 901px) {
+  .tool-yingdao .yd-main {
+    flex-direction: row;
+    gap: 24px;
+  }
+}
+
+@container tool-pane (max-width: 900px) {
+  .tool-yingdao .yd-main {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .tool-yingdao .yd-left,
+  .tool-yingdao .yd-right {
+    width: 100%;
+    min-width: 0;
+    flex: none;
+  }
+}
+
+@container tool-pane (max-width: 720px) {
+  .tool-yingdao .yd-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .tool-yingdao .yd-clock {
+    font-size: 21px;
+    white-space: nowrap;
+  }
+  .tool-yingdao .yd-api {
+    max-width: 100%;
+    line-height: 1.6;
+  }
+  .tool-yingdao .yd-api code {
+    word-break: break-all;
+    white-space: normal;
+  }
+  .tool-yingdao .yd-outputs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+  }
+  .tool-yingdao .yd-outputs textarea {
+    font-size: 11px;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-yingdao .yd-top {
+    padding: 12px 14px;
+  }
+  .tool-yingdao .yd-clock {
+    font-size: 19px;
+  }
+  .tool-yingdao .yd-result-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 12px;
+  }
+  .tool-yingdao .yd-result-grid > div {
+    padding: 10px 12px;
+    text-align: left;
+  }
+  .tool-yingdao .yd-result-grid > div > div:first-child {
+    margin-bottom: 2px;
+  }
+}
+
+/* ——— 水印管理 ——— */
+@container tool-pane (max-width: 720px) {
+  .tool-watermark-manager .wm-head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .tool-watermark-manager .wm-head > .min-w-0 {
+    flex: 1 1 140px;
+  }
+  .tool-watermark-manager .wm-layout {
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+  }
+  .tool-watermark-manager .wm-presets {
+    width: 100%;
+    max-height: 190px;
+    flex: none;
+  }
+  .tool-watermark-manager .wm-editor-section {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-watermark-manager .wm-presets {
+    max-height: 150px;
+  }
+  .tool-watermark-manager .wm-head {
+    padding-left: 0;
+  }
+  .tool-watermark-manager .wm-editor-section [class~='grid-cols-2'] {
+    grid-template-columns: 1fr;
+  }
+  .tool-watermark-manager .wm-editor-section [class~='p-5'] {
+    padding: 12px;
+  }
+}
+
+/* ——— 快捷短语 ——— */
+@container tool-pane (max-width: 720px) {
+  .tool-quick-phrase .qp-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .tool-quick-phrase .qp-head > .min-w-0 {
+    min-width: 150px;
+    flex: 1 1 150px;
+  }
+  .tool-quick-phrase .qp-layout {
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+  }
+  .tool-quick-phrase .qp-groups {
+    width: 100%;
+    max-height: 190px;
+    flex: none;
+  }
+  .tool-quick-phrase .qp-main {
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+  .tool-quick-phrase .qp-search-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .tool-quick-phrase .qp-search-row > div:first-child {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-quick-phrase .qp-head {
+    gap: 8px;
+  }
+  .tool-quick-phrase .qp-head > .min-w-0 {
+    min-width: 0;
+    flex-basis: 100px;
+  }
+  .tool-quick-phrase .qp-head > div:first-child {
+    width: 30px;
+    height: 30px;
+  }
+  .tool-quick-phrase .qp-groups {
+    max-height: 150px;
+  }
+}
+
+/* ——— 图片转链接 / 图床 ——— */
+@container tool-pane (max-width: 720px) {
+  .tool-image-hosting .ih-recent {
+    padding: 14px;
+  }
+  .tool-image-hosting .ih-recent-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tool-image-hosting .ih-recent-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+    gap: 10px;
+  }
+  .tool-image-hosting .ih-upload {
+    padding: 16px;
+  }
+}
+
+@container tool-pane (max-width: 520px) {
+  .tool-image-hosting .ih-recent-head > div:last-child {
+    flex-wrap: wrap;
+  }
+  .tool-image-hosting .ih-recent-head > div:last-child > button,
+  .tool-image-hosting .ih-recent-head > div:last-child > span.mx-1 {
+    display: none;
+  }
+  .tool-image-hosting .ih-recent-grid {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)) !important;
+  }
+  .tool-image-hosting .ih-upload {
+    padding: 14px;
+  }
+  .tool-image-hosting .ih-upload-hint {
+    display: none;
+  }
+}
+
+/* ——— 批量水印 / 重命名 / 文档水印的共用紧凑规则 ——— */
+@container tool-pane (max-width: 760px) {
+  .tool-watermark .wm-file-grid,
+  .tool-image-watermark .wm-file-grid {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-watermark .wm-preview-grid,
+  .tool-image-watermark .wm-preview-grid,
+  .tool-video-watermark .wm-preview-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .tool-file-rename .fr-rule-grid {
+    grid-template-columns: 1fr;
+  }
+  .tool-page .out-modes {
+    grid-template-columns: 1fr !important;
+    gap: 8px;
+  }
+  .tool-page .out-modes > button {
+    padding: 10px 12px;
+  }
+  .tool-page .out-mode > div:last-child {
+    flex-wrap: wrap;
+  }
+}
+
+/* ——— 分析云工具 ——— */
+@container tool-pane (max-width: 720px) {
+  .tool-fenxi .fx-card {
+    padding: 16px;
+  }
+  .tool-fenxi .fx-step-nav {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 6px;
+  }
+  .tool-fenxi .fx-step {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+}
+
+@container tool-pane (max-width: 480px) {
+  .tool-fenxi .fx-card {
+    padding: 12px;
+  }
+  .tool-fenxi .fx-step-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tool-fenxi .fx-step > div:last-child {
+    display: none;
+  }
+  .tool-fenxi .fx-dir-row {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+  .tool-fenxi .fx-dir-row > div:first-child {
+    flex: 1 1 100%;
+  }
+  .tool-fenxi .fx-dir-row > button {
+    flex: 1;
+  }
+}

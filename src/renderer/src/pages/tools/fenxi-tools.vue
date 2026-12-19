@@ -19,7 +19,7 @@ const ctx = useFenxiWorkspace()
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="tool-page tool-fenxi flex h-full flex-col">
     <!-- 顶部提示条 -->
     <div
       v-if="ctx.notice.value"

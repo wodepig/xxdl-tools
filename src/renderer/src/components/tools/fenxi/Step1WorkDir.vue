@@ -13,7 +13,7 @@ defineProps<{ ctx: FenxiWorkspace }>()
         <code class="fx-code">fenxi_tools</code>。
       </p>
 
-      <div class="mt-4 flex items-end gap-2">
+      <div class="fx-dir-row mt-4 flex items-end gap-2">
         <div class="min-w-0 flex-1">
           <label class="fx-label">目录路径</label>
           <input v-model="ctx.workDirInput.value" class="fx-input" placeholder="选择或输入工作目录" />

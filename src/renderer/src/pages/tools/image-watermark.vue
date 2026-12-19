@@ -349,8 +349,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
+  <div class="tool-page tool-image-watermark flex h-full flex-col overflow-hidden">
+    <div class="tool-scroll flex-1 overflow-y-auto p-6">
       <div class="mx-auto max-w-5xl space-y-6">
         <!-- ① 选择主目录 + 格式 -->
         <div
@@ -527,7 +527,7 @@ onBeforeUnmount(() => {
                 仅选筛选结果
               </button>
             </div>
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            <div class="wm-file-grid grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
               <div
                 v-for="f in visibleFiles"
                 :key="f.path"
@@ -655,7 +655,7 @@ onBeforeUnmount(() => {
                   {{ previewTarget || '未选择图片' }}
                 </span>
               </p>
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="wm-preview-grid grid gap-3 sm:grid-cols-2">
                 <div>
                   <p class="mb-1 text-[10px]" :style="{ color: 'var(--text-muted)' }">原图</p>
                   <div

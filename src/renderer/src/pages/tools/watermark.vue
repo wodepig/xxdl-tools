@@ -176,8 +176,8 @@ async function openOutputFolder(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex h-full flex-col overflow-hidden">
-    <div class="flex-1 overflow-y-auto p-6">
+  <div class="tool-page tool-watermark flex h-full flex-col overflow-hidden">
+    <div class="tool-scroll flex-1 overflow-y-auto p-6">
       <div class="mx-auto max-w-5xl space-y-6">
 
         <!-- ===== 通知 ===== -->
@@ -285,7 +285,7 @@ async function openOutputFolder(): Promise<void> {
             </div>
             <div
               v-else
-              class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
+              class="wm-file-grid grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6"
             >
               <div
                 v-for="img in images"

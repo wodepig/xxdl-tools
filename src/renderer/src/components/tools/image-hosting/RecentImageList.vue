@@ -128,9 +128,9 @@ function formatTime(iso: string): string {
 </script>
 
 <template>
-  <div class="rounded-[14px] border p-5" :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }">
+  <div class="ih-recent rounded-[14px] border p-5" :style="{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border)' }">
     <!-- 列表头 -->
-    <div class="mb-4 flex items-center justify-between">
+    <div class="ih-recent-head mb-4 flex items-center justify-between">
       <div class="flex items-center gap-2 text-sm font-semibold" :style="{ color: 'var(--text-primary)' }">
         <UIcon name="i-heroicons-clock" size="16" style="color: #06b6d4;" />
         最近上传
@@ -194,7 +194,7 @@ function formatTime(iso: string): string {
     </div>
 
     <!-- 图片网格 -->
-    <div v-else class="grid gap-3.5" style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));">
+    <div v-else class="ih-recent-grid grid gap-3.5" style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));">
       <div
         v-for="img in images"
         :key="img.key"

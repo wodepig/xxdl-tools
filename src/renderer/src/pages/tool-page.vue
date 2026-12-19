@@ -5,6 +5,7 @@
  */
 import ToolWorkspace from '../components/tools/workspace/ToolWorkspace.vue'
 import '../assets/tool-workspace.css'
+import '../assets/tool-responsive.css'
 </script>
 
 <template>

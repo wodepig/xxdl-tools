@@ -15,15 +15,18 @@ import { safeHeroicon } from '../../../utils/heroicons'
 import type { WorkbenchTool } from '../../../../../shared/types/workbench'
 
 const props = defineProps<{
-  pane: ToolPaneId
+  paneId: ToolPaneId
   tabs: string[]
   activeId: string | null
   focused: boolean
+  paneIndex: number
 }>()
 const emit = defineEmits<{
   activate: [toolId: string]
   close: [toolId: string]
   focus: []
+  add: [anchor: HTMLElement]
+  'tab-menu': [payload: { toolId: string; x: number; y: number }]
 }>()
 
 const workbench = useWorkbenchStore()
@@ -32,7 +35,7 @@ const { notify } = useToast()
 const components = reactive<Record<string, Component>>({})
 const mounted = reactive(new Set<string>())
 const loading = reactive(new Set<string>())
-const tabbarRef = ref<HTMLElement | null>(null)
+const tabScrollRef = ref<HTMLElement | null>(null)
 
 function metaOf(toolId: string): WorkbenchTool | undefined {
   return workbench.tools.value.find((t) => t.toolId === toolId)
@@ -65,11 +68,31 @@ async function ensureComponent(toolId: string): Promise<void> {
   }
 }
 
+/** 只滚动标签滚动区本身，让当前标签完整露出；外层“新增”按钮不参与滚动 */
 function scrollActiveIntoView(): void {
   void nextTick(() => {
-    const active = tabbarRef.value?.querySelector<HTMLElement>('.tw-tab.active')
-    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const scroller = tabScrollRef.value
+    const active = scroller?.querySelector<HTMLElement>('.tw-tab.active')
+    if (!scroller || !active) return
+    const scrollRect = scroller.getBoundingClientRect()
+    const activeRect = active.getBoundingClientRect()
+    if (activeRect.left < scrollRect.left) {
+      scroller.scrollLeft -= scrollRect.left - activeRect.left
+    } else if (activeRect.right > scrollRect.right) {
+      scroller.scrollLeft += activeRect.right - scrollRect.right
+    }
   })
+}
+
+/** 鼠标滚轮/触控板横向滚动标签栏；不劫持 Ctrl+滚轮缩放 */
+function onTabWheel(event: WheelEvent): void {
+  if (event.ctrlKey) return
+  const scroller = tabScrollRef.value
+  if (!scroller || scroller.scrollWidth <= scroller.clientWidth) return
+  const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  if (!delta) return
+  scroller.scrollLeft += delta
+  event.preventDefault()
 }
 
 watch(
@@ -112,35 +135,69 @@ function onTabKeydown(toolId: string, ev: KeyboardEvent): void {
     onTabClick(toolId)
   }
 }
+function onTabContextMenu(toolId: string, ev: MouseEvent): void {
+  emit('tab-menu', { toolId, x: ev.clientX, y: ev.clientY })
+}
+function onPanePointerDown(ev: PointerEvent): void {
+  // 右键只开菜单，不改变焦点栏；左键点击才切焦点
+  if (ev.button === 0) emit('focus')
+}
+function onAddClick(ev: MouseEvent): void {
+  emit('add', ev.currentTarget as HTMLElement)
+}
 
 /** 切换分栏/激活工具后，越窄的工具需要重新测量响应式布局 */
 defineExpose({ refresh: () => window.dispatchEvent(new Event('resize')) })
 </script>
 
 <template>
-  <div class="tw-pane" :class="{ 'is-focused': focused }" @pointerdown="emit('focus')">
-    <div ref="tabbarRef" class="tw-tabbar" role="tablist" :aria-label="pane === 'left' ? '左栏工具标签' : '右栏工具标签'">
+  <div class="tw-pane" :class="{ 'is-focused': focused }" @pointerdown="onPanePointerDown">
+    <div class="tw-tabbar">
       <div
-        v-for="id in tabs"
-        :key="id"
-        class="tw-tab"
-        :class="{ active: id === activeId }"
-        role="tab"
-        tabindex="0"
-        :aria-selected="id === activeId"
-        :title="titleOf(id)"
-        :data-tab-id="id"
-        @click="onTabClick(id)"
-        @auxclick="onTabAuxClick(id, $event)"
-        @keydown="onTabKeydown(id, $event)"
+        ref="tabScrollRef"
+        class="tw-tab-scroll"
+        role="tablist"
+        :aria-label="`工具标签栏 ${paneIndex + 1}`"
+        @wheel="onTabWheel"
       >
-        <UIcon :name="iconOf(id)" :size="14" class="tw-tab-ico" />
-        <span class="tw-tab-name">{{ titleOf(id) }}</span>
-        <button class="tw-tab-close" type="button" title="关闭标签" @click="onTabClose(id, $event)">
-          <UIcon name="i-heroicons-x-mark" :size="12" />
-        </button>
+        <div
+          v-for="id in tabs"
+          :key="id"
+          class="tw-tab"
+          :class="{ active: id === activeId }"
+          role="tab"
+          tabindex="0"
+          :aria-selected="id === activeId"
+          :title="titleOf(id)"
+          :data-tab-id="id"
+          @click="onTabClick(id)"
+          @auxclick="onTabAuxClick(id, $event)"
+          @keydown="onTabKeydown(id, $event)"
+          @contextmenu.prevent.stop="onTabContextMenu(id, $event)"
+        >
+          <UIcon :name="iconOf(id)" :size="14" class="tw-tab-ico" />
+          <span class="tw-tab-name">{{ titleOf(id) }}</span>
+          <button
+            class="tw-tab-close"
+            type="button"
+            title="关闭标签"
+            @click="onTabClose(id, $event)"
+          >
+            <UIcon name="i-heroicons-x-mark" :size="12" />
+          </button>
+        </div>
+        <span v-if="isEmpty" class="tw-tabbar-empty">暂无标签</span>
       </div>
-      <span v-if="isEmpty" class="tw-tabbar-empty">{{ pane === 'left' ? '左栏' : '右栏' }}</span>
+      <button
+        class="tw-tab-add"
+        type="button"
+        title="新增标签页"
+        aria-label="新增标签页"
+        @click="onAddClick"
+      >
+        <UIcon name="i-heroicons-plus" :size="13" />
+        <span>新增</span>
+      </button>
     </div>
 
     <div class="tw-pane-body">
@@ -155,10 +212,8 @@ defineExpose({ refresh: () => window.dispatchEvent(new Event('resize')) })
 
       <div v-if="!hasActive" class="tw-empty">
         <UIcon name="i-heroicons-squares-plus" :size="28" />
-        <p>{{ pane === 'left' ? '从左侧工具菜单打开一个工具' : '右栏为空' }}</p>
-        <p class="tw-empty-sub">
-          {{ pane === 'right' ? '在右栏聚焦时从左侧打开工具，即可并排使用' : '打开后会自动形成标签页' }}
-        </p>
+        <p>当前分栏还没有打开工具</p>
+        <p class="tw-empty-sub">点击上方「新增」选择已启用的工具</p>
       </div>
       <div v-else-if="activeId && loading.has(activeId)" class="tw-empty">
         <UIcon name="i-heroicons-arrow-path" :size="22" class="animate-spin" />

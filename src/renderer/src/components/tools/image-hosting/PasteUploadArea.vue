@@ -173,7 +173,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="relative cursor-pointer rounded-[14px] border-2 border-dashed p-5 text-center transition-all"
+    class="ih-upload relative cursor-pointer rounded-[14px] border-2 border-dashed p-5 text-center transition-all"
     :class="dragging ? 'border-[#06b6d4]' : ''"
     :style="{
       backgroundColor: dragging ? 'rgba(6,182,212,0.08)' : 'var(--bg-card)',
@@ -201,7 +201,7 @@ onUnmounted(() => {
       <div class="mt-1 truncate text-[11px]" :style="{ color: 'var(--text-muted)' }">{{ previewName }}</div>
     </div>
 
-    <div v-if="!previewUrl" class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px]" :style="{ backgroundColor: 'var(--bg-card-hover)', borderColor: 'var(--border)', color: 'var(--text-muted)' }">
+    <div v-if="!previewUrl" class="ih-upload-hint inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px]" :style="{ backgroundColor: 'var(--bg-card-hover)', borderColor: 'var(--border)', color: 'var(--text-muted)' }">
       <UIcon name="i-heroicons-keyboard" size="12" />
       <span>快捷键：</span>
       <kbd class="rounded border px-1 py-0.5 text-[10px]" style="background: var(--bg-base); border-color: var(--border); color: var(--text-secondary);">Ctrl</kbd> + <kbd class="rounded border px-1 py-0.5 text-[10px]" style="background: var(--bg-base); border-color: var(--border); color: var(--text-secondary);">V</kbd> 粘贴 · 拖拽到此 · 点击选择

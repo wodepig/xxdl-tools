@@ -1283,11 +1283,11 @@ type HarRequest_postData = { mimeType?: string; text?: string }
 </style>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden">
-    <div class="flex min-h-0 flex-1 gap-4">
+  <div class="tool-page tool-har flex h-full min-h-0 flex-col overflow-hidden">
+    <div class="har-layout flex min-h-0 flex-1 gap-4">
       <!-- ===== 文件列表面板 ===== -->
       <aside
-        class="flex w-64 shrink-0 flex-col overflow-hidden rounded-xl border"
+        class="har-files flex w-64 shrink-0 flex-col overflow-hidden rounded-xl border"
         :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
       >
         <div class="border-b p-4" :style="{ borderColor: 'var(--border)' }">
@@ -1339,10 +1339,10 @@ type HarRequest_postData = { mimeType?: string; text?: string }
       </aside>
 
       <!-- ===== 右侧主区 ===== -->
-      <div class="flex min-w-0 flex-1 flex-col gap-4">
+      <div class="har-main flex min-w-0 flex-1 flex-col gap-4">
         <!-- 工具栏 -->
         <div
-          class="flex flex-wrap items-center gap-2 rounded-xl border p-3"
+          class="har-toolbar flex flex-wrap items-center gap-2 rounded-xl border p-3"
           :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
         >
           <div
@@ -1452,7 +1452,7 @@ type HarRequest_postData = { mimeType?: string; text?: string }
         </div>
 
         <!-- 汇总概览 -->
-        <div v-if="activeFile" class="grid grid-cols-5 gap-3">
+        <div v-if="activeFile" class="har-stats grid grid-cols-5 gap-3">
           <div class="rounded-xl border p-3" :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }">
             <div class="text-[11px] opacity-70">总请求</div>
             <div class="mt-1 text-lg font-bold" :style="{ color: 'var(--text-primary)' }">{{ summary.total }}</div>
@@ -1477,12 +1477,12 @@ type HarRequest_postData = { mimeType?: string; text?: string }
 
         <!-- 请求表格 -->
         <div
-          class="flex min-h-[260px] flex-1 flex-col overflow-hidden rounded-xl border"
+          class="har-table-card flex min-h-[260px] flex-1 flex-col overflow-hidden rounded-xl border"
           :style="{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-card)' }"
         >
           <div v-if="activeFile" class="flex min-h-0 flex-1 flex-col">
             <div class="max-h-full flex-1 overflow-auto">
-              <table class="w-full border-collapse text-[13px]">
+              <table class="har-table w-full border-collapse text-[13px]">
                 <thead
                   class="sticky top-0 z-10 text-[11px] font-semibold uppercase tracking-wider"
                   :style="{ backgroundColor: 'var(--bg-card)', color: 'var(--text-secondary)' }"
@@ -1496,14 +1496,14 @@ type HarRequest_postData = { mimeType?: string; text?: string }
                         @click.stop="toggleCheckAll"
                       />
                     </th>
-                    <th class="px-3 py-2 text-left" style="width:44px">#</th>
+                    <th class="har-col-minor px-3 py-2 text-left" style="width:44px">#</th>
                     <th class="px-3 py-2 text-left" style="width:70px">状态</th>
                     <th class="px-3 py-2 text-left" style="width:80px">方法</th>
-                    <th class="px-3 py-2 text-left" style="width:160px">域名</th>
+                    <th class="har-col-minor px-3 py-2 text-left" style="width:160px">域名</th>
                     <th class="px-3 py-2 text-left">URL</th>
-                    <th class="px-3 py-2 text-left" style="width:92px">类型</th>
-                    <th class="px-3 py-2 text-left" style="width:120px">耗时</th>
-                    <th class="px-3 py-2 text-right" style="width:80px">大小</th>
+                    <th class="har-col-minor px-3 py-2 text-left" style="width:92px">类型</th>
+                    <th class="har-col-minor px-3 py-2 text-left" style="width:120px">耗时</th>
+                    <th class="har-col-minor px-3 py-2 text-right" style="width:80px">大小</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1530,20 +1530,20 @@ type HarRequest_postData = { mimeType?: string; text?: string }
                         @click.stop="toggleCheck(e._id)"
                       />
                     </td>
-                    <td class="px-3 py-2 opacity-60">{{ i + 1 }}</td>
+                    <td class="har-col-minor px-3 py-2 opacity-60">{{ i + 1 }}</td>
                     <td class="px-3 py-2"><span class="status-pill" :class="statusClass(e.response.status)">{{ e.response.status }}</span></td>
                     <td class="px-3 py-2"><span class="method-tag" :class="methodClass(e.request.method)">{{ e.request.method }}</span></td>
-                    <td class="whitespace-nowrap px-3 py-2" :title="e.request.url" style="font-family:monospace; color:var(--text-secondary)">{{ splitUrl(e.request.url).domain || '-' }}</td>
+                    <td class="har-col-minor whitespace-nowrap px-3 py-2" :title="e.request.url" style="font-family:monospace; color:var(--text-secondary)">{{ splitUrl(e.request.url).domain || '-' }}</td>
                     <td class="max-w-[420px] truncate px-3 py-2" :title="e.request.url" style="font-family:monospace">{{ splitUrl(e.request.url).path }}</td>
-                    <td class="whitespace-nowrap px-3 py-2 opacity-80">{{ resourceTypeLabel(resourceTypeOf(e)) }}</td>
-                    <td class="px-3 py-2">
+                    <td class="har-col-minor whitespace-nowrap px-3 py-2 opacity-80">{{ resourceTypeLabel(resourceTypeOf(e)) }}</td>
+                    <td class="har-col-minor px-3 py-2">
                       <div v-if="typeof e.time === 'number'" class="flex items-center gap-2">
                         <div class="time-track w-16"><div class="time-fill" :style="{ width: timePct(e.time) + '%' }"></div></div>
                         <span class="text-[11px]" style="color:var(--text-secondary)">{{ Math.round(e.time) }} ms</span>
                       </div>
                       <span v-else class="opacity-50">-</span>
                     </td>
-                    <td class="px-3 py-2 text-right opacity-70">{{ fmtBytes((e.response.bodySize || 0) + (e.response.headersSize || 0)) }}</td>
+                    <td class="har-col-minor px-3 py-2 text-right opacity-70">{{ fmtBytes((e.response.bodySize || 0) + (e.response.headersSize || 0)) }}</td>
                   </tr>
                 </tbody>
               </table>
