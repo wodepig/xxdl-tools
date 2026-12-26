@@ -2,6 +2,10 @@ import type { SQLInputValue } from 'node:sqlite'
 import { getDb } from '../connection'
 import { withTransaction } from '../transaction'
 import { mlog } from '../../utils/logger'
+import {
+  PROJECT_TASK_LIST_LIMIT,
+  PROJECT_TASK_LIST_MAX_LIMIT
+} from '../../../shared/types/project'
 import type {
   Project,
   ProjectTask,
@@ -475,9 +479,18 @@ export function getProjectSummary(projectId: string): ProjectSummary {
 // ——— 任务 ———
 
 export function listTasks(
-  params: { projectId?: string | null; moduleId?: string | null; view?: ProjectView } = {}
+  params: {
+    projectId?: string | null
+    moduleId?: string | null
+    view?: ProjectView
+    limit?: number
+  } = {}
 ): ProjectTask[] {
   const view = params.view ?? 'active'
+  const limit =
+    typeof params.limit === 'number' && Number.isFinite(params.limit) && params.limit >= 1
+      ? Math.min(Math.trunc(params.limit), PROJECT_TASK_LIST_MAX_LIMIT)
+      : PROJECT_TASK_LIST_LIMIT
   const where: string[] = [effectiveCondition('t', view)]
   const values: SQLInputValue[] = []
   if (params.projectId) {
@@ -488,8 +501,8 @@ export function listTasks(
     where.push('t.module_id = ?')
     values.push(params.moduleId)
   }
-  const sql = `SELECT t.* FROM project_task t WHERE ${where.join(' AND ')} ORDER BY t.sort_order, t.id`
-  const rows = getDb().prepare(sql).all(...values) as unknown as TaskRow[]
+  const sql = `SELECT t.* FROM project_task t WHERE ${where.join(' AND ')} ORDER BY t.sort_order, t.id LIMIT ?`
+  const rows = getDb().prepare(sql).all(...values, limit) as unknown as TaskRow[]
   return rows.map(toTask)
 }
 

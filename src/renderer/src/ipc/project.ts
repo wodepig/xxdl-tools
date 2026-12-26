@@ -47,7 +47,9 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
       invokeIpc(PROJECT_IPC.GET_PROJECT_SUMMARY, { id }),
 
     // 任务
-    getTasks: (params: { projectId?: string; moduleId?: string; view?: ProjectView } = {}): Promise<ProjectTask[]> =>
+    getTasks: (
+      params: { projectId?: string; moduleId?: string; view?: ProjectView; limit?: number } = {}
+    ): Promise<ProjectTask[]> =>
       invokeIpc(PROJECT_IPC.GET_TASKS, params),
     createTask: (draft: ProjectTaskDraft): Promise<ProjectMutationResult<ProjectTask>> =>
       invokeIpc(PROJECT_IPC.CREATE_TASK, { draft }),

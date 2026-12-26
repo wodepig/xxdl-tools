@@ -305,9 +305,14 @@ export interface ListProjectsParams {
   view?: ProjectView
 }
 
+/** 任务列表单次读取上限：默认 500，调用方可在 [1, 1000] 内覆盖 */
+export const PROJECT_TASK_LIST_LIMIT = 500
+export const PROJECT_TASK_LIST_MAX_LIMIT = 1000
+
 export interface ListTasksParams {
   projectId?: string | null
   view?: ProjectView
+  limit?: number
 }
 
 export interface ListModulesParams {

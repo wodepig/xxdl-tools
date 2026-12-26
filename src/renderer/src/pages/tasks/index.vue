@@ -142,6 +142,20 @@ const rows = computed<ProjectTask[]>(() => {
       b.updatedAt - a.updatedAt
   )
 })
+const activeRows = computed(() => rows.value.filter((t) => t.status !== 'completed'))
+const doneRows = computed(() => rows.value.filter((t) => t.status === 'completed'))
+const taskGroups = computed(() => {
+  const groups: { key: 'active' | 'done'; rows: ProjectTask[] }[] = []
+  if (activeRows.value.length) groups.push({ key: 'active', rows: activeRows.value })
+  if (doneRows.value.length) groups.push({ key: 'done', rows: doneRows.value })
+  return groups
+})
+/** 混合列表中已完成默认折叠；切到「已完成」筛选时强制展开，与待办页一致 */
+const doneCollapsed = ref(true)
+const doneSectionCollapsed = computed(() => filter.value !== 'completed' && doneCollapsed.value)
+function toggleDoneGroup(): void {
+  if (filter.value !== 'completed') doneCollapsed.value = !doneCollapsed.value
+}
 const pendingCount = computed(() => allowedTasks.value.filter((t) => t.status !== 'completed').length)
 
 function openTask(id: string): void {
@@ -321,42 +335,73 @@ async function submit(): Promise<void> {
     </div>
 
     <div class="tk-task-card">
-      <div v-for="t in rows" :key="t.id" class="tk-task" @click="openTask(t.id)">
+      <section
+        v-for="g in taskGroups"
+        :key="g.key"
+        class="tk-task-section"
+        :class="[`is-${g.key}`, { 'is-collapsed': g.key === 'done' && doneSectionCollapsed }]"
+      >
         <button
-          class="tk-check"
-          :class="{ done: t.status === 'completed' }"
-          title="切换完成状态"
-          @click.stop="toggleDone(t)"
+          v-if="g.key === 'done'"
+          type="button"
+          class="tk-task-done-head"
+          :aria-expanded="!doneSectionCollapsed"
+          @click="toggleDoneGroup"
         >
-          <UIcon v-if="t.status === 'completed'" name="i-heroicons-check" :size="13" />
-        </button>
-        <div class="tk-task-main">
-          <div class="tk-task-title"><span class="tk-seq">#{{ t.seq }}</span>{{ t.title }}</div>
-          <div class="tk-task-desc">{{ t.description || '暂无描述' }}</div>
-          <div class="tk-task-sub">
-            <span class="pd-badge sm" :class="taskKindTone(t.kind)">
-              <UIcon :name="TASK_KIND_ICONS[t.kind]" :size="11" />{{ TASK_KIND_LABELS[t.kind] }}
-            </span>
-            <span><UIcon name="i-heroicons-folder" :size="12" />{{ projectName(t.projectId) }}</span>
-            <span class="tk-prio" :class="PRIO_CLASS[t.priority]">{{ PRIORITY_LABELS[t.priority] }}优先级</span>
-            <span><UIcon name="i-heroicons-clock" :size="12" />{{ formatDate(t.endAt) }}</span>
-            <span v-if="moduleName(t.moduleId)"><UIcon name="i-heroicons-cube" :size="12" />{{ moduleName(t.moduleId) }}</span>
-            <span><UIcon name="i-heroicons-document-text" :size="12" />{{ promptCountOf(t) }} 条提示词</span>
-          </div>
-        </div>
-        <button
-          class="tk-pin"
-          :class="{ on: settingsStore.isTaskPinned(t.id) }"
-          :title="settingsStore.isTaskPinned(t.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
-          @click.stop="toggleFav(t.id)"
-        >
+          <span class="tk-task-done-dot" />
+          <span class="tk-task-done-title">已完成</span>
+          <span class="tk-task-done-count">{{ doneRows.length }}</span>
           <UIcon
-            :name="settingsStore.isTaskPinned(t.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
-            :size="15"
+            :name="doneSectionCollapsed ? 'i-heroicons-chevron-right' : 'i-heroicons-chevron-down'"
+            :size="14"
+            class="tk-task-done-chevron"
           />
         </button>
-        <span class="tk-badge" :class="'tk-s-' + t.status">{{ WORK_STATUS_LABELS[t.status] }}</span>
-      </div>
+        <template v-if="g.key !== 'done' || !doneSectionCollapsed">
+          <div
+            v-for="t in g.rows"
+            :key="t.id"
+            class="tk-task"
+            :class="{ 'is-done': t.status === 'completed' }"
+            @click="openTask(t.id)"
+          >
+            <button
+              class="tk-check"
+              :class="{ done: t.status === 'completed' }"
+              title="切换完成状态"
+              @click.stop="toggleDone(t)"
+            >
+              <UIcon v-if="t.status === 'completed'" name="i-heroicons-check" :size="13" />
+            </button>
+            <div class="tk-task-main">
+              <div class="tk-task-title"><span class="tk-seq">#{{ t.seq }}</span>{{ t.title }}</div>
+              <div class="tk-task-desc">{{ t.description || '暂无描述' }}</div>
+              <div class="tk-task-sub">
+                <span class="pd-badge sm" :class="taskKindTone(t.kind)">
+                  <UIcon :name="TASK_KIND_ICONS[t.kind]" :size="11" />{{ TASK_KIND_LABELS[t.kind] }}
+                </span>
+                <span><UIcon name="i-heroicons-folder" :size="12" />{{ projectName(t.projectId) }}</span>
+                <span class="tk-prio" :class="PRIO_CLASS[t.priority]">{{ PRIORITY_LABELS[t.priority] }}优先级</span>
+                <span><UIcon name="i-heroicons-clock" :size="12" />{{ formatDate(t.endAt) }}</span>
+                <span v-if="moduleName(t.moduleId)"><UIcon name="i-heroicons-cube" :size="12" />{{ moduleName(t.moduleId) }}</span>
+                <span><UIcon name="i-heroicons-document-text" :size="12" />{{ promptCountOf(t) }} 条提示词</span>
+              </div>
+            </div>
+            <button
+              class="tk-pin"
+              :class="{ on: settingsStore.isTaskPinned(t.id) }"
+              :title="settingsStore.isTaskPinned(t.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
+              @click.stop="toggleFav(t.id)"
+            >
+              <UIcon
+                :name="settingsStore.isTaskPinned(t.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+                :size="15"
+              />
+            </button>
+            <span class="tk-badge" :class="'tk-s-' + t.status">{{ WORK_STATUS_LABELS[t.status] }}</span>
+          </div>
+        </template>
+      </section>
       <div v-if="!rows.length" class="tk-empty" style="padding: 40px 14px">
         {{ search || filter !== 'all' || kindFilter !== 'all' || projectFilter || moduleFilter ? '没有符合条件的任务' : '还没有任务' }}
       </div>

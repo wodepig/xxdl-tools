@@ -1,5 +1,12 @@
 import { ipcMain } from 'electron'
-import { TODO_IPC, TODO_STATUSES, TODO_PRIORITIES, TODO_VIEWS } from '../../shared/types/todo'
+import {
+  TODO_IPC,
+  TODO_STATUSES,
+  TODO_PRIORITIES,
+  TODO_VIEWS,
+  TODO_LIST_LIMIT,
+  TODO_LIST_MAX_LIMIT
+} from '../../shared/types/todo'
 import type { TodoDraft, TodoPatch, TodoView, TodoStatus, TodoPriority } from '../../shared/types/todo'
 import {
   listTodos,
@@ -26,6 +33,9 @@ function oneOf<T extends readonly string[]>(v: unknown, list: T): v is T[number]
 }
 function isInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v)
+}
+function listLimit(v: unknown, fallback: number, max: number): number {
+  return isInt(v) && v >= 1 ? Math.min(v, max) : fallback
 }
 function title(v: unknown): string | null {
   const s = str(v).trim()
@@ -167,7 +177,7 @@ export function registerTodoHandlers(): void {
     const view = (oneOf(params.view, TODO_VIEWS) ? params.view : 'active') as TodoView
     const status = oneOf(params.status, TODO_STATUSES) ? (params.status as TodoStatus) : undefined
     try {
-      return listTodos(view, status)
+      return listTodos(view, status, listLimit(params.limit, TODO_LIST_LIMIT, TODO_LIST_MAX_LIMIT))
     } catch (e) {
       mlog('todo', `读取待办失败: ${e instanceof Error ? e.message : String(e)}`)
       return []

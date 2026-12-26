@@ -2183,6 +2183,39 @@ button.ds-search:hover {
 }
 .tk-task:last-child { border-bottom: none; }
 .tk-task:hover { background: var(--ds-panel-2); }
+.tk-task-section { min-width: 0; }
+.tk-task-section + .tk-task-section { border-top: 1px solid var(--ds-line); }
+.tk-task-done-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 0;
+  background: var(--ds-panel-2);
+  color: var(--ds-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s;
+}
+.tk-task-done-head:hover { background: var(--ds-hover, var(--ds-panel)); }
+.tk-task-done-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ds-green); }
+.tk-task-done-title { font-size: 12px; font-weight: 600; color: var(--ds-text); }
+.tk-task-done-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ds-panel);
+  color: var(--ds-text-3);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tk-task-done-chevron { margin-left: auto; color: var(--ds-text-3); }
+.tk-task-main { transition: opacity .15s; }
+.tk-task.is-done .tk-task-main { opacity: .68; }
+.tk-task.is-done:hover .tk-task-main { opacity: 1; }
 .tk-check {
   flex: none;
   width: 18px;

@@ -4,15 +4,13 @@
  *
  * 数据来自一次 dashboard:get-overview：项目侧、待办侧、工具侧在主进程聚合后一次返回。
  * 布局借鉴参考页：页头问候 + 12 栅格 Bento（趋势 / 分布 / 统计小卡 / 最近项目 /
- * 今日动态 / 今日待办 / 工具排行 / 常用工具）。图表全部手写 SVG，不引图表库。
+ * 今日动态 / 今日待办 / 工具排行）。图表全部手写 SVG，不引图表库。
  * 配色统一走 desk.css 的 --ds-* 变量（dark / light 双主题）。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
-import { useSettingsStore } from '../../stores/settingsStore'
 import { useDashboardOverview } from '../../composables/useDashboardOverview'
-import { useToolFilter } from '../../composables/useToolFilter'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
 import { PROJECT_STATUS_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
@@ -23,16 +21,12 @@ import DeskTrend from '../../components/desk/DeskTrend.vue'
 
 const router = useRouter()
 const workbench = useWorkbenchStore()
-const settingsStore = useSettingsStore()
 const { notify } = useToast()
 const { overview, loading, error, refresh } = useDashboardOverview()
-const { keyword, activeCategory, categories, filtered, selectCategory } =
-  useToolFilter(workbench.tools)
 
 const pStats = computed(() => overview.value?.projects ?? null)
 const tStats = computed(() => overview.value?.tools ?? null)
 const todoStats = computed(() => overview.value?.todos ?? null)
-const enabledFiltered = computed(() => filtered.value.filter((t) => t.enabled))
 
 const PROJECT_COLORS: Record<string, string> = {
   planning: 'var(--ds-text-3)',
@@ -134,13 +128,6 @@ async function toggleHomeTodo(id: string, done: boolean): Promise<void> {
   const res = await ipcClient.todo.toggle(id, done)
   if (res.ok) await refresh()
   else notify(res.error ?? '操作失败', 'error')
-}
-async function toggleEnabled(toolId: string, enabled: boolean): Promise<void> {
-  await workbench.setEnabled(toolId, enabled)
-  void refresh()
-}
-function togglePin(toolId: string): void {
-  void settingsStore.toggleToolPinned(toolId)
 }
 async function refreshAll(): Promise<void> {
   await Promise.all([refresh(), workbench.refresh()])
@@ -392,64 +379,6 @@ onMounted(async () => {
           <div v-if="!toolRank.length" class="ds-empty">还没有工具使用记录，打开任意工具后开始计数。</div>
         </div>
 
-        <!-- 常用工具 -->
-        <div class="ds-card ds-span-12">
-          <div class="ds-card-head">
-            <div>
-              <div class="ds-card-title">
-                <UIcon name="i-heroicons-squares-2x2" :size="16" :style="{ color: 'var(--ds-accent)' }" />
-                常用工具
-              </div>
-              <div class="ds-card-sub">共 {{ enabledFiltered.length }} 个可用 · 点击卡片进入工具，右上角可固定 / 开关</div>
-            </div>
-            <button class="ds-link" @click="navigate('/tools')">全部工具 →</button>
-          </div>
-
-          <div class="ds-inline-actions !mb-4">
-            <input v-model="keyword" class="ds-input !w-64" placeholder="搜索工具名称、描述或标签…" />
-            <div class="ds-chip-row !mb-0">
-              <button
-                v-for="c in categories"
-                :key="c.id"
-                class="ds-chip !py-1.5 !text-[12px]"
-                :class="{ active: activeCategory === c.id }"
-                @click="selectCategory(c.id)"
-              >
-                {{ c.label }} <span class="ds-muted">{{ c.count }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div v-if="!enabledFiltered.length" class="ds-empty">没有匹配的工具，换个关键词或分类试试。</div>
-          <div v-else class="ds-tool-grid">
-            <div v-for="t in enabledFiltered" :key="t.toolId" class="ds-tool" @click="openTool(t.toolId)">
-              <div class="ds-tool-actions" @click.stop>
-                <button
-                  :class="{ on: settingsStore.pinnedTools.value.includes(t.toolId) }"
-                  :title="settingsStore.pinnedTools.value.includes(t.toolId) ? '取消固定' : '固定到侧栏'"
-                  @click="togglePin(t.toolId)"
-                >
-                  <UIcon
-                    :name="settingsStore.pinnedTools.value.includes(t.toolId) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
-                    :size="13"
-                  />
-                </button>
-                <button :title="t.enabled ? '关闭此工具' : '开启此工具'" @click="toggleEnabled(t.toolId, !t.enabled)">
-                  <UIcon :name="t.enabled ? 'i-heroicons-check-circle' : 'i-heroicons-plus-circle'" :size="13" />
-                </button>
-              </div>
-              <div
-                class="ds-tool-ico"
-                :style="{ color: t.accentColor || 'var(--ds-accent)', background: `${t.accentColor || '#4f6ef7'}18` }"
-              >
-                <UIcon :name="t.icon || 'i-heroicons-squares-2x2'" :size="19" />
-              </div>
-              <h4>{{ t.name }}</h4>
-              <p>{{ t.description }}</p>
-              <span class="ds-tool-tag">{{ t.tags?.[0] || '通用' }}</span>
-            </div>
-          </div>
-        </div>
       </div>
     </template>
   </div>

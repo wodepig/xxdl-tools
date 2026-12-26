@@ -384,6 +384,37 @@
 .pd-lt-row.head { cursor: default; border-bottom: 1px solid var(--ds-line); font-size: 11px; color: var(--ds-text-3); font-weight: 600; padding: 10px 18px; }
 .pd-lt-row:last-child { border-bottom: none; }
 .pd-lt-row:not(.head):hover { background: var(--ds-panel-2); }
+.pd-lt-done-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border: 0;
+  border-bottom: 1px solid var(--ds-line-soft);
+  background: var(--ds-panel-2);
+  color: var(--ds-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.pd-lt-done-head:hover { background: var(--ds-panel); }
+.pd-lt-done-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ds-green); }
+.pd-lt-done-title { font-size: 12px; font-weight: 600; color: var(--ds-text); }
+.pd-lt-done-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ds-panel);
+  color: var(--ds-text-3);
+  font-size: 11px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pd-lt-done-chevron { margin-left: auto; color: var(--ds-text-3); }
+.pd-lt-row.is-done .pd-lt-first > div { opacity: 0.68; transition: opacity 0.15s; }
+.pd-lt-row.is-done:hover .pd-lt-first > div { opacity: 1; }
 .pd-lt-title { font-size: 13px; font-weight: 500; }
 .pd-lt-sub { font-size: 11px; color: var(--ds-text-3); margin-top: 2px; }
 /* 任务行：标题区 + 右侧弱化书签（固定到左侧任务菜单） */

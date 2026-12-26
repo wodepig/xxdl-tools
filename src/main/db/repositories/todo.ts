@@ -11,6 +11,7 @@ import type { SQLInputValue } from 'node:sqlite'
 import { getDb } from '../connection'
 import { mlog } from '../../utils/logger'
 import { isTodoOverdue } from '../../../shared/todo-time'
+import { TODO_LIST_LIMIT, TODO_LIST_MAX_LIMIT } from '../../../shared/types/todo'
 import type {
   TodoItem,
   TodoDraft,
@@ -47,6 +48,11 @@ const SELECT_SQL = `
 
 function now(): number {
   return Date.now()
+}
+
+function normalizeListLimit(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1) return TODO_LIST_LIMIT
+  return Math.min(Math.trunc(value), TODO_LIST_MAX_LIMIT)
 }
 
 function newTodoId(): string {
@@ -111,24 +117,32 @@ export function getTodo(id: string): TodoItem | null {
   return row ? toTodo(row) : null
 }
 
-export function listTodos(view: TodoView = 'active', status?: TodoStatus): TodoItem[] {
+/** limit 传 null 仅供内部统计读取全量；外部列表查询默认 500、最多 1000 */
+export function listTodos(
+  view: TodoView = 'active',
+  status?: TodoStatus,
+  limit: number | null = TODO_LIST_LIMIT
+): TodoItem[] {
   const where = [`t.is_deleted = ${view === 'trash' ? 1 : 0}`]
   const args: SQLInputValue[] = []
   if (status) {
     where.push('t.status = ?')
     args.push(status)
   }
-  const rows = getDb()
-    .prepare(
-      `${SELECT_SQL} WHERE ${where.join(' AND ')}
+  const sql = `${SELECT_SQL} WHERE ${where.join(' AND ')}
        ORDER BY CASE WHEN t.status = 'pending' THEN 0 ELSE 1 END,
                 CASE WHEN t.due_at IS NULL THEN 1 ELSE 0 END,
                 CASE WHEN t.due_has_time = 1 THEN t.due_at ELSE t.due_at + 86399999 END ASC,
                 CASE t.priority WHEN 'high' THEN 0 WHEN 'mid' THEN 1 ELSE 2 END,
                 t.sort_order ASC,
                 t.created_at DESC`
-    )
-    .all(...args) as unknown as TodoRow[]
+  if (limit === null) {
+    const rows = getDb().prepare(sql).all(...args) as unknown as TodoRow[]
+    return rows.map(toTodo)
+  }
+  const rows = getDb()
+    .prepare(`${sql} LIMIT ?`)
+    .all(...args, normalizeListLimit(limit)) as unknown as TodoRow[]
   return rows.map(toTodo)
 }
 
@@ -198,7 +212,7 @@ export function purgeTodo(id: string): boolean {
 
 /** 首页看板统计：按本地日期计算「今天到期」「本周完成」，不用 SQLite date()（UTC 会差一天） */
 export function getTodoStats(): TodoStats {
-  const rows = listTodos('active')
+  const rows = listTodos('active', undefined, null)
   const d = new Date()
   const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
   const dayEnd = dayStart + 86400000
@@ -220,5 +234,5 @@ export function getTodoStats(): TodoStats {
 
 /** 首页「今日待办」卡片：未完成优先，最多 limit 条 */
 export function recentTodos(limit = 8): TodoItem[] {
-  return listTodos('active').slice(0, limit)
+  return listTodos('active', undefined, limit)
 }

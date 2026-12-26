@@ -92,7 +92,12 @@ export interface TodoOperationResult {
 export interface TodoListParams {
   view?: TodoView
   status?: TodoStatus
+  limit?: number
 }
+
+/** 待办列表单次读取上限：默认 500，调用方可在 [1, 1000] 内覆盖 */
+export const TODO_LIST_LIMIT = 500
+export const TODO_LIST_MAX_LIMIT = 1000
 
 /** 看板首页用的只读派生统计 */
 export interface TodoStats {

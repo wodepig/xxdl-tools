@@ -8,7 +8,9 @@ import {
   TASK_KINDS,
   CHANGE_TYPES,
   ASSET_CATEGORIES,
-  PROJECT_VIEWS
+  PROJECT_VIEWS,
+  PROJECT_TASK_LIST_LIMIT,
+  PROJECT_TASK_LIST_MAX_LIMIT
 } from '../../shared/types/project'
 import type {
   ProjectView,
@@ -78,6 +80,9 @@ function isBool(v: unknown): v is boolean {
 }
 function isInt(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v)
+}
+function listLimit(v: unknown, fallback: number, max: number): number {
+  return isInt(v) && v >= 1 ? Math.min(v, max) : fallback
 }
 function oneOf<T extends readonly string[]>(v: unknown, list: T): v is T[number] {
   return typeof v === 'string' && (list as readonly string[]).includes(v)
@@ -545,7 +550,8 @@ export function registerProjectHandlers(): void {
     return listTasks({
       projectId: 'projectId' in o ? str(o.projectId) || null : null,
       moduleId: 'moduleId' in o ? str(o.moduleId) || null : null,
-      view: viewOf(o.view)
+      view: viewOf(o.view),
+      limit: listLimit(o.limit, PROJECT_TASK_LIST_LIMIT, PROJECT_TASK_LIST_MAX_LIMIT)
     })
   })
   ipcMain.handle(PROJECT_IPC.CREATE_TASK, (_e, raw: unknown) => {

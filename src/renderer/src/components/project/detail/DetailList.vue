@@ -75,13 +75,32 @@ const rows = computed(() =>
     moduleName: t.moduleId ? props.modules.find((m) => m.id === t.moduleId)?.name ?? '未归属' : ''
   }))
 )
+const activeRows = computed(() => rows.value.filter((r) => r.task.status !== 'completed'))
+const doneRows = computed(() => rows.value.filter((r) => r.task.status === 'completed'))
+/** 未完成在前、已完成在后；两组内部保持父组件收窄后的顺序 */
+const orderedRows = computed(() => [...activeRows.value, ...doneRows.value])
 
 // ——— 行内新建任务 ———
 
 const formOpen = ref(false)
 const saving = ref(false)
-const shownRows = computed(() => (showAll.value ? rows.value : rows.value.slice(0, PAGE_SIZE)))
-const hiddenCount = computed(() => Math.max(0, rows.value.length - PAGE_SIZE))
+const shownRows = computed(() => (showAll.value ? orderedRows.value : orderedRows.value.slice(0, PAGE_SIZE)))
+const hiddenCount = computed(() => Math.max(0, orderedRows.value.length - PAGE_SIZE))
+const displayGroups = computed(() => {
+  const active = shownRows.value.filter((r) => r.task.status !== 'completed')
+  const done = shownRows.value.filter((r) => r.task.status === 'completed')
+  const groups: { key: 'active' | 'done'; rows: typeof shownRows.value }[] = []
+  if (active.length) groups.push({ key: 'active', rows: active })
+  if (done.length) groups.push({ key: 'done', rows: done })
+  return groups
+})
+/** 已完成默认折叠；筛选到只有已完成时强制展开，与待办页一致 */
+const doneCollapsed = ref(true)
+const onlyDone = computed(() => doneRows.value.length > 0 && activeRows.value.length === 0)
+const doneSectionCollapsed = computed(() => !onlyDone.value && doneCollapsed.value)
+function toggleDoneGroup(): void {
+  if (!onlyDone.value) doneCollapsed.value = !doneCollapsed.value
+}
 watch(
   () => props.tasks,
   () => {
@@ -231,35 +250,63 @@ defineExpose({ openForm })
         <span>提示词</span>
         <span>状态</span>
       </div>
-      <div v-for="r in shownRows" :key="r.task.id" class="pd-lt-row" @click="emit('open', r.task.id)">
-        <div class="pd-lt-first">
-          <div style="min-width: 0">
-            <div class="pd-lt-title">
-              <span class="pd-seq">#{{ r.task.seq }}</span>
-              <span class="pd-badge sm" :class="taskKindTone(r.task.kind)">{{ TASK_KIND_LABELS[r.task.kind] }}</span>
-              {{ r.task.title }}
-            </div>
-            <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
-          </div>
-          <button
-            class="pd-pin"
-            :class="{ on: settingsStore.isTaskPinned(r.task.id) }"
-            :title="settingsStore.isTaskPinned(r.task.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
-            @click.stop="togglePin(r.task.id)"
+      <template v-for="g in displayGroups" :key="g.key">
+        <button
+          v-if="g.key === 'done'"
+          type="button"
+          class="pd-lt-done-head"
+          :aria-expanded="!doneSectionCollapsed"
+          @click="toggleDoneGroup"
+        >
+          <span class="pd-lt-done-dot" />
+          <span class="pd-lt-done-title">已完成</span>
+          <span class="pd-lt-done-count">{{ doneRows.length }}</span>
+          <UIcon
+            :name="doneSectionCollapsed ? 'i-heroicons-chevron-right' : 'i-heroicons-chevron-down'"
+            :size="14"
+            class="pd-lt-done-chevron"
+          />
+        </button>
+        <template v-if="g.key !== 'done' || !doneSectionCollapsed">
+          <div
+            v-for="r in g.rows"
+            :key="r.task.id"
+            class="pd-lt-row"
+            :class="{ 'is-done': r.task.status === 'completed' }"
+            @click="emit('open', r.task.id)"
           >
-            <UIcon
-              :name="settingsStore.isTaskPinned(r.task.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
-              :size="14"
-            />
-          </button>
-        </div>
-        <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
-        <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>
-        <span class="pd-due">{{ r.moduleName || '—' }}</span>
-        <span class="pd-due">{{ r.promptCount }} 条</span>
-        <span class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">{{ WORK_STATUS_LABELS[r.task.status] }}</span>
-      </div>
-      <div v-if="!rows.length" class="pd-empty">暂无任务</div>
+            <div class="pd-lt-first">
+              <div style="min-width: 0">
+                <div class="pd-lt-title">
+                  <span class="pd-seq">#{{ r.task.seq }}</span>
+                  <span class="pd-badge sm" :class="taskKindTone(r.task.kind)">{{ TASK_KIND_LABELS[r.task.kind] }}</span>
+                  {{ r.task.title }}
+                </div>
+                <div class="pd-lt-sub">{{ r.task.description || '暂无描述' }}</div>
+              </div>
+              <button
+                class="pd-pin"
+                :class="{ on: settingsStore.isTaskPinned(r.task.id) }"
+                :title="settingsStore.isTaskPinned(r.task.id) ? '取消收藏（从左侧任务菜单移除）' : '收藏到左侧任务菜单'"
+                @click.stop="togglePin(r.task.id)"
+              >
+                <UIcon
+                  :name="settingsStore.isTaskPinned(r.task.id) ? 'i-heroicons-bookmark-solid' : 'i-heroicons-bookmark'"
+                  :size="14"
+                />
+              </button>
+            </div>
+            <span class="pd-badge sm" :class="PRIO_CLASS[r.task.priority]">{{ PRIORITY_LABELS[r.task.priority] }}</span>
+            <span class="pd-due">{{ r.task.endAt ? formatDate(r.task.endAt) : '待定' }}</span>
+            <span class="pd-due">{{ r.moduleName || '—' }}</span>
+            <span class="pd-due">{{ r.promptCount }} 条</span>
+            <span v-if="r.task.status !== 'completed'" class="pd-badge sm" :class="STATUS_CLASS[r.task.status]">
+              {{ WORK_STATUS_LABELS[r.task.status] }}
+            </span>
+          </div>
+        </template>
+      </template>
+      <div v-if="!orderedRows.length" class="pd-empty">暂无任务</div>
       <div v-else-if="hiddenCount" class="pd-list-more">
         还有 {{ hiddenCount }} 条未显示
         <button class="pd-btn sm" type="button" @click="showAll = true">显示全部</button>
