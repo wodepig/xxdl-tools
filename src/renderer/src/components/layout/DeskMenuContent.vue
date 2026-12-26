@@ -12,10 +12,11 @@ import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { WORKBENCH_MENU_GROUP_LABELS } from '../../../../shared/types/workbench-menu'
-import type { WorkbenchMenuItem, WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
+import type {
+  WorkbenchMenuItem,
+  WorkbenchMenuDensity
+} from '../../../../shared/types/workbench-menu'
 import type { WorkbenchTool } from '../../../../shared/types/workbench'
-import ProfileDialog from './ProfileDialog.vue'
-import { initialsOf } from '../../utils/avatar'
 
 interface Props {
   orientation?: 'vertical' | 'horizontal'
@@ -26,7 +27,6 @@ interface Props {
   pinnedTaskIds?: string[]
   activeToolId?: string
   showPinned?: boolean
-  pinned?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -36,8 +36,7 @@ const props = withDefaults(defineProps<Props>(), {
   pinnedToolIds: () => [],
   pinnedTaskIds: () => [],
   activeToolId: '',
-  showPinned: true,
-  pinned: false
+  showPinned: true
 })
 
 const emit = defineEmits<{
@@ -49,9 +48,6 @@ const emit = defineEmits<{
   /** 侧栏「已收藏任务」：下钻任务详情 / 取消收藏 */
   openTask: [taskId: string]
   unpinTask: [taskId: string]
-  toggleCollapse: []
-  togglePin: []
-  toggleTheme: []
 }>()
 
 const route = useRoute()
@@ -63,24 +59,6 @@ const vertical = computed(() => props.orientation === 'vertical')
 const iconsOnly = computed(() => props.density === 'icons')
 const showLabel = computed(() => props.density !== 'icons')
 const showCategoryBlock = computed(() => settingsStore.showToolCategories.value)
-
-// ——— 左下角个人资料 ———
-const profileOpen = ref(false)
-const avatarBroken = ref(false)
-const profile = computed(() => settingsStore.profile.value)
-const avatarText = computed(() => initialsOf(profile.value.displayName))
-const themeIcon = computed(() => {
-  const mode = settingsStore.theme.value
-  if (mode === 'dark') return 'i-heroicons-sun'
-  if (mode === 'system') return 'i-heroicons-computer-desktop'
-  return 'i-heroicons-moon'
-})
-watch(
-  () => profile.value.avatar,
-  () => {
-    avatarBroken.value = false
-  }
-)
 
 const menuItems = computed(() => workbench.visibleMenuItems.value)
 const mainItems = computed(() =>
@@ -126,9 +104,7 @@ const pinnedTaskRows = computed<PinnedTaskRow[]>(() =>
   props.pinnedTaskIds.map((id) => {
     const t = projectStore.tasks.value.find((x) => x.id === id)
     if (!t) return { id, title: '任务已移出当前视图', projectName: '', missing: true }
-    const p = t.projectId
-      ? projectStore.projects.value.find((x) => x.id === t.projectId)
-      : null
+    const p = t.projectId ? projectStore.projects.value.find((x) => x.id === t.projectId) : null
     return {
       id,
       title: t.title,
@@ -246,7 +222,9 @@ function itemClass(m: WorkbenchMenuItem): string {
 </script>
 
 <template>
-  <div :class="vertical ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'flex min-w-0 items-center gap-1'">
+  <div
+    :class="vertical ? 'flex min-h-0 flex-1 flex-col gap-1.5' : 'flex min-w-0 items-center gap-1'"
+  >
     <!-- 主菜单 -->
     <template v-if="vertical">
       <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.main }}</div>
@@ -297,7 +275,9 @@ function itemClass(m: WorkbenchMenuItem): string {
         </div>
       </div>
 
-      <div v-if="showLabel" class="ds-nav-label">{{ WORKBENCH_MENU_GROUP_LABELS.system }}</div>
+      <div v-if="showLabel && systemItems.length" class="ds-nav-label">
+        {{ WORKBENCH_MENU_GROUP_LABELS.system }}
+      </div>
       <div v-for="m in systemItems" :key="m.id" class="ds-nav-group">
         <div class="ds-nav-row">
           <button
@@ -405,11 +385,7 @@ function itemClass(m: WorkbenchMenuItem): string {
           class="ds-nav-item"
           :class="[
             props.activeCategory === c.id ? 'active' : '',
-            vertical
-              ? iconsOnly
-                ? '!w-full !justify-center !px-0'
-                : ''
-              : '!w-auto'
+            vertical ? (iconsOnly ? '!w-full !justify-center !px-0' : '') : '!w-auto'
           ]"
           :title="c.label"
           :aria-label="c.label"
@@ -435,7 +411,10 @@ function itemClass(m: WorkbenchMenuItem): string {
         >
           <span
             class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
-            :style="{ backgroundColor: `${t.accentColor || '#4f6ef7'}1f`, color: t.accentColor || '#4f6ef7' }"
+            :style="{
+              backgroundColor: `${t.accentColor || '#4f6ef7'}1f`,
+              color: t.accentColor || '#4f6ef7'
+            }"
           >
             <UIcon :name="t.icon || 'i-heroicons-squares-2x2'" :size="13" />
           </span>
@@ -480,7 +459,8 @@ function itemClass(m: WorkbenchMenuItem): string {
             <UIcon name="i-heroicons-bookmark" :size="13" />
           </span>
           <span class="min-w-0 flex-1 truncate">
-            {{ r.title }}<span v-if="r.projectName" class="ds-pinned-sub"> · {{ r.projectName }}</span>
+            {{ r.title
+            }}<span v-if="r.projectName" class="ds-pinned-sub"> · {{ r.projectName }}</span>
           </span>
           <button class="x ds-no-drag" title="取消收藏" @click.stop="emit('unpinTask', r.id)">
             <UIcon name="i-heroicons-x-mark" :size="13" />
@@ -501,47 +481,5 @@ function itemClass(m: WorkbenchMenuItem): string {
         <UIcon name="i-heroicons-bookmark" class="ds-nav-ico" :size="16" />
       </button>
     </template>
-
-    <!-- 竖栏底部：个人资料 + 收起 / 固定 / 主题 -->
-    <div v-if="vertical" class="ds-side-foot" :class="{ 'is-mini': iconsOnly }">
-      <button
-        class="ds-profile"
-        type="button"
-        title="编辑个人资料"
-        aria-label="编辑个人资料"
-        @click="profileOpen = true"
-      >
-        <span class="ds-avatar" :class="{ 'has-image': !!profile.avatar && !avatarBroken }">
-          <img
-            v-if="profile.avatar && !avatarBroken"
-            :src="profile.avatar"
-            alt=""
-            @error="avatarBroken = true"
-          />
-          <span v-else>{{ avatarText }}</span>
-        </span>
-        <span v-if="showLabel" class="ds-side-meta min-w-0">
-          <span class="n">{{ profile.displayName || '本地工作台' }}</span>
-          <span class="e">{{ profile.signature || 'offline · local' }}</span>
-        </span>
-      </button>
-      <div v-if="showLabel" class="ds-side-actions">
-        <button :title="settingsStore.theme.value === 'system' ? '跟随系统主题' : '切换主题'" @click="emit('toggleTheme')">
-          <UIcon :name="themeIcon" :size="15" />
-        </button>
-        <button :title="pinned ? '已固定，点击工具不自动收起' : '点击工具自动收起'" @click="emit('togglePin')">
-          <UIcon :name="pinned ? 'i-heroicons-lock-closed' : 'i-heroicons-lock-open'" :size="15" />
-        </button>
-        <button title="收起菜单栏" @click="emit('toggleCollapse')">
-          <UIcon name="i-heroicons-chevron-double-left" :size="15" />
-        </button>
-      </div>
-      <button v-else class="ds-side-expand" title="展开菜单栏" @click="emit('toggleCollapse')">
-        <UIcon name="i-heroicons-chevron-double-right" :size="16" />
-        <span>展开</span>
-      </button>
-    </div>
-
-    <ProfileDialog :open="profileOpen" @close="profileOpen = false" />
   </div>
 </template>

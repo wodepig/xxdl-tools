@@ -23,6 +23,7 @@ import { useToast } from '../../composables/useToast'
 import DeskSidebar from './DeskSidebar.vue'
 import DeskTopBar from './DeskTopBar.vue'
 import DeskFloatingBar from './DeskFloatingBar.vue'
+import CornerProfileMenu from './CornerProfileMenu.vue'
 import UpdateDialog from './UpdateDialog.vue'
 import DataDirSetupDialog from './DataDirSetupDialog.vue'
 import AppToast from '../common/AppToast.vue'
@@ -33,8 +34,8 @@ const route = useRoute()
 const router = useRouter()
 const settingsStore = useSettingsStore()
 const projectStore = useProjectStore()
-const { toggleTheme } = useAppTheme()
-const { density, pinned, toggleCollapse, togglePin, markKeepOpen } = useSidebarState()
+useAppTheme()
+const { density, collapsed, toggleCollapse, markKeepOpen } = useSidebarState()
 const {
   visible: showDataSetup,
   defaultDir: defaultDataDir,
@@ -74,8 +75,7 @@ const menuProps = computed(() => ({
   activeCategory: activeCategory.value,
   pinnedToolIds: settingsStore.pinnedTools.value,
   pinnedTaskIds: settingsStore.pinnedTasks.value,
-  activeToolId: activeToolId.value,
-  pinned: pinned.value
+  activeToolId: activeToolId.value
 }))
 const barProps = computed(() => ({
   density: density.value,
@@ -111,8 +111,6 @@ onBeforeUnmount(() => {
       @open-task="nav.openTask"
       @unpin-task="nav.unpinTask"
       @toggle-collapse="toggleCollapse"
-      @toggle-pin="togglePin"
-      @toggle-theme="toggleTheme"
     />
 
     <div class="ds-main">
@@ -125,7 +123,6 @@ onBeforeUnmount(() => {
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
-        @toggle-theme="toggleTheme"
         @toggle-messages="toggleMessages"
       />
 
@@ -136,8 +133,15 @@ onBeforeUnmount(() => {
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
-        @toggle-theme="toggleTheme"
         @toggle-messages="toggleMessages"
+      />
+
+      <CornerProfileMenu
+        v-if="!leftSidebar"
+        variant="corner"
+        compact
+        :collapsed="collapsed"
+        @toggle-collapse="toggleCollapse"
       />
 
       <main class="ds-scroll" :class="{ floating }">

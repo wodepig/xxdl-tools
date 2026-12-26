@@ -357,19 +357,6 @@
   margin: 10px 8px 4px;
   background: var(--ds-line-soft);
 }
-.ds-side-foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  margin-top: auto;
-  padding: 10px 8px 2px;
-  border-top: 1px solid var(--ds-line-soft);
-  background: var(--ds-bg-soft);
-}
 .ds-profile {
   display: flex;
   align-items: center;
@@ -440,66 +427,6 @@
   font-family: var(--ds-mono);
   font-size: 11px;
 }
-.ds-side-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-  margin-left: 0;
-}
-.ds-side-actions button {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ds-text-3);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-.ds-side-actions button:hover {
-  background: var(--ds-panel-2);
-  color: var(--ds-text);
-}
-/* 收起态：头像 + 展开按钮竖排居中，避免横排挤出 68px 窄栏被 overflow 裁掉 */
-.ds-side-foot.is-mini {
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 12px 0 2px;
-}.ds-side-foot.is-mini .ds-profile {
-  flex: none;
-  padding: 0;
-}
-.ds-side-foot.is-mini .ds-side-meta {
-  display: none;
-}
-.ds-side-foot.is-mini .ds-avatar {
-  display: grid;
-}
-/* 收起态明确可见的「展开」按钮（图标 + 文字，不再藏在窄栏右侧） */
-.ds-side-expand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  width: 100%;
-  min-height: 48px;
-  padding: 6px 0;
-  border: 1px solid var(--ds-line);
-  border-radius: 9px;
-  background: var(--ds-panel);
-  color: var(--ds-text-2);
-  font-size: 10.5px;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  transition: border-color .15s, color .15s, background .15s;
-}
-.ds-side-expand:hover { border-color: var(--ds-accent); color: var(--ds-accent); background: var(--ds-accent-soft); }
 .ds-pinned-item {
   display: flex;
   align-items: center;

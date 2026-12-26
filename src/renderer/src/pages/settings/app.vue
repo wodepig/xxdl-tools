@@ -174,7 +174,7 @@ onUnmounted(() => {
 <template>
   <SettingsPageShell
     title="应用设置"
-    description="个人资料、外观主题、数据目录、数据管理与版本信息。菜单项、工具分类和菜单栏显示请在「设置」下的子菜单中维护。"
+    description="个人资料、外观主题、数据目录、数据管理与版本信息。点击左下角头像可统一进入个人资料、应用设置、菜单项管理、工具分类维护和菜单栏显示。"
     badge="应用级配置"
     narrow
   >
@@ -291,8 +291,7 @@ onUnmounted(() => {
         <p class="text-sm font-medium mb-1" :style="{ color: 'var(--text-primary)' }">清空工具数据</p>
         <p class="text-xs mb-4" :style="{ color: 'var(--text-secondary)' }">
           删除所有工具存储的历史记录和缓存数据。不影响工具启用状态、分类归属、菜单项、展示信息与工作台配置；
-          「工具最大历史记录」请到「工具管理」页调整，菜单与分类请到「设置 → 菜单项管理 / 工具分类维护」，
-          菜单栏显示请到「设置 → 菜单栏显示」。
+          「工具最大历史记录」请到「工具管理」页调整，菜单、分类、菜单栏显示与个人资料也可从左下角头像菜单进入。
         </p>
         <div class="flex items-center gap-3">
           <UButton

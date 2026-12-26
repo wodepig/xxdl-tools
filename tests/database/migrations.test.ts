@@ -35,6 +35,9 @@ const COMPLETION_SIZE = 190
 const TEXT_TOOLS_FILE = join(SQL_DIR, '003add_text_tools.sql')
 const TEXT_TOOLS_SHA256 = 'c839d1cbf75e7bc1f67356ad4739c84da312fb0cb770fa479ffcd7139fdcf20b'
 const TEXT_TOOLS_SIZE = 1890
+const CORNER_MENU_FILE = join(SQL_DIR, '004merge_settings_into_profile_menu.sql')
+const CORNER_MENU_SHA256 = 'df9b7f8e2faa72b525a3dbfa62607380432a13897951ab0821a067094677beda'
+const CORNER_MENU_SIZE = 573
 
 function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
@@ -86,7 +89,8 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
     [
       ['001init.sql', 1],
       ['002add_prompt_completion.sql', 2],
-      ['003add_text_tools.sql', 3]
+      ['003add_text_tools.sql', 3],
+      ['004merge_settings_into_profile_menu.sql', 4]
     ]
   )
   assert.equal(files[0].sha256, INIT_SHA256)
@@ -94,6 +98,8 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
   assert.equal(files[1].sizeBytes, COMPLETION_SIZE)
   assert.equal(files[2].sha256, TEXT_TOOLS_SHA256)
   assert.equal(files[2].sizeBytes, TEXT_TOOLS_SIZE)
+  assert.equal(files[3].sha256, CORNER_MENU_SHA256)
+  assert.equal(files[3].sizeBytes, CORNER_MENU_SIZE)
   const sql = files[0].sql
   for (const table of [
     'schema_migrations',
@@ -119,6 +125,8 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
   assert.match(files[2].sql, /'url-formatter'/)
   assert.match(files[2].sql, /'encoding-converter'/)
   assert.match(files[2].sql, /'jwt-key'/)
+  assert.match(files[3].sql, /UPDATE menu_items/)
+  assert.match(files[3].sql, /DELETE FROM menu_items/)
 })
 
 test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗时并通过后续检查', (t) => {
@@ -128,11 +136,11 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
 
   const before = planSqlMigrations(db, files)
   assert.equal(before.status, 'pending')
-  assert.equal(before.pending.length, 3)
+  assert.equal(before.pending.length, 4)
   assert.equal(userObjects(db).length, 0)
 
   const records = executeSqlMigrations(db, before.pending)
-  assert.equal(records.length, 3)
+  assert.equal(records.length, 4)
   assert.equal(records[0].filename, '001init.sql')
   assert.equal(records[0].sha256, INIT_SHA256)
   assert.equal(records[0].sizeBytes, INIT_SIZE)
@@ -144,14 +152,18 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
   assert.equal(records[2].filename, '003add_text_tools.sql')
   assert.equal(records[2].sha256, TEXT_TOOLS_SHA256)
   assert.equal(records[2].sizeBytes, TEXT_TOOLS_SIZE)
+  assert.equal(records[3].filename, '004merge_settings_into_profile_menu.sql')
+  assert.equal(records[3].sha256, CORNER_MENU_SHA256)
+  assert.equal(records[3].sizeBytes, CORNER_MENU_SIZE)
 
   const after = planSqlMigrations(db, files)
   assert.equal(after.status, 'current')
   assert.equal(after.pending.length, 0)
-  assert.equal(after.applied.length, 3)
+  assert.equal(after.applied.length, 4)
   assert.equal(after.applied[0].sha256, INIT_SHA256)
   assert.equal(after.applied[1].sha256, COMPLETION_SHA256)
   assert.equal(after.applied[2].sha256, TEXT_TOOLS_SHA256)
+  assert.equal(after.applied[3].sha256, CORNER_MENU_SHA256)
 
   const counts = db
     .prepare(
@@ -171,7 +183,7 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
     {
       tables: 25,
       indexes: 21,
-      menus: 14,
+      menus: 9,
       categories: 6,
       dict: 31,
       tools: 16,
@@ -235,10 +247,14 @@ test('002 只为已有提示词补充默认未完成的 is_completed，并约束
   assert.equal(pending.status, 'pending')
   assert.deepEqual(
     pending.pending.map((file) => file.filename),
-    ['002add_prompt_completion.sql', '003add_text_tools.sql']
+    [
+      '002add_prompt_completion.sql',
+      '003add_text_tools.sql',
+      '004merge_settings_into_profile_menu.sql'
+    ]
   )
   const applied = executeSqlMigrations(db, pending.pending)
-  assert.equal(applied.length, 2)
+  assert.equal(applied.length, 3)
   assert.equal(applied[0].filename, '002add_prompt_completion.sql')
   assert.equal(applied[0].sha256, COMPLETION_SHA256)
 
@@ -258,9 +274,9 @@ test('002 只为已有提示词补充默认未完成的 is_completed，并约束
   insertBefore.run('prm-new', 'task-1', null, '新提示词', '新建正文', 'other', 1, 300, 300)
   assert.equal(
     (
-      db.prepare('SELECT is_completed AS isCompleted FROM project_prompt WHERE id = ?').get(
-        'prm-new'
-      ) as { isCompleted: number }
+      db
+        .prepare('SELECT is_completed AS isCompleted FROM project_prompt WHERE id = ?')
+        .get('prm-new') as { isCompleted: number }
     ).isCompleted,
     0
   )
@@ -444,7 +460,7 @@ test('迁移前快照包含执行前数据、已验证且连续备份不覆盖�
   const snapshot = new DatabaseSync(second.path, { readOnly: true })
   assert.equal(
     (snapshot.prepare('SELECT count(*) AS n FROM menu_items').get() as { n: number }).n,
-    14
+    9
   )
   assert.equal(snapshot.prepare('PRAGMA integrity_check').get()?.integrity_check, 'ok')
   snapshot.close()
@@ -527,7 +543,12 @@ test('确认门禁：无待执行 SQL 不确认不备份；取消或备份失败
     confirm: async (plan) => {
       assert.deepEqual(
         plan.pending.map((file) => file.filename),
-        ['001init.sql', '002add_prompt_completion.sql', '003add_text_tools.sql']
+        [
+          '001init.sql',
+          '002add_prompt_completion.sql',
+          '003add_text_tools.sql',
+          '004merge_settings_into_profile_menu.sql'
+        ]
       )
       return false
     },
@@ -580,7 +601,7 @@ test('确认门禁：备份发生在任何 DDL 之前，SQL 失败时返回备�
   })
   assert.equal(success.status, 'executed')
   assert.deepEqual(events, ['confirm', 'backup'])
-  assert.equal(success.status === 'executed' && success.migrated.length, 3)
+  assert.equal(success.status === 'executed' && success.migrated.length, 4)
   assert.equal(planSqlMigrations(successDb, successFiles).status, 'current')
 
   const sqlDir = tempDir('xxdl-gate-fail-sql-')
@@ -619,7 +640,8 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
   copyFileSync(INIT_FILE, join(sqlDir, '001init.sql'))
   copyFileSync(COMPLETION_FILE, join(sqlDir, '002add_prompt_completion.sql'))
   copyFileSync(TEXT_TOOLS_FILE, join(sqlDir, '003add_text_tools.sql'))
-  writeFileSync(join(sqlDir, '004next.sql'), 'SELECT 1;', 'utf8')
+  copyFileSync(CORNER_MENU_FILE, join(sqlDir, '004merge_settings_into_profile_menu.sql'))
+  writeFileSync(join(sqlDir, '005next.sql'), 'SELECT 1;', 'utf8')
   const newerFiles = loadSqlMigrations(sqlDir)
   assert.equal(validateRestorableSnapshot(currentBackup, newerFiles), null)
 
@@ -642,4 +664,69 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
   const legacyBackup = join(legacyRoot, 'legacy-backup.db')
   assert.equal(createDatabaseSnapshot(legacyDb, legacyBackup).ok, true)
   assert.match(validateRestorableSnapshot(legacyBackup, files) ?? '', /人工核对并补记/)
+})
+
+test('004 合并设置菜单：删除内置设置树，提升自建子菜单并保留其他菜单', (t) => {
+  const root = tempDir('xxdl-corner-menu-')
+  const db = openDb(t, root)
+  const files = loadSqlMigrations(SQL_DIR)
+  executeSqlMigrations(db, files.slice(0, 3))
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO menu_items
+      (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled, builtin, customized, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, ?, ?)`
+  ).run(
+    'custom-settings-child',
+    '我的入口',
+    'i-heroicons-star',
+    'settings',
+    'settings-app',
+    'system',
+    99,
+    now,
+    now
+  )
+  db.prepare(
+    `INSERT INTO menu_items
+      (id, label, icon, route_name, parent_id, group_name, sort_order, visible, disabled, builtin, customized, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, ?, ?)`
+  ).run(
+    'custom-root',
+    '保留入口',
+    'i-heroicons-link',
+    'settings-layout',
+    null,
+    'main',
+    98,
+    now,
+    now
+  )
+
+  executeSqlMigrations(db, [files[3]])
+  const ids = (db.prepare('SELECT id FROM menu_items ORDER BY id').all() as { id: string }[]).map(
+    (row) => row.id
+  )
+  for (const removed of [
+    'settings',
+    'settings-app',
+    'settings-menu-items',
+    'settings-categories',
+    'settings-layout'
+  ]) {
+    assert.equal(ids.includes(removed), false)
+  }
+  assert.equal(ids.includes('custom-root'), true)
+  assert.equal(ids.includes('custom-settings-child'), true)
+  assert.deepEqual(
+    {
+      ...(db
+        .prepare(
+          "SELECT parent_id AS parentId, route_name AS routeName, builtin FROM menu_items WHERE id = 'custom-settings-child'"
+        )
+        .get() as object)
+    },
+    { parentId: null, routeName: 'settings', builtin: 0 }
+  )
+  assert.equal(db.prepare('SELECT count(*) AS n FROM menu_items').get()?.n, 11)
 })

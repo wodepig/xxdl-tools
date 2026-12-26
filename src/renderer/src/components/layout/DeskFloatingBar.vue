@@ -28,7 +28,6 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
-  toggleTheme: []
   toggleMessages: []
 }>()
 
@@ -61,7 +60,6 @@ const hasMessages = computed(() => history.value.length > 0)
       @unpin-tool="emit('unpinTool', $event)"
       @toggle-collapse="() => {}"
       @toggle-pin="() => {}"
-      @toggle-theme="emit('toggleTheme')"
     />
 
     <div class="flex shrink-0 items-center gap-1.5">

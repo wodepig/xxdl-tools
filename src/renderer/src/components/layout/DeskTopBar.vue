@@ -38,7 +38,6 @@ const emit = defineEmits<{
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
-  toggleTheme: []
   toggleMessages: []
 }>()
 
@@ -92,7 +91,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       @unpin-tool="emit('unpinTool', $event)"
       @toggle-collapse="() => {}"
       @toggle-pin="() => {}"
-      @toggle-theme="emit('toggleTheme')"
     />
 
     <!-- 全局搜索：点击或 Ctrl/⌘ + K 打开命令面板 -->

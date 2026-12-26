@@ -44,7 +44,7 @@ export type WorkbenchMenuRouteName =
   | 'tasks'
   | 'project'
 
-/** 「设置」父菜单的稳定 id；其下挂 4 个二级子菜单 */
+/** 旧版「设置」父菜单 id（仅用于兼容已有数据；新菜单不再包含这棵树） */
 export const WORKBENCH_SETTINGS_MENU_ID = 'settings'
 
 /** 菜单栏显示位置：左侧侧栏 / 顶部横向 / 顶部毛玻璃悬浮 */
@@ -114,8 +114,8 @@ export interface WorkbenchMenuConfig {
   version: number
 }
 
-/** 契约版本（与 DB 的 schema 版本无关）；v3 增加 routeQuery 与项目二级菜单 */
-export const WORKBENCH_MENU_CONFIG_VERSION = 3
+/** 契约版本（与 DB 的 schema 版本无关）；v4 移除设置导航树，设置入口改由左下角悬浮菜单提供 */
+export const WORKBENCH_MENU_CONFIG_VERSION = 4
 
 /** 写操作统一返回：ok + 回传全量；分类删除额外回传工具清单供 store 覆盖 */
 export interface WorkbenchMenuResult {
@@ -302,81 +302,8 @@ export const DEFAULT_WORKBENCH_MENU_ITEMS: WorkbenchMenuItem[] = [
     builtin: true,
     customized: false
   },
-  {
-    id: 'settings',
-    label: '设置',
-    icon: 'i-heroicons-cog-6-tooth',
-    routeName: null,
-    parentId: null,
-    group: 'system',
-    sortOrder: 20,
-    visible: true,
-    disabled: false,
-    badge: null,
-    accentColor: null,
-    builtin: true,
-    customized: false
-  },
-  {
-    id: 'settings-app',
-    label: '应用设置',
-    icon: 'i-heroicons-cog-6-tooth',
-    routeName: 'settings',
-    parentId: 'settings',
-    group: 'system',
-    sortOrder: 21,
-    visible: true,
-    disabled: false,
-    badge: null,
-    accentColor: null,
-    builtin: true,
-    customized: false
-  },
-  {
-    id: 'settings-menu-items',
-    label: '菜单项管理',
-    icon: 'i-heroicons-bars-3-bottom-left',
-    routeName: 'settings-menu-items',
-    parentId: 'settings',
-    group: 'system',
-    sortOrder: 22,
-    visible: true,
-    disabled: false,
-    badge: null,
-    accentColor: null,
-    builtin: true,
-    customized: false
-  },
-  {
-    id: 'settings-categories',
-    label: '工具分类维护',
-    icon: 'i-heroicons-tag',
-    routeName: 'settings-categories',
-    parentId: 'settings',
-    group: 'system',
-    sortOrder: 23,
-    visible: true,
-    disabled: false,
-    badge: null,
-    accentColor: null,
-    builtin: true,
-    customized: false
-  },
-  {
-    id: 'settings-layout',
-    label: '菜单栏显示',
-    icon: 'i-heroicons-adjustments-horizontal',
-    routeName: 'settings-layout',
-    parentId: 'settings',
-    group: 'system',
-    sortOrder: 24,
-    visible: true,
-    disabled: false,
-    badge: null,
-    accentColor: null,
-    builtin: true,
-    customized: false
-  }
+  // 应用设置 / 菜单项管理 / 工具分类维护 / 菜单栏显示 / 个人资料
+  // 自 v4 起统一由左下角悬浮菜单提供，不再作为导航菜单项存库。
 ]
 
 /**

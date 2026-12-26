@@ -9,6 +9,7 @@ import DeskMenuContent from './DeskMenuContent.vue'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useUpdateCheck } from '../../composables/layout/useUpdateCheck'
 import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
+import CornerProfileMenu from './CornerProfileMenu.vue'
 
 interface Props {
   density?: WorkbenchMenuDensity
@@ -16,15 +17,13 @@ interface Props {
   pinnedToolIds?: string[]
   pinnedTaskIds?: string[]
   activeToolId?: string
-  pinned?: boolean
 }
 const props = withDefaults(defineProps<Props>(), {
   density: 'detailed',
   activeCategory: 'all',
   pinnedToolIds: () => [],
   pinnedTaskIds: () => [],
-  activeToolId: '',
-  pinned: false
+  activeToolId: ''
 })
 
 const emit = defineEmits<{
@@ -35,8 +34,6 @@ const emit = defineEmits<{
   openTask: [taskId: string]
   unpinTask: [taskId: string]
   toggleCollapse: []
-  togglePin: []
-  toggleTheme: []
 }>()
 
 const collapsed = computed(() => props.density === 'icons')
@@ -56,7 +53,10 @@ watch(workspaceAvatar, () => {
 <template>
   <aside class="ds-side" :class="{ collapsed }">
     <div class="ds-brand">
-      <div class="ds-brand-logo" :class="{ 'has-image': !!workspaceAvatar && !workspaceAvatarBroken }">
+      <div
+        class="ds-brand-logo"
+        :class="{ 'has-image': !!workspaceAvatar && !workspaceAvatarBroken }"
+      >
         <img
           v-if="workspaceAvatar && !workspaceAvatarBroken"
           :src="workspaceAvatar"
@@ -88,16 +88,20 @@ watch(workspaceAvatar, () => {
       :pinned-tool-ids="pinnedToolIds"
       :pinned-task-ids="pinnedTaskIds"
       :active-tool-id="activeToolId"
-      :pinned="pinned"
       @navigate="(n, q) => emit('navigate', n, q)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"
       @open-task="emit('openTask', $event)"
       @unpin-task="emit('unpinTask', $event)"
+    />
+    <CornerProfileMenu
+      class="ds-side-foot-entry"
+      :class="{ 'is-mini': collapsed }"
+      variant="sidebar"
+      :compact="collapsed"
+      :collapsed="collapsed"
       @toggle-collapse="emit('toggleCollapse')"
-      @toggle-pin="emit('togglePin')"
-      @toggle-theme="emit('toggleTheme')"
     />
   </aside>
 </template>
