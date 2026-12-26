@@ -19,6 +19,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 import { ipcClient } from '../../ipc/client'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
@@ -1167,6 +1168,12 @@ watch(
 
 onBeforeUnmount(() => {
   flushDraftSave()
+})
+usePageLifecycle({
+  onActivate: async () => {
+    if (props.taskId) await store.selectTask(props.taskId)
+  },
+  onDeactivate: () => flushDraftSave()
 })
 </script>
 

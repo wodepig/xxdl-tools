@@ -3,12 +3,13 @@
  * 左下角统一入口：头像点击后向上展开悬浮菜单。
  * 五个固定入口（4 个设置页面 + 个人资料）与最下方主题/固定/收起操作栏。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { initialsOf } from '../../utils/avatar'
 import { CORNER_MENU_ITEMS, type CornerMenuItem } from './cornerMenuConfig'
 import ProfileDialog from './ProfileDialog.vue'
+import { MENU_PAGE_NAVIGATE } from '../../composables/layout/menuPageMemory'
 
 withDefaults(
   defineProps<{
@@ -23,6 +24,7 @@ const emit = defineEmits<{ toggleCollapse: [] }>()
 const route = useRoute()
 const router = useRouter()
 const settingsStore = useSettingsStore()
+const navigateMenu = inject(MENU_PAGE_NAVIGATE, null)
 const open = ref(false)
 const profileOpen = ref(false)
 const avatarBroken = ref(false)
@@ -126,8 +128,10 @@ function onPanelKeyDown(event: KeyboardEvent): void {
 }
 function activateItem(item: CornerMenuItem): void {
   closeMenu()
-  if (item.routeName) void router.push({ name: item.routeName })
-  else profileOpen.value = true
+  if (item.routeName) {
+    if (navigateMenu) navigateMenu(item.id, item.routeName)
+    else void router.push({ name: item.routeName })
+  } else profileOpen.value = true
 }
 function toggleTheme(): void {
   void settingsStore.toggleTheme()

@@ -16,7 +16,7 @@
     "test:prompt-refs": "node --test tests/prompt-asset-refs.test.ts",
     "test:text-tools": "node --test tests/text-tools.test.ts",
     "test:jwt-key": "node --test tests/jwt-key.test.ts",
-    "test:project-menu": "node --test tests/project-menu-navigation.test.ts",
+    "test:page-memory": "node --test tests/page-memory-policy.test.ts",
     "test:corner-menu": "node --test tests/corner-profile-menu.test.ts",
     "test:sidebar-collapse": "node --test tests/sidebar-auto-collapse.test.ts",
     "test:search": "node --test tests/search-repository.test.ts",

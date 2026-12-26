@@ -16,6 +16,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 import type { ProjectView } from '../../../../shared/types/project'
 import ProjectList from '../../components/project/ProjectList.vue'
 import ProjectDetail from '../../components/project/ProjectDetail.vue'
@@ -49,11 +50,9 @@ let initialized = false
  * 路由变化时同步 store：视图切换走 setView（内部按 view 重新查询），
  * 其余只同步选中项目。首次挂载必定 refresh 一次。
  */
-watch(
-  () => route.fullPath,
-  async () => {
+async function syncFromRoute(forceRefresh = false): Promise<void> {
     if (store.view.value !== view.value) await store.setView(view.value)
-    else if (!initialized) await store.refresh()
+    else if (!initialized || forceRefresh) await store.refresh()
     initialized = true
 
     if (store.error.value) {
@@ -70,9 +69,10 @@ watch(
       return
     }
     if (store.currentProjectId.value !== pid) await store.selectProject(pid)
-  },
-  { immediate: true }
-)
+}
+
+watch(() => route.fullPath, () => void syncFromRoute(), { immediate: true })
+usePageLifecycle({ onActivate: () => syncFromRoute(true) })
 
 function openProject(id: string): void {
   const q: LocationQueryRaw = { ...route.query, project: id }

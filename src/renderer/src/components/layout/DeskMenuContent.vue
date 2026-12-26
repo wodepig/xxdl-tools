@@ -41,7 +41,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   /** query 供项目二级菜单区分同一 project 路由下的 view / tab */
-  navigate: [routeName: string, query?: Record<string, string>]
+  navigate: [routeName: string, query?: Record<string, string>, menuId?: string]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
@@ -209,12 +209,12 @@ function onMenuClick(m: WorkbenchMenuItem): void {
     return
   }
   openDropdown.value = null
-  if (m.routeName) emit('navigate', m.routeName, m.routeQuery ?? undefined)
+  if (m.routeName) emit('navigate', m.routeName, m.routeQuery ?? undefined, m.id)
 }
 function onChildClick(child: WorkbenchMenuItem): void {
   if (child.disabled || !child.routeName) return
   openDropdown.value = null
-  emit('navigate', child.routeName, child.routeQuery ?? undefined)
+  emit('navigate', child.routeName, child.routeQuery ?? undefined, child.id)
 }
 function itemClass(m: WorkbenchMenuItem): string {
   return isGroupActive(m) ? 'ds-nav-item active' : 'ds-nav-item'

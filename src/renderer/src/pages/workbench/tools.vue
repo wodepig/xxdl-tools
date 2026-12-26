@@ -4,6 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useToolFilter } from '../../composables/useToolFilter'
 import { useToast } from '../../composables/useToast'
+import {
+  usePageActive,
+  usePageLifecycle
+} from '../../composables/layout/usePageLifecycle'
 import WorkbenchConfigPanel from '../../components/workbench/WorkbenchConfigPanel.vue'
 import CategoryTabs from '../../components/workbench/CategoryTabs.vue'
 import ToolSearchInput from '../../components/workbench/ToolSearchInput.vue'
@@ -15,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const workbench = useWorkbenchStore()
 const { notify } = useToast()
+const pageActive = usePageActive()
 const { keyword, activeCategory, categories, enabledGroup, disabledGroup, selectCategory } =
   useToolFilter(workbench.tools)
 
@@ -22,10 +27,17 @@ const { keyword, activeCategory, categories, enabledGroup, disabledGroup, select
 watch(
   () => route.query.category,
   (v) => {
+    if (!pageActive.value) return
     if (typeof v === 'string') activeCategory.value = v
   },
   { immediate: true }
 )
+usePageLifecycle({
+  onActivate: () => {
+    const category = route.query.category
+    if (typeof category === 'string') activeCategory.value = category
+  }
+})
 
 // 分类被删除 / 失效时 useToolFilter 会回退到 all，这里同步清掉 URL 里的失效 query
 watch(activeCategory, (v) => {

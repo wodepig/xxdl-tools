@@ -1,5 +1,7 @@
 # 项目长期笔记：xxdl-tools（筱筱的工具箱 · 个人工作台）
 
+> **页面记忆准则**：新增/修改路由页面必须遵守 [页面状态记忆与菜单归位准则](../standards/page-memory.md)。同菜单再点回默认首页；去其他菜单再回来保留筛选/视图/编辑现场；新页面默认自动进入页面缓存，路由页面用 `usePageLifecycle` 刷新数据并清理隐藏副作用。
+
 ## 技术栈
 Electron 39 + Vue 3.5 + TS 5.9 + electron-vite 5 + Vite 7 + @nuxt/ui v4 + tailwindcss v4，pnpm，electron-builder。
 数据：Electron 39 内置 `node:sqlite` 的 `DatabaseSync`（真实 `workbench.db`），零原生模块依赖。

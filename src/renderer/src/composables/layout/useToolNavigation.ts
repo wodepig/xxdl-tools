@@ -4,24 +4,17 @@ import type { LocationQueryRaw } from 'vue-router'
 import { ipcClient } from '../../ipc/client'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
-import {
-  createProjectMenuMemory,
-  projectMenuDestination,
-  rememberProjectRoute
-} from './projectMenuNavigation'
+import type { MenuPageMemoryController } from './menuPageMemory'
 
 /** 工具页判断、上次打开上报、导航与固定操作，从 AppLayout.vue 抽出 */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-export function useToolNavigation(markKeepOpen: () => void) {
+export function useToolNavigation(markKeepOpen: () => void, pageMemory: MenuPageMemoryController) {
   const router = useRouter()
   const route = useRoute()
   const settingsStore = useSettingsStore()
   const workbench = useWorkbenchStore()
-  const projectMenuMemory = createProjectMenuMemory()
 
-  const activeToolId = computed(() =>
-    route.name === 'tool' ? String(route.params.id ?? '') : ''
-  )
+  const activeToolId = computed(() => (route.name === 'tool' ? String(route.params.id ?? '') : ''))
 
   // 只有已启用的工具才计入「上次打开 / 打开次数」
   watch(
@@ -31,11 +24,10 @@ export function useToolNavigation(markKeepOpen: () => void) {
     },
     { immediate: true }
   )
-  // URL 是项目页面状态的唯一真源：只记完整路径，离开项目后不被其他菜单覆盖。
+  // 冷启动/深链时菜单注册表可能晚于首个路由到达；加载完成后补记当前位置。
   watch(
-    () => [route.name, route.fullPath] as const,
-    ([name, fullPath]) => rememberProjectRoute(projectMenuMemory, name, fullPath),
-    { immediate: true }
+    () => workbench.visibleMenuItems.value.map((item) => item.id).join('|'),
+    () => pageMemory.rememberCurrent()
   )
 
   function openSettings(): void {
@@ -74,12 +66,10 @@ export function useToolNavigation(markKeepOpen: () => void) {
     'settings-categories',
     'settings-layout'
   ])
-  function navigate(routeName: string, query?: LocationQueryRaw): void {
+  function navigate(routeName: string, query?: LocationQueryRaw, menuId?: string): void {
     if (!ROUTE_WHITELIST.has(routeName)) return
-    if (routeName === 'project' && query === undefined) {
-      const destination = projectMenuDestination(projectMenuMemory, route.name)
-      if (destination) void router.push(destination)
-      else void router.push({ name: 'project' })
+    if (menuId) {
+      pageMemory.navigateMenu(menuId, routeName, query as Record<string, string> | undefined)
       return
     }
     router.push(query ? { name: routeName, query } : { name: routeName })
@@ -90,7 +80,7 @@ export function useToolNavigation(markKeepOpen: () => void) {
   /** 侧栏「已固定任务」点击：走一级任务页下钻（跨项目 / 未绑定项目任务都能进） */
   function openTask(taskId: string): void {
     if (!taskId) return
-    navigate('tasks', { task: taskId })
+    void router.push({ name: 'tasks', query: { task: taskId } })
   }
   function unpinTask(taskId: string): void {
     void settingsStore.toggleTaskPinned(taskId)

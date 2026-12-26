@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  navigate: [routeName: string, query?: Record<string, string>]
+  navigate: [routeName: string, query?: Record<string, string>, menuId?: string]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
@@ -88,7 +88,7 @@ watch(workspaceAvatar, () => {
       :pinned-tool-ids="pinnedToolIds"
       :pinned-task-ids="pinnedTaskIds"
       :active-tool-id="activeToolId"
-      @navigate="(n, q) => emit('navigate', n, q)"
+      @navigate="(n, q, id) => emit('navigate', n, q, id)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"

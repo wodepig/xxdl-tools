@@ -9,21 +9,27 @@
  * - 菜单 / 分类 / 固定工具的数据真源不变（workbenchStore + settingsStore）。
  * - 顶栏面包屑按当前目录生成（useBreadcrumbs），消息通知统一在右下角。
  */
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProjectStore } from '../../stores/projectStore'
+import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { ipcClient } from '../../ipc/client'
 import { useAppTheme } from '../../composables/layout/useAppTheme'
 import { useSidebarState } from '../../composables/layout/useSidebarState'
 import { useDataDirSetup } from '../../composables/layout/useDataDirSetup'
 import { useToolNavigation } from '../../composables/layout/useToolNavigation'
+import {
+  createMenuPageMemory,
+  MENU_PAGE_NAVIGATE
+} from '../../composables/layout/menuPageMemory'
 import { useBreadcrumbs } from '../../composables/layout/useBreadcrumbs'
 import { useToast } from '../../composables/useToast'
 import DeskSidebar from './DeskSidebar.vue'
 import DeskTopBar from './DeskTopBar.vue'
 import DeskFloatingBar from './DeskFloatingBar.vue'
 import CornerProfileMenu from './CornerProfileMenu.vue'
+import PageMemoryHost from './PageMemoryHost.vue'
 import UpdateDialog from './UpdateDialog.vue'
 import DataDirSetupDialog from './DataDirSetupDialog.vue'
 import AppToast from '../common/AppToast.vue'
@@ -34,6 +40,7 @@ const route = useRoute()
 const router = useRouter()
 const settingsStore = useSettingsStore()
 const projectStore = useProjectStore()
+const workbenchStore = useWorkbenchStore()
 useAppTheme()
 const { density, collapsed, toggleCollapse, markKeepOpen } = useSidebarState()
 const {
@@ -41,7 +48,9 @@ const {
   defaultDir: defaultDataDir,
   close: closeDataSetup
 } = useDataDirSetup()
-const nav = useToolNavigation(markKeepOpen)
+const pageMemory = createMenuPageMemory(router, () => workbenchStore.visibleMenuItems.value)
+const nav = useToolNavigation(markKeepOpen, pageMemory)
+provide(MENU_PAGE_NAVIGATE, pageMemory.navigateMenu)
 const { activeToolId } = nav
 const { crumbs } = useBreadcrumbs()
 const { toggleMessages } = useToast()
@@ -104,7 +113,7 @@ onBeforeUnmount(() => {
     <DeskSidebar
       v-if="leftSidebar"
       v-bind="menuProps"
-      @navigate="(n, q) => nav.navigate(n, q)"
+      @navigate="(n, q, id) => nav.navigate(n, q, id)"
       @select-category="nav.selectCategory"
       @open-tool="nav.openTool"
       @unpin-tool="nav.unpinTool"
@@ -119,7 +128,7 @@ onBeforeUnmount(() => {
         :crumbs="crumbs"
         :show-nav="topNav"
         v-bind="barProps"
-        @navigate="(n, q) => nav.navigate(n, q)"
+        @navigate="(n, q, id) => nav.navigate(n, q, id)"
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
@@ -129,7 +138,7 @@ onBeforeUnmount(() => {
       <DeskFloatingBar
         v-if="floating"
         v-bind="barProps"
-        @navigate="(n, q) => nav.navigate(n, q)"
+        @navigate="(n, q, id) => nav.navigate(n, q, id)"
         @select-category="nav.selectCategory"
         @open-tool="nav.openTool"
         @unpin-tool="nav.unpinTool"
@@ -145,7 +154,7 @@ onBeforeUnmount(() => {
       />
 
       <main class="ds-scroll" :class="{ floating }">
-        <router-view />
+        <PageMemoryHost :memory="pageMemory" />
       </main>
     </div>
 

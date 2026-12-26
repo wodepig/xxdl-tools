@@ -15,6 +15,7 @@ import { useRoute } from 'vue-router'
 import { useTodoStore } from '../../stores/todoStore'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 import { ipcClient } from '../../ipc/client'
 import ProjectModal from '../../components/project/ProjectModal.vue'
 import TodoCard from '../../components/todo/TodoCard.vue'
@@ -51,8 +52,6 @@ const route = useRoute()
 const { notify } = useToast()
 const projects = ref<Project[]>([])
 
-const VIEW_KEY = 'xxdl-tools:todo-view'
-const SORT_KEY = 'xxdl-tools:todo-sort'
 
 const filter = ref<FilterKey>('all')
 const search = ref('')
@@ -231,18 +230,7 @@ function toggleGroup(bucket: TodoBucket): void {
   collapsed[bucket] = !collapsed[bucket]
 }
 
-// ——— 视图/排序偏好 ———
-
-function loadPrefs(): void {
-  try {
-    const v = window.localStorage.getItem(VIEW_KEY)
-    if (v === 'board' || v === 'list') viewMode.value = v
-    const s = window.localStorage.getItem(SORT_KEY)
-    if (s === 'due' || s === 'priority' || s === 'created') sortBy.value = s
-  } catch {
-    // 忽略
-  }
-}
+// ——— 视图/排序（由页面记忆缓存保存，归位/重启回默认） ———
 function setViewMode(mode: ViewMode): void {
   viewMode.value = mode
 }
@@ -250,20 +238,6 @@ function setSortMode(value: string | number): void {
   const v = String(value)
   if (v === 'due' || v === 'priority' || v === 'created') sortBy.value = v
 }
-watch(viewMode, (v) => {
-  try {
-    window.localStorage.setItem(VIEW_KEY, v)
-  } catch {
-    // 忽略
-  }
-})
-watch(sortBy, (v) => {
-  try {
-    window.localStorage.setItem(SORT_KEY, v)
-  } catch {
-    // 忽略
-  }
-})
 
 // ——— 筛选/快捷创建 ———
 
@@ -518,22 +492,27 @@ watch(
   }
 )
 
-onMounted(async () => {
-  loadPrefs()
-  await store.setView('active')
-  await store.refresh()
+async function refreshTodoData(): Promise<void> {
+  const target = filter.value === 'trash' ? 'trash' : 'active'
+  if (store.view.value !== target) await store.setView(target)
+  else await store.refresh()
   if (store.error.value) notify(store.error.value, 'error')
   try {
     projects.value = await ipcClient.project.getProjects('active')
   } catch {
     projects.value = []
   }
+}
+
+onMounted(async () => {
+  await refreshTodoData()
 
   applyDueFilter(route.query.due)
   if (typeof route.query.focus === 'string' && route.query.focus) {
     await scrollToTodo(route.query.focus)
   }
 })
+usePageLifecycle({ onActivate: refreshTodoData })
 </script>
 
 <template>

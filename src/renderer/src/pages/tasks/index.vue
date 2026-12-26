@@ -14,6 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useToast } from '../../composables/useToast'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 import ProjectModal from '../../components/project/ProjectModal.vue'
 import TaskWorkbench from '../../components/project/TaskWorkbench.vue'
 import TaskChips from '../../components/project/TaskChips.vue'
@@ -52,11 +53,13 @@ const activeTaskId = computed<string | null>(() => {
   const t = route.query.task
   return typeof t === 'string' && t ? t : null
 })
-onMounted(async () => {
+async function refreshTaskPage(): Promise<void> {
   // 任务页以 active 视图为真源：从归档 / 回收站切回来时自动收敛
   if (store.view.value !== 'active') await store.setView('active')
   else await store.refresh()
-})
+}
+onMounted(refreshTaskPage)
+usePageLifecycle({ onActivate: refreshTaskPage })
 
 function projectName(id: string | null): string {
   if (!id) return '未绑定项目'

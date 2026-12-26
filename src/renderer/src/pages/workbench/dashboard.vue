@@ -12,6 +12,7 @@ import { useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
 import { useDashboardOverview } from '../../composables/useDashboardOverview'
 import { useToast } from '../../composables/useToast'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 import { ipcClient } from '../../ipc/client'
 import { PROJECT_STATUS_LABELS, CHANGE_TYPE_LABELS } from '../../../../shared/types/project'
 import { formatTodoDue } from '../../../../shared/todo-time'
@@ -81,7 +82,9 @@ const weekUpdatedPrompts = computed(() =>
 const recentProjects = computed(() => pStats.value?.recentProjects ?? [])
 const recentChanges = computed(() => pStats.value?.recentChanges ?? [])
 const homeTodos = computed(() => (overview.value?.recentTodos ?? []).slice(0, 6))
-const toolRank = computed(() => (tStats.value?.topTools ?? []).filter((t) => t.openCount > 0).slice(0, 5))
+const toolRank = computed(() =>
+  (tStats.value?.topTools ?? []).filter((t) => t.openCount > 0).slice(0, 5)
+)
 const maxToolOpen = computed(() => Math.max(1, ...toolRank.value.map((t) => t.openCount)))
 
 function initials(name: string): string {
@@ -106,7 +109,9 @@ function openTool(id: string): void {
   router.push(`/tools/${id}`)
 }
 function openChangeProject(projectId: string | null): void {
-  router.push(projectId ? { path: '/projects', query: { project: projectId } } : { path: '/projects' })
+  router.push(
+    projectId ? { path: '/projects', query: { project: projectId } } : { path: '/projects' }
+  )
 }
 
 const quickTitle = ref('')
@@ -137,6 +142,11 @@ async function refreshAll(): Promise<void> {
 onMounted(async () => {
   await workbench.ensureLoaded()
 })
+usePageLifecycle({
+  onActivate: async () => {
+    await Promise.all([refresh(), workbench.refresh()])
+  }
+})
 </script>
 
 <template>
@@ -146,8 +156,10 @@ onMounted(async () => {
       <div>
         <h1 class="ds-page-title">{{ greeting }}</h1>
         <p class="ds-page-desc">
-          今天有 {{ todoStats?.pending ?? 0 }} 项待办、{{ activeProjectCount }} 个进行中的项目，继续保持节奏。
-          · {{ todayText }} · 数据生成于 {{ generatedText }}
+          今天有 {{ todoStats?.pending ?? 0 }} 项待办、{{
+            activeProjectCount
+          }}
+          个进行中的项目，继续保持节奏。 · {{ todayText }} · 数据生成于 {{ generatedText }}
         </p>
       </div>
       <div class="ds-page-actions">
@@ -176,10 +188,16 @@ onMounted(async () => {
           <div class="ds-card-head">
             <div>
               <div class="ds-card-title">
-                <UIcon name="i-heroicons-chart-bar" :size="16" :style="{ color: 'var(--ds-accent)' }" />
+                <UIcon
+                  name="i-heroicons-chart-bar"
+                  :size="16"
+                  :style="{ color: 'var(--ds-accent)' }"
+                />
                 任务完成趋势
               </div>
-              <div class="ds-card-sub">近 14 天 · 新建提示词 / 更新提示词 / 工具操作，按本地日期堆叠</div>
+              <div class="ds-card-sub">
+                近 14 天 · 新建提示词 / 更新提示词 / 工具操作，按本地日期堆叠
+              </div>
             </div>
             <span class="ds-section-label">每日统计</span>
           </div>
@@ -199,7 +217,11 @@ onMounted(async () => {
           <div class="ds-card-head">
             <div>
               <div class="ds-card-title">
-                <UIcon name="i-heroicons-chart-pie" :size="16" :style="{ color: 'var(--ds-purple)' }" />
+                <UIcon
+                  name="i-heroicons-chart-pie"
+                  :size="16"
+                  :style="{ color: 'var(--ds-purple)' }"
+                />
                 项目状态分布
               </div>
               <div class="ds-card-sub">只统计「日常」视图下的项目</div>
@@ -212,44 +234,65 @@ onMounted(async () => {
         <div class="ds-stat ds-span-3">
           <div class="ds-stat-top">
             <span class="ds-stat-label">进行中项目</span>
-            <span class="ds-stat-ico" :style="{ background: 'var(--ds-accent-soft)', color: 'var(--ds-accent)' }">
+            <span
+              class="ds-stat-ico"
+              :style="{ background: 'var(--ds-accent-soft)', color: 'var(--ds-accent)' }"
+            >
               <UIcon name="i-heroicons-folder-open" :size="17" />
             </span>
           </div>
           <div class="ds-stat-num">{{ activeProjectCount }}</div>
-          <div class="ds-stat-trend">归档 {{ pStats?.archived ?? 0 }} · 回收站 {{ pStats?.trashed ?? 0 }}</div>
+          <div class="ds-stat-trend">
+            归档 {{ pStats?.archived ?? 0 }} · 回收站 {{ pStats?.trashed ?? 0 }}
+          </div>
         </div>
 
         <div class="ds-stat ds-span-3">
           <div class="ds-stat-top">
             <span class="ds-stat-label">待办事项</span>
-            <span class="ds-stat-ico" :style="{ background: 'rgba(245,158,11,.12)', color: 'var(--ds-amber)' }">
+            <span
+              class="ds-stat-ico"
+              :style="{ background: 'rgba(245,158,11,.12)', color: 'var(--ds-amber)' }"
+            >
               <UIcon name="i-heroicons-check-circle" :size="17" />
             </span>
           </div>
           <div class="ds-stat-num">{{ todoStats?.pending ?? 0 }}</div>
-          <div class="ds-stat-trend">{{ todoStats?.highPriority ?? 0 }} 项高优先级 · 今天到期 {{ todoStats?.dueToday ?? 0 }} · 逾期 {{ todoStats?.overdue ?? 0 }}</div>
+          <div class="ds-stat-trend">
+            {{ todoStats?.highPriority ?? 0 }} 项高优先级 · 今天到期
+            {{ todoStats?.dueToday ?? 0 }} · 逾期 {{ todoStats?.overdue ?? 0 }}
+          </div>
         </div>
 
         <div class="ds-stat ds-span-3">
           <div class="ds-stat-top">
             <span class="ds-stat-label">本周完成</span>
-            <span class="ds-stat-ico" :style="{ background: 'rgba(16,185,129,.12)', color: 'var(--ds-green)' }">
+            <span
+              class="ds-stat-ico"
+              :style="{ background: 'rgba(16,185,129,.12)', color: 'var(--ds-green)' }"
+            >
               <UIcon name="i-heroicons-check" :size="17" />
             </span>
           </div>
           <div class="ds-stat-num">{{ todoStats?.completedThisWeek ?? 0 }}</div>
-          <div class="ds-stat-trend"><span class="up">任务完成率 {{ pStats?.completionRate ?? 0 }}%</span></div>
+          <div class="ds-stat-trend">
+            <span class="up">任务完成率 {{ pStats?.completionRate ?? 0 }}%</span>
+          </div>
         </div>
 
         <div class="ds-stat ds-span-3">
           <div class="ds-stat-top">
             <span class="ds-stat-label">已启用工具</span>
-            <span class="ds-stat-ico" :style="{ background: 'rgba(56,189,248,.12)', color: 'var(--ds-sky)' }">
+            <span
+              class="ds-stat-ico"
+              :style="{ background: 'rgba(56,189,248,.12)', color: 'var(--ds-sky)' }"
+            >
               <UIcon name="i-heroicons-squares-2x2" :size="17" />
             </span>
           </div>
-          <div class="ds-stat-num">{{ tStats?.enabled ?? 0 }}<span class="text-[14px]"> / {{ tStats?.total ?? 0 }}</span></div>
+          <div class="ds-stat-num">
+            {{ tStats?.enabled ?? 0 }}<span class="text-[14px]"> / {{ tStats?.total ?? 0 }}</span>
+          </div>
           <div class="ds-stat-trend">累计打开 {{ tStats?.totalOpenCount ?? 0 }} 次</div>
         </div>
 
@@ -257,24 +300,30 @@ onMounted(async () => {
         <div class="ds-card ds-span-8">
           <div class="ds-card-head">
             <div class="ds-card-title">
-              <UIcon name="i-heroicons-rectangle-stack" :size="16" :style="{ color: 'var(--ds-accent)' }" />
+              <UIcon
+                name="i-heroicons-rectangle-stack"
+                :size="16"
+                :style="{ color: 'var(--ds-accent)' }"
+              />
               最近项目
             </div>
             <button class="ds-link" @click="navigate('/projects')">查看全部 →</button>
           </div>
-          <div v-if="!recentProjects.length" class="ds-empty">暂无项目，点页头「新建项目」创建第一个。</div>
-          <div
-            v-for="p in recentProjects"
-            :key="p.id"
-            class="ds-row"
-            @click="openProject(p.id)"
-          >
+          <div v-if="!recentProjects.length" class="ds-empty">
+            暂无项目，点页头「新建项目」创建第一个。
+          </div>
+          <div v-for="p in recentProjects" :key="p.id" class="ds-row" @click="openProject(p.id)">
             <span class="ds-row-avatar">{{ initials(p.name) }}</span>
             <div class="ds-row-main">
               <div class="ds-row-title">{{ p.name }}</div>
               <div class="ds-row-sub">
-                <span class="ds-status" :class="STATUS_CLASS[p.status]">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
-                <span class="ml-2">{{ p.description || '暂无描述' }} · 更新于 {{ formatRelative(p.updatedAt) }}</span>
+                <span class="ds-status" :class="STATUS_CLASS[p.status]">{{
+                  PROJECT_STATUS_LABELS[p.status]
+                }}</span>
+                <span class="ml-2"
+                  >{{ p.description || '暂无描述' }} · 更新于
+                  {{ formatRelative(p.updatedAt) }}</span
+                >
               </div>
             </div>
             <div class="ds-row-side">
@@ -296,14 +345,28 @@ onMounted(async () => {
             <span class="ds-section-label">最近 7 天</span>
           </div>
           <div class="ds-feed">
-            <div v-for="(c, i) in recentChanges" :key="c.id" class="ds-feed-item" @click="openChangeProject(c.projectId)">
+            <div
+              v-for="(c, i) in recentChanges"
+              :key="c.id"
+              class="ds-feed-item"
+              @click="openChangeProject(c.projectId)"
+            >
               <span
                 class="ds-feed-dot"
-                :style="{ backgroundColor: ['var(--ds-accent)', 'var(--ds-purple)', 'var(--ds-green)', 'var(--ds-amber)', 'var(--ds-sky)'][i % 5] }"
+                :style="{
+                  backgroundColor: [
+                    'var(--ds-accent)',
+                    'var(--ds-purple)',
+                    'var(--ds-green)',
+                    'var(--ds-amber)',
+                    'var(--ds-sky)'
+                  ][i % 5]
+                }"
               />
               <div class="ds-feed-body">
                 <div class="ds-feed-text">
-                  <b>{{ c.projectName || '未绑定项目' }}</b> {{ c.taskTitle }} · {{ CHANGE_TYPE_LABELS[c.type] }}
+                  <b>{{ c.projectName || '未绑定项目' }}</b> {{ c.taskTitle }} ·
+                  {{ CHANGE_TYPE_LABELS[c.type] }}
                 </div>
                 <div class="ds-feed-time">{{ formatRelative(c.createdAt) }}</div>
               </div>
@@ -316,12 +379,21 @@ onMounted(async () => {
         <div class="ds-card ds-span-6">
           <div class="ds-card-head">
             <div class="ds-card-title">
-              <UIcon name="i-heroicons-check-circle" :size="16" :style="{ color: 'var(--ds-amber)' }" />
+              <UIcon
+                name="i-heroicons-check-circle"
+                :size="16"
+                :style="{ color: 'var(--ds-amber)' }"
+              />
               今日待办
             </div>
             <button class="ds-link" @click="navigate('/todos')">查看全部 →</button>
           </div>
-          <div v-for="t in homeTodos" :key="t.id" class="ds-task !py-3" :class="{ done: t.status === 'done' }">
+          <div
+            v-for="t in homeTodos"
+            :key="t.id"
+            class="ds-task !py-3"
+            :class="{ done: t.status === 'done' }"
+          >
             <button
               class="ds-check"
               :class="{ done: t.status === 'done' }"
@@ -333,14 +405,19 @@ onMounted(async () => {
             <div class="ds-task-main">
               <div class="ds-task-title">{{ t.title }}</div>
               <div class="ds-task-sub">
-                <span class="ds-prio" :class="t.priority">{{ t.priority === 'high' ? '高' : t.priority === 'mid' ? '中' : '低' }}</span>
+                <span class="ds-prio" :class="t.priority">{{
+                  t.priority === 'high' ? '高' : t.priority === 'mid' ? '中' : '低'
+                }}</span>
                 <span class="ds-due">{{ formatTodoDue(t) }}</span>
                 <span v-if="t.projectName">{{ t.projectName }}</span>
               </div>
             </div>
           </div>
           <div v-if="!homeTodos.length" class="ds-empty">还没有待办，添加一条开始今天的工作。</div>
-          <div class="ds-form-row mt-3 border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }">
+          <div
+            class="ds-form-row mt-3 border-t pt-3"
+            :style="{ borderColor: 'var(--ds-line-soft)' }"
+          >
             <input
               v-model="quickTitle"
               class="ds-input"
@@ -348,7 +425,11 @@ onMounted(async () => {
               maxlength="200"
               @keydown.enter="addQuickTodo"
             />
-            <button class="ds-btn primary sm" :disabled="!quickTitle.trim() || quickSaving" @click="addQuickTodo">
+            <button
+              class="ds-btn primary sm"
+              :disabled="!quickTitle.trim() || quickSaving"
+              @click="addQuickTodo"
+            >
               添加
             </button>
           </div>
@@ -365,20 +446,33 @@ onMounted(async () => {
               <div class="ds-card-sub">累计打开次数 Top 5，点击直接打开工具</div>
             </div>
           </div>
-          <div v-for="(t, i) in toolRank" :key="t.toolId" class="ds-row" @click="openTool(t.toolId)">
+          <div
+            v-for="(t, i) in toolRank"
+            :key="t.toolId"
+            class="ds-row"
+            @click="openTool(t.toolId)"
+          >
             <span class="ds-row-avatar">{{ i + 1 }}</span>
             <div class="ds-row-main">
               <div class="ds-row-title">{{ t.name }}</div>
-              <div class="ds-row-sub">{{ t.openCount }} 次打开 · {{ t.lastOpenedAt ? formatRelative(t.lastOpenedAt) : '暂无记录' }}</div>
+              <div class="ds-row-sub">
+                {{ t.openCount }} 次打开 ·
+                {{ t.lastOpenedAt ? formatRelative(t.lastOpenedAt) : '暂无记录' }}
+              </div>
               <div class="ds-progress !mt-2 !max-w-none">
-                <div class="ds-progress-bar"><i :style="{ width: (t.openCount / maxToolOpen) * 100 + '%' }" /></div>
+                <div class="ds-progress-bar">
+                  <i :style="{ width: (t.openCount / maxToolOpen) * 100 + '%' }" />
+                </div>
               </div>
             </div>
-            <div class="ds-row-side"><div class="ds-row-pct">{{ t.openCount }}</div></div>
+            <div class="ds-row-side">
+              <div class="ds-row-pct">{{ t.openCount }}</div>
+            </div>
           </div>
-          <div v-if="!toolRank.length" class="ds-empty">还没有工具使用记录，打开任意工具后开始计数。</div>
+          <div v-if="!toolRank.length" class="ds-empty">
+            还没有工具使用记录，打开任意工具后开始计数。
+          </div>
         </div>
-
       </div>
     </template>
   </div>

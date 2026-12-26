@@ -24,7 +24,7 @@ withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  navigate: [routeName: string, query?: Record<string, string>]
+  navigate: [routeName: string, query?: Record<string, string>, menuId?: string]
   selectCategory: [category: string]
   openTool: [toolId: string]
   unpinTool: [toolId: string]
@@ -54,7 +54,7 @@ const hasMessages = computed(() => history.value.length > 0)
       :active-tool-id="activeToolId"
       :show-pinned="false"
       class="min-w-0 flex-1"
-      @navigate="(n, q) => emit('navigate', n, q)"
+      @navigate="(n, q, id) => emit('navigate', n, q, id)"
       @select-category="emit('selectCategory', $event)"
       @open-tool="emit('openTool', $event)"
       @unpin-tool="emit('unpinTool', $event)"

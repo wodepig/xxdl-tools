@@ -7,6 +7,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
 import { useToolWorkspaceStore } from '../../../stores/toolWorkspaceStore'
+import {
+  usePageActive,
+  usePageLifecycle
+} from '../../../composables/layout/usePageLifecycle'
 import type { ToolPaneId } from '../../../stores/toolWorkspaceStore'
 import ToolPane from './ToolPane.vue'
 import ToolPicker from './ToolPicker.vue'
@@ -34,6 +38,7 @@ const route = useRoute()
 const router = useRouter()
 const workbench = useWorkbenchStore()
 const workspace = useToolWorkspaceStore()
+const pageActive = usePageActive()
 
 const ready = ref(false)
 const bodyRef = ref<HTMLElement | null>(null)
@@ -264,6 +269,7 @@ function resetSplitter(index: number): void {
 watch(
   () => route.query.category,
   (v) => {
+    if (!pageActive.value) return
     const category = typeof v === 'string' && v ? v : null
     pickerCategory.value = category
     if (category) {
@@ -284,21 +290,32 @@ onMounted(async () => {
   stopRouteWatch = watch(
     () => route.params.id,
     () => {
-      if (ready.value) void syncFromRoute()
+    if (ready.value && pageActive.value) void syncFromRoute()
     }
   )
   watch(enabledIds, (ids) => {
     if (!ready.value) return
     workspace.prune(ids)
     const next = workspace.focusedActive.value
-    if (next) routeTo(next)
-    else if (!workspace.allToolIds.value.length) routeTo(null)
+    if (pageActive.value) {
+      if (next) routeTo(next)
+      else if (!workspace.allToolIds.value.length) routeTo(null)
+    }
     // 清理后可能移除空 pane，关闭对应工具弹层
     if (addPicker.value && !workspace.state.panes.some((p) => p.id === addPicker.value?.paneId)) {
       addPicker.value = null
     }
     refreshPanes()
   })
+})
+
+usePageLifecycle({
+  onActivate: () => {
+    if (!ready.value) return
+    workspace.prune(enabledIds.value)
+    void syncFromRoute()
+    refreshPanes()
+  }
 })
 
 onBeforeUnmount(() => {

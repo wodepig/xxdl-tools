@@ -9,7 +9,7 @@
  *  - Tab 吸顶并按项目记住上次停留；右侧常驻「＋ 新建」；
  *  - 图表行可点：任务状态 / 模块 / 线索状态都会带筛选跳到对应 Tab。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LocationQueryRaw } from 'vue-router'
 import { useProjectStore } from '../../stores/projectStore'
@@ -29,6 +29,7 @@ import DetailPrompts from './detail/DetailPrompts.vue'
 import DetailDocs from './detail/DetailDocs.vue'
 import DetailActivity from './detail/DetailActivity.vue'
 import { buildActivities } from './detail/activity-utils'
+import { usePageLifecycle } from '../../composables/layout/usePageLifecycle'
 
 const emit = defineEmits<{ back: [] }>()
 const props = withDefaults(defineProps<{ projectId?: string | null }>(), {
@@ -43,20 +44,11 @@ const router = useRouter()
 // ——— Tab（合并看板/任务；吸顶；按项目记住） ———
 
 type TabKey = 'task' | 'module' | 'leads' | 'prompts' | 'docs' | 'activity'
-const TAB_KEY_PREFIX = 'xxdl-tools:project-tab:'
 const TAB_ORDER: TabKey[] = ['task', 'module', 'leads', 'prompts', 'docs', 'activity']
 
-function readTab(projectId: string | null): TabKey {
+function readTab(): TabKey {
   const queryTab = typeof route.query.ptab === 'string' ? route.query.ptab : ''
   if (queryTab && (TAB_ORDER as string[]).includes(queryTab)) return queryTab as TabKey
-  try {
-    const raw = projectId ? window.localStorage.getItem(TAB_KEY_PREFIX + projectId) : null
-    // 兼容旧键：board 已并入 task
-    const v = raw === 'board' ? 'task' : raw
-    if (v && (TAB_ORDER as string[]).includes(v)) return v as TabKey
-  } catch {
-    // 忽略
-  }
   return 'task'
 }
 const projView = ref<TabKey>('task')
@@ -280,7 +272,7 @@ watch(activeTaskId, (now, prev) => {
 })
 
 onMounted(async () => {
-  projView.value = readTab(pid.value)
+  projView.value = readTab()
   await store.refresh()
   await store.loadProjectPrompts(pid.value)
   await leadStore.loadDicts()
@@ -294,7 +286,7 @@ watch(pid, async (id) => {
     delete q.task
     await router.replace({ name: 'project', query: q })
   }
-  projView.value = readTab(id)
+  projView.value = readTab()
   clearFilters()
   await store.loadProjectPrompts(id)
   await leadStore.setProject(id)
@@ -310,12 +302,15 @@ watch(
   }
 )
 
-watch(projView, (v) => {
-  try {
-    if (pid.value) window.localStorage.setItem(TAB_KEY_PREFIX + pid.value, v)
-  } catch {
-    // 忽略
-  }
+onBeforeUnmount(() => document.removeEventListener('keydown', onGlobalKeydown))
+usePageLifecycle({
+  onActivate: async () => {
+    document.addEventListener('keydown', onGlobalKeydown)
+    await store.refresh()
+    await store.loadProjectPrompts(pid.value)
+    await leadStore.setProject(pid.value)
+  },
+  onDeactivate: () => document.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
 

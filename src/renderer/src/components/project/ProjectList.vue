@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 项目列表 + 新建 / 编辑项目弹层（两种 kind，local 走目录选择） */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
@@ -88,7 +88,6 @@ function completionOf(p: Project): number {
 
 // ——— 列表检索 / 筛选 / 排序（本地，状态持久化） ———
 
-const FILTER_KEY = 'xxdl-tools:project-list-filters'
 const keyword = ref('')
 const statusFilter = ref<'all' | ProjectStatus>('all')
 const categoryFilter = ref('')
@@ -154,54 +153,7 @@ function onSortChange(v: string | number): void {
   }
 }
 
-function loadFilters(): void {
-  try {
-    const raw = window.localStorage.getItem(FILTER_KEY)
-    if (!raw) return
-    const saved = JSON.parse(raw) as Partial<{
-      keyword: string
-      status: 'all' | ProjectStatus
-      category: string
-      sort: typeof sortBy.value
-    }>
-    if (typeof saved.keyword === 'string') keyword.value = saved.keyword
-    if (saved.status === 'all' || PROJECT_STATUSES.includes(saved.status as ProjectStatus)) {
-      statusFilter.value = saved.status as 'all' | ProjectStatus
-    }
-    if (typeof saved.category === 'string') categoryFilter.value = saved.category
-    if (saved.sort && ['updated', 'created', 'name', 'progress'].includes(saved.sort)) {
-      sortBy.value = saved.sort
-    }
-  } catch {
-    // 忽略损坏的本地偏好
-  }
-}
-
-function saveFilters(): void {
-  try {
-    window.localStorage.setItem(
-      FILTER_KEY,
-      JSON.stringify({
-        keyword: keyword.value,
-        status: statusFilter.value,
-        category: categoryFilter.value,
-        sort: sortBy.value
-      })
-    )
-  } catch {
-    // 忽略
-  }
-}
-
-watch([keyword, statusFilter, categoryFilter, sortBy], saveFilters)
-/** 切到归档 / 回收站时清空筛选，避免“看不到内容”的误解 */
-watch(
-  () => store.view.value,
-  () => {
-    clearFilters()
-  }
-)
-onMounted(loadFilters)
+// 筛选/排序/搜索属于页面记忆，由页面缓存保存；归位或重启恢复默认。
 
 /** DevDesk 状态 pill 类名（与首页看板同一套映射） */
 const STATUS_CLASS: Record<ProjectStatus, string> = {
@@ -354,7 +306,7 @@ watch(
       </button>
     </div>
 
-    <!-- 检索 / 筛选 / 排序：本地过滤，偏好写 localStorage -->
+    <!-- 检索 / 筛选 / 排序：本地过滤，状态由页面缓存记忆 -->
     <div class="ds-inline-actions !mb-1">
       <input
         v-model="keyword"
