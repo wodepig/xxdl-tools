@@ -2,6 +2,7 @@
 /** 项目列表 + 新建 / 编辑项目弹层（两种 kind，local 走目录选择） */
 import { computed, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
 import {
@@ -30,6 +31,7 @@ import type {
 
 const emit = defineEmits<{ open: [id: string] }>()
 const store = useProjectStore()
+const settingsStore = useSettingsStore()
 const { notify } = useToast()
 
 const editing = ref<Project | null>(null)
@@ -141,6 +143,12 @@ function clearFilters(): void {
   keyword.value = ''
   statusFilter.value = 'all'
   categoryFilter.value = ''
+}
+
+async function toggleProjectPin(p: Project): Promise<void> {
+  const willPin = !settingsStore.isProjectPinned(p.id)
+  await settingsStore.toggleProjectPinned(p.id)
+  notify(willPin ? '已固定到左侧项目栏' : '已取消固定项目', willPin ? 'success' : 'info')
 }
 
 function onCategoryChange(v: string | number): void {
@@ -413,6 +421,22 @@ watch(
           :style="{ borderColor: 'var(--ds-line-soft)' }"
           @click.stop
         >
+          <button
+            class="ds-btn ghost sm"
+            :title="settingsStore.isProjectPinned(p.id) ? '取消固定项目' : '固定到侧栏'"
+            :aria-pressed="settingsStore.isProjectPinned(p.id)"
+            @click="toggleProjectPin(p)"
+          >
+            <UIcon
+              :name="
+                settingsStore.isProjectPinned(p.id)
+                  ? 'i-heroicons-bookmark-solid'
+                  : 'i-heroicons-bookmark'
+              "
+              :size="13"
+            />
+            {{ settingsStore.isProjectPinned(p.id) ? '已固定' : '固定' }}
+          </button>
           <button class="ds-btn sm" @click="startEdit(p)">编辑</button>
           <button v-if="store.view.value === 'active'" class="ds-btn ghost sm" @click="archive(p)">
             归档

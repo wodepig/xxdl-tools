@@ -125,6 +125,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   surfaceTone: 'neutral',
   pinnedTools: [],
   pinnedTasks: [],
+  pinnedProjects: [],
   sidebarCollapsed: false,
   sidebarPinned: false,
   menuPosition: 'left',

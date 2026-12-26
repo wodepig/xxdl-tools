@@ -16,6 +16,7 @@ interface Props {
   activeCategory?: string
   pinnedToolIds?: string[]
   pinnedTaskIds?: string[]
+  pinnedProjectIds?: string[]
   activeToolId?: string
 }
 const props = withDefaults(defineProps<Props>(), {
@@ -23,6 +24,7 @@ const props = withDefaults(defineProps<Props>(), {
   activeCategory: 'all',
   pinnedToolIds: () => [],
   pinnedTaskIds: () => [],
+  pinnedProjectIds: () => [],
   activeToolId: ''
 })
 
@@ -33,6 +35,8 @@ const emit = defineEmits<{
   unpinTool: [toolId: string]
   openTask: [taskId: string]
   unpinTask: [taskId: string]
+  openProject: [projectId: string]
+  unpinProject: [projectId: string]
   toggleCollapse: []
 }>()
 
@@ -87,6 +91,7 @@ watch(workspaceAvatar, () => {
       :active-category="activeCategory"
       :pinned-tool-ids="pinnedToolIds"
       :pinned-task-ids="pinnedTaskIds"
+      :pinned-project-ids="pinnedProjectIds"
       :active-tool-id="activeToolId"
       @navigate="(n, q, id) => emit('navigate', n, q, id)"
       @select-category="emit('selectCategory', $event)"
@@ -94,6 +99,8 @@ watch(workspaceAvatar, () => {
       @unpin-tool="emit('unpinTool', $event)"
       @open-task="emit('openTask', $event)"
       @unpin-task="emit('unpinTask', $event)"
+      @open-project="emit('openProject', $event)"
+      @unpin-project="emit('unpinProject', $event)"
     />
     <CornerProfileMenu
       class="ds-side-foot-entry"

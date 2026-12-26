@@ -5,6 +5,7 @@
  */
 import { computed, reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useProjectStore } from '../../../stores/projectStore'
+import { useSettingsStore } from '../../../stores/settingsStore'
 import { useToast } from '../../../composables/useToast'
 import { ipcClient } from '../../../ipc/client'
 import { KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from '../form-utils'
@@ -48,6 +49,14 @@ async function changeStatus(next: ProjectStatus): Promise<void> {
   }
 }
 const store = useProjectStore()
+const settingsStore = useSettingsStore()
+async function toggleProjectPin(): Promise<void> {
+  const p = props.project
+  if (!p) return
+  const willPin = !settingsStore.isProjectPinned(p.id)
+  await settingsStore.toggleProjectPinned(p.id)
+  notify(willPin ? '已固定到左侧项目栏' : '已取消固定项目', willPin ? 'success' : 'info')
+}
 
 /** 点击菜单以外的地方关闭状态 / 更多菜单 */
 function onDocClick(e: MouseEvent): void {
@@ -254,6 +263,23 @@ function archiveFromMenu(): void {
       <div v-if="project.description" class="pd-desc">{{ project.description }}</div>
     </div>
     <div class="pd-head-actions">
+      <button
+        class="pd-btn sm"
+        :class="{ primary: settingsStore.isProjectPinned(project.id) }"
+        :title="settingsStore.isProjectPinned(project.id) ? '取消固定项目' : '固定到侧栏'"
+        :aria-pressed="settingsStore.isProjectPinned(project.id)"
+        @click="toggleProjectPin"
+      >
+        <UIcon
+          :name="
+            settingsStore.isProjectPinned(project.id)
+              ? 'i-heroicons-bookmark-solid'
+              : 'i-heroicons-bookmark'
+          "
+          :size="14"
+        />
+        {{ settingsStore.isProjectPinned(project.id) ? '已固定' : '固定' }}
+      </button>
       <button class="pd-btn sm" @click="openEdit">
         <UIcon name="i-heroicons-pencil-square" :size="14" />编辑
       </button>

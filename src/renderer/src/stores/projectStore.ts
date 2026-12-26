@@ -37,8 +37,12 @@ interface MutationOutcome {
   error?: string
 }
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function useProjectStoreInternal() {
   const projects = ref<Project[]>([])
+  /** 已固定项目的最新基础信息（可包含归档/回收站项目，不影响当前列表 view） */
+  const pinnedProjects = ref<Project[]>([])
+  let pinnedRequestVersion = 0
   const tasks = ref<ProjectTask[]>([])
   /** 全部未删除模块（按 projectId 过滤交给使用方，切换项目不必重新请求） */
   const modules = ref<ProjectModule[]>([])
@@ -68,20 +72,18 @@ function useProjectStoreInternal() {
     () => projects.value.find((p) => p.id === currentProjectId.value) ?? null
   )
   const projectTasks = computed<ProjectTask[]>(() =>
-    currentProjectId.value
-      ? tasks.value.filter((t) => t.projectId === currentProjectId.value)
-      : []
+    currentProjectId.value ? tasks.value.filter((t) => t.projectId === currentProjectId.value) : []
   )
   const projectModules = computed<ProjectModule[]>(() =>
     currentProjectId.value
       ? modules.value.filter((m) => m.projectId === currentProjectId.value)
       : []
   )
-  const publicAssets = computed<ProjectAsset[]>(() => assets.value.filter((a) => a.projectId === null))
+  const publicAssets = computed<ProjectAsset[]>(() =>
+    assets.value.filter((a) => a.projectId === null)
+  )
   const projectAssets = computed<ProjectAsset[]>(() =>
-    currentProjectId.value
-      ? assets.value.filter((a) => a.projectId === currentProjectId.value)
-      : []
+    currentProjectId.value ? assets.value.filter((a) => a.projectId === currentProjectId.value) : []
   )
   /** 当前活动资料优先；其余通过只读批量解析补齐，供渲染与复制同步查阅 */
   const assetLookup = computed<ReadonlyMap<string, ProjectAsset>>(() => {
@@ -91,8 +93,10 @@ function useProjectStoreInternal() {
     return map
   })
   /** 模块名解析（任务卡片 / 列表展示用） */
-  const moduleOf = computed(() => (id: string | null): ProjectModule | null =>
-    id ? modules.value.find((m) => m.id === id) ?? null : null
+  const moduleOf = computed(
+    () =>
+      (id: string | null): ProjectModule | null =>
+        id ? (modules.value.find((m) => m.id === id) ?? null) : null
   )
 
   // ——— 加载 ———
@@ -158,7 +162,13 @@ function useProjectStoreInternal() {
     loading.value = true
     error.value = null
     try {
-      await Promise.all([loadProjects(), loadTasks(), loadModules(), loadAssets(), loadPromptCounts()])
+      await Promise.all([
+        loadProjects(),
+        loadTasks(),
+        loadModules(),
+        loadAssets(),
+        loadPromptCounts()
+      ])
       await loadPrompts(currentTaskId.value)
       if (view.value === 'trash') await loadTrashedPrompts()
       else trashedPrompts.value = []
@@ -173,6 +183,23 @@ function useProjectStoreInternal() {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
       loading.value = false
+    }
+  }
+
+  /** 按固定顺序读取项目摘要；用于左侧栏跨 active/archived/trash 视图持续显示。 */
+  async function refreshPinned(ids: string[]): Promise<void> {
+    const version = ++pinnedRequestVersion
+    if (!ids.length) {
+      pinnedProjects.value = []
+      return
+    }
+    try {
+      const rows = await Promise.all(ids.map((id) => ipcClient.project.getProject(id)))
+      if (version !== pinnedRequestVersion) return
+      const byId = new Map(rows.filter((p): p is Project => !!p).map((p) => [p.id, p]))
+      pinnedProjects.value = ids.map((id) => byId.get(id)).filter((p): p is Project => !!p)
+    } catch {
+      // 保留上一次已知摘要；缺失条目仍可在侧栏取消固定。
     }
   }
 
@@ -327,6 +354,7 @@ function useProjectStoreInternal() {
 
   return {
     projects,
+    pinnedProjects,
     tasks,
     modules,
     prompts,
@@ -349,6 +377,7 @@ function useProjectStoreInternal() {
     moduleOf,
     loadProjectPrompts,
     refresh,
+    refreshPinned,
     setView,
     selectProject,
     selectTask,

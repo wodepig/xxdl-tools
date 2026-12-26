@@ -4,6 +4,9 @@ import type { LocationQueryRaw } from 'vue-router'
 import { ipcClient } from '../../ipc/client'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
+import { useProjectStore } from '../../stores/projectStore'
+import { usePinnedAliases } from '../../utils/pinnedAliases'
+import { pinnedProjectTarget } from '../../utils/pinnedProjects'
 import type { MenuPageMemoryController } from './menuPageMemory'
 
 /** 工具页判断、上次打开上报、导航与固定操作，从 AppLayout.vue 抽出 */
@@ -13,6 +16,8 @@ export function useToolNavigation(markKeepOpen: () => void, pageMemory: MenuPage
   const route = useRoute()
   const settingsStore = useSettingsStore()
   const workbench = useWorkbenchStore()
+  const projectStore = useProjectStore()
+  const aliases = usePinnedAliases()
 
   const activeToolId = computed(() => (route.name === 'tool' ? String(route.params.id ?? '') : ''))
 
@@ -75,6 +80,7 @@ export function useToolNavigation(markKeepOpen: () => void, pageMemory: MenuPage
     router.push(query ? { name: routeName, query } : { name: routeName })
   }
   function unpinTool(toolId: string): void {
+    aliases.removeAlias('tool', toolId)
     void settingsStore.toggleToolPinned(toolId)
   }
   /** 侧栏「已固定任务」点击：走一级任务页下钻（跨项目 / 未绑定项目任务都能进） */
@@ -83,7 +89,18 @@ export function useToolNavigation(markKeepOpen: () => void, pageMemory: MenuPage
     void router.push({ name: 'tasks', query: { task: taskId } })
   }
   function unpinTask(taskId: string): void {
+    aliases.removeAlias('task', taskId)
     void settingsStore.toggleTaskPinned(taskId)
+  }
+  /** 侧栏已固定项目：普通快捷跳转，按最新归档/删除状态选择可打开的目标。 */
+  function openPinnedProject(projectId: string): void {
+    const project = projectStore.pinnedProjects.value.find((p) => p.id === projectId)
+    const target = pinnedProjectTarget(project)
+    if (target) void router.push(target)
+  }
+  function unpinProject(projectId: string): void {
+    aliases.removeAlias('project', projectId)
+    void settingsStore.toggleProjectPinned(projectId)
   }
 
   return {
@@ -94,6 +111,8 @@ export function useToolNavigation(markKeepOpen: () => void, pageMemory: MenuPage
     navigate,
     unpinTool,
     openTask,
-    unpinTask
+    unpinTask,
+    openPinnedProject,
+    unpinProject
   }
 }

@@ -1,11 +1,12 @@
 import { ref, watch } from 'vue'
 import { ipcClient } from '../ipc/client'
-import type { WorkbenchMenuDensity, WorkbenchMenuPosition } from '../../../shared/types/workbench-menu'
-import {
-  DEFAULT_USER_PROFILE,
-  SURFACE_TONES
-} from '../../../shared/types/settings'
+import type {
+  WorkbenchMenuDensity,
+  WorkbenchMenuPosition
+} from '../../../shared/types/workbench-menu'
+import { DEFAULT_USER_PROFILE, SURFACE_TONES } from '../../../shared/types/settings'
 import type { SurfaceTone, UserProfile } from '../../../shared/types/settings'
+import { usePinnedAliases } from '../utils/pinnedAliases'
 
 /**
  * 应用设置单例 store（项目无 Pinia）。
@@ -16,6 +17,7 @@ import type { SurfaceTone, UserProfile } from '../../../shared/types/settings'
  *  - 写入时：改密度统一走 setMenuDensity()，自动同步 sidebarCollapsed。
  * 所有 setter 共用同一个 saveSettings()，避免多处 watch 并发覆盖。
  */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function useSettingsStoreInternal() {
   /** 工作台样式以浅色为默认；用户切换后随 app_settings 落盘 */
   const theme = ref<'dark' | 'light' | 'system'>('light')
@@ -37,6 +39,8 @@ function useSettingsStoreInternal() {
   const pinnedTools = ref<string[]>([])
   /** 已固定的任务 id 列表（左侧「任务」菜单下的快捷入口） */
   const pinnedTasks = ref<string[]>([])
+  /** 已固定的项目 id 列表（左侧「已固定项目」分区的快捷入口） */
+  const pinnedProjects = ref<string[]>([])
   const loaded = ref(false)
 
   let loadPromise: Promise<void> | null = null
@@ -57,13 +61,17 @@ function useSettingsStoreInternal() {
           : 'neutral'
         // 新字段优先；老数据缺 menuDensity 时按旧 sidebarCollapsed 映射
         menuPosition.value = settings.menuPosition ?? 'left'
-        menuDensity.value = settings.menuDensity ?? (settings.sidebarCollapsed ? 'icons' : 'detailed')
+        menuDensity.value =
+          settings.menuDensity ?? (settings.sidebarCollapsed ? 'icons' : 'detailed')
         sidebarCollapsed.value = menuDensity.value === 'icons'
         sidebarPinned.value = settings.sidebarPinned ?? false
         showToolCategories.value = settings.showToolCategories !== false
         todoReminders.value = settings.todoReminders !== false
         pinnedTools.value = Array.isArray(settings.pinnedTools) ? [...settings.pinnedTools] : []
         pinnedTasks.value = Array.isArray(settings.pinnedTasks) ? [...settings.pinnedTasks] : []
+        pinnedProjects.value = Array.isArray(settings.pinnedProjects)
+          ? [...settings.pinnedProjects]
+          : []
         loaded.value = true
         console.log('[settingsStore] Settings applied, theme:', theme.value)
       } catch (err) {
@@ -98,7 +106,8 @@ function useSettingsStoreInternal() {
         showToolCategories: showToolCategories.value,
         todoReminders: todoReminders.value,
         pinnedTools: [...pinnedTools.value],
-        pinnedTasks: [...pinnedTasks.value]
+        pinnedTasks: [...pinnedTasks.value],
+        pinnedProjects: [...pinnedProjects.value]
       })
     } catch (err) {
       console.error('[settingsStore] Failed to save settings:', err)
@@ -113,8 +122,10 @@ function useSettingsStoreInternal() {
   async function toggleToolPinned(toolId: string): Promise<void> {
     if (!toolId) return
     const idx = pinnedTools.value.indexOf(toolId)
-    if (idx >= 0) pinnedTools.value.splice(idx, 1)
-    else pinnedTools.value.push(toolId)
+    if (idx >= 0) {
+      pinnedTools.value.splice(idx, 1)
+      usePinnedAliases().removeAlias('tool', toolId)
+    } else pinnedTools.value.push(toolId)
     await saveSettings()
   }
 
@@ -126,8 +137,25 @@ function useSettingsStoreInternal() {
   async function toggleTaskPinned(taskId: string): Promise<void> {
     if (!taskId) return
     const idx = pinnedTasks.value.indexOf(taskId)
-    if (idx >= 0) pinnedTasks.value.splice(idx, 1)
-    else pinnedTasks.value.push(taskId)
+    if (idx >= 0) {
+      pinnedTasks.value.splice(idx, 1)
+      usePinnedAliases().removeAlias('task', taskId)
+    } else pinnedTasks.value.push(taskId)
+    await saveSettings()
+  }
+
+  function isProjectPinned(projectId: string): boolean {
+    return pinnedProjects.value.includes(projectId)
+  }
+
+  /** 固定/取消固定单个项目；同样按固定顺序追加，供左侧「已固定项目」展示 */
+  async function toggleProjectPinned(projectId: string): Promise<void> {
+    if (!projectId) return
+    const idx = pinnedProjects.value.indexOf(projectId)
+    if (idx >= 0) {
+      pinnedProjects.value.splice(idx, 1)
+      usePinnedAliases().removeAlias('project', projectId)
+    } else pinnedProjects.value.push(projectId)
     await saveSettings()
   }
 
@@ -224,6 +252,8 @@ function useSettingsStoreInternal() {
     todoReminders.value = true
     pinnedTools.value = []
     pinnedTasks.value = []
+    pinnedProjects.value = []
+    usePinnedAliases().clearAliases()
     await saveSettings()
   }
 
@@ -240,6 +270,7 @@ function useSettingsStoreInternal() {
     todoReminders,
     pinnedTools,
     pinnedTasks,
+    pinnedProjects,
     loaded,
     loadSettings,
     reloadSettings,
@@ -259,6 +290,8 @@ function useSettingsStoreInternal() {
     toggleToolPinned,
     isTaskPinned,
     toggleTaskPinned,
+    isProjectPinned,
+    toggleProjectPinned,
     reset
   }
 }

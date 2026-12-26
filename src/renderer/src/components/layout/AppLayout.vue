@@ -78,12 +78,21 @@ watch(
   },
   { immediate: true }
 )
+watch(
+  [
+    () => settingsStore.pinnedProjects.value.join('|'),
+    () => projectStore.dataVersion.value
+  ],
+  () => void projectStore.refreshPinned([...settingsStore.pinnedProjects.value]),
+  { immediate: true }
+)
 
 const menuProps = computed(() => ({
   density: density.value,
   activeCategory: activeCategory.value,
   pinnedToolIds: settingsStore.pinnedTools.value,
   pinnedTaskIds: settingsStore.pinnedTasks.value,
+  pinnedProjectIds: settingsStore.pinnedProjects.value,
   activeToolId: activeToolId.value
 }))
 const barProps = computed(() => ({
@@ -119,6 +128,8 @@ onBeforeUnmount(() => {
       @unpin-tool="nav.unpinTool"
       @open-task="nav.openTask"
       @unpin-task="nav.unpinTask"
+      @open-project="nav.openPinnedProject"
+      @unpin-project="nav.unpinProject"
       @toggle-collapse="toggleCollapse"
     />
 
