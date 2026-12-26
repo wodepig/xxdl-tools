@@ -114,6 +114,12 @@ importers:
       '@electron-toolkit/tsconfig':
         specifier: ^2.0.0
         version: 2.0.0(@types/node@22.20.0)
+      '@iconify-json/lucide':
+        specifier: ^1.2.169
+        version: 1.2.169
+      '@iconify-json/tabler':
+        specifier: 1.2.54
+        version: 1.2.54
       '@types/adm-zip':
         specifier: ^0.5.8
         version: 0.5.8
@@ -950,6 +956,12 @@ packages:
 
   '@iconify-json/heroicons@1.2.3':
     resolution: {integrity: sha512-n+vmCEgTesRsOpp5AB5ILB6srsgsYK+bieoQBNlafvoEhjVXLq8nIGN4B0v/s4DUfa0dOrjwE/cKJgIKdJXOEg==}
+
+  '@iconify-json/lucide@1.2.169':
+    resolution: {integrity: sha512-GnhLzCgHttslo1V6BpHHDVh12jlEoG0xkpSxrCjMU4k3iJBBeWrOudNNgc6xmfDZ3NDc8LSy2kOrsGmwNgI9TQ==}
+
+  '@iconify-json/tabler@1.2.54':
+    resolution: {integrity: sha512-OqT3AIC8/WYh4EuqRjDllVa43d1FRfoo5v5RjYICEA5BajuBMAf+SPLU8VXOGmRrFVMlzn+vAWuoe0KlDOQnMA==}
 
   '@iconify/collections@1.0.706':
     resolution: {integrity: sha512-S6eOXR2QtzNG9CeTtt/ibkQiBmCwY8489qkHjg52NzYgaVBlUGhlse5FfBck03zhC+/XrtTKfH+pWq1nDaLDnQ==}
@@ -5208,6 +5220,14 @@ snapshots:
   '@humanwhocodes/retry@0.4.3': {}
 
   '@iconify-json/heroicons@1.2.3':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-json/lucide@1.2.169':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-json/tabler@1.2.54':
     dependencies:
       '@iconify/types': 2.0.0
 

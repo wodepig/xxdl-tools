@@ -27,6 +27,7 @@ import type {
   ProjectFlagsPatch,
   PromptFlagsPatch
 } from '../../shared/types/project'
+import { optionalIconName } from '../../shared/icons'
 import {
   listProjects,
   getProject,
@@ -53,7 +54,7 @@ import {
   createAsset,
   updateAsset,
   setAssetFlags,
-  bumpAssetUseCount,
+  bumpAssetUseCount
 } from '../db/repositories/project'
 import { pickDirectory } from '../utils/pick-directory'
 import { isObj, str } from '../utils/ipc-guard'
@@ -152,6 +153,8 @@ function parseProjectDraft(raw: unknown): ProjectDraft | null {
   if (rootPath === undefined) return null
   const color = optionalColor(raw.color)
   if (color === undefined) return null
+  const icon = optionalIconName(raw.icon)
+  if (icon === undefined) return null
   const status = oneOf(raw.status, PROJECT_STATUSES) ? raw.status : undefined
   if (!status) return null
   const description = text(raw.description)
@@ -173,6 +176,7 @@ function parseProjectDraft(raw: unknown): ProjectDraft | null {
     category: str(raw.category).trim().slice(0, 60),
     tags,
     color,
+    icon,
     status,
     description,
     startAt: times[0] as number | null,
@@ -212,6 +216,11 @@ function parseProjectPatch(raw: unknown): ProjectPatch | null {
     if (c === undefined) return null
     patch.color = c
   }
+  if ('icon' in raw) {
+    const i = optionalIconName(raw.icon)
+    if (i === undefined) return null
+    patch.icon = i
+  }
   if ('status' in raw) {
     if (!oneOf(raw.status, PROJECT_STATUSES)) return null
     patch.status = raw.status
@@ -248,9 +257,10 @@ function parseTaskDraft(raw: unknown): ProjectTaskDraft | null {
   if (!status) return null
   const kind = raw.kind === undefined ? 'task' : oneOf(raw.kind, TASK_KINDS) ? raw.kind : null
   if (!kind) return null
-  const priority = isInt(raw.priority) && (PRIORITIES as readonly number[]).includes(raw.priority)
-    ? (raw.priority as ProjectTaskDraft['priority'])
-    : null
+  const priority =
+    isInt(raw.priority) && (PRIORITIES as readonly number[]).includes(raw.priority)
+      ? (raw.priority as ProjectTaskDraft['priority'])
+      : null
   if (priority === null) return null
   const progress = optionalInt(raw.progress, 0, 100) ?? 0
   const description = text(raw.description)
@@ -308,7 +318,8 @@ function parseTaskPatch(raw: unknown): ProjectTaskPatch | null {
     patch.status = raw.status
   }
   if ('priority' in raw) {
-    if (!isInt(raw.priority) || !(PRIORITIES as readonly number[]).includes(raw.priority)) return null
+    if (!isInt(raw.priority) || !(PRIORITIES as readonly number[]).includes(raw.priority))
+      return null
     patch.priority = raw.priority as ProjectTaskPatch['priority']
   }
   if ('progress' in raw) {
@@ -546,7 +557,9 @@ export function registerProjectHandlers(): void {
   })
   ipcMain.handle(PROJECT_IPC.GET_PROJECT_SUMMARY, (_e, raw: unknown) => {
     const id = idOf(isObj(raw) ? raw.id : undefined)
-    return id ? getProjectSummary(id) : { taskCount: 0, completedCount: 0, promptCount: 0, moduleCount: 0 }
+    return id
+      ? getProjectSummary(id)
+      : { taskCount: 0, completedCount: 0, promptCount: 0, moduleCount: 0 }
   })
 
   // 任务

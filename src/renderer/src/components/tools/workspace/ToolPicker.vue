@@ -5,7 +5,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkbenchStore } from '../../../stores/workbenchStore'
-import { safeHeroicon } from '../../../utils/heroicons'
+import { safeIcon } from '../../../utils/icons'
 
 interface PickerAnchor {
   left: number
@@ -138,7 +138,7 @@ watch(
         :title="tool.description || tool.name"
         @click="emit('select', tool.toolId)"
       >
-        <span class="tw-picker-ico"><UIcon :name="safeHeroicon(tool.icon)" :size="16" /></span>
+        <span class="tw-picker-ico"><UIcon :name="safeIcon(tool.icon)" :size="16" /></span>
         <span class="tw-picker-main">
           <b>{{ tool.name }}</b>
           <i>{{ tool.description || '暂无描述' }}</i>

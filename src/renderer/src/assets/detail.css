@@ -65,6 +65,9 @@
   color: var(--ds-accent);
   flex: none;
 }
+.pd-icon.has-icon {
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
 .pd-head-main {
   flex: 1;
   min-width: 0;

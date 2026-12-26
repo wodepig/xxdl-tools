@@ -24,6 +24,7 @@ import {
 import { listWorkbenchTools } from '../db/repositories/toolRegistry'
 import { isObj, str } from '../utils/ipc-guard'
 import { mlog, merror } from '../utils/logger'
+import { isIconName } from '../../shared/icons'
 
 /**
  * 工作台菜单 / 分类 IPC。
@@ -32,7 +33,6 @@ import { mlog, merror } from '../utils/logger'
  */
 
 const ID_RE = /^[a-z][a-z0-9-]{0,47}$/
-const ICON_RE = /^i-heroicons-[a-z0-9-]+$/
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/
 const GROUPS: WorkbenchMenuGroup[] = ['main', 'future', 'system']
 
@@ -48,7 +48,7 @@ function label(v: unknown): string | null {
 
 function icon(v: unknown): string | null {
   const s = str(v).trim()
-  return ICON_RE.test(s) ? s : null
+  return isIconName(s) ? s : null
 }
 
 function sortOrder(v: unknown): number | null {
@@ -239,50 +239,44 @@ export function registerWorkbenchMenuHandlers(): void {
     }
   })
 
-  ipcMain.handle(
-    WORKBENCH_MENU_IPC.SET_CATEGORIES,
-    (_e, params: unknown): WorkbenchMenuResult => {
-      const categories = parseCategoriesArray(isObj(params) ? params.categories : undefined)
-      if (!categories) {
-        merror('workbench-menu', 'SET_CATEGORIES 参数校验失败')
-        return fullResult(false, { error: 'invalid-params' })
-      }
-      try {
-        replaceCategories(categories)
-        mlog('workbench-menu', `SET_CATEGORIES 成功 · ${categories.length} 项`)
-        return fullResult(true)
-      } catch (e) {
-        merror('workbench-menu', 'SET_CATEGORIES 失败:', e)
-        return fullResult(false, { error: String(e) })
-      }
+  ipcMain.handle(WORKBENCH_MENU_IPC.SET_CATEGORIES, (_e, params: unknown): WorkbenchMenuResult => {
+    const categories = parseCategoriesArray(isObj(params) ? params.categories : undefined)
+    if (!categories) {
+      merror('workbench-menu', 'SET_CATEGORIES 参数校验失败')
+      return fullResult(false, { error: 'invalid-params' })
     }
-  )
+    try {
+      replaceCategories(categories)
+      mlog('workbench-menu', `SET_CATEGORIES 成功 · ${categories.length} 项`)
+      return fullResult(true)
+    } catch (e) {
+      merror('workbench-menu', 'SET_CATEGORIES 失败:', e)
+      return fullResult(false, { error: String(e) })
+    }
+  })
 
-  ipcMain.handle(
-    WORKBENCH_MENU_IPC.DELETE_CATEGORY,
-    (_e, params: unknown): WorkbenchMenuResult => {
-      if (!isObj(params)) return fullResult(false, { error: 'invalid-params' })
-      const code = categoryCode(params.code, false)
-      if (code === null) return fullResult(false, { error: 'invalid-params' })
-      try {
-        const res = deleteCategory(code)
-        if (res.ok) {
-          mlog(
-            'workbench-menu',
-            `DELETE_CATEGORY ${code} · 回归默认分类工具数 ${res.affectedToolCount}`
-          )
-        }
-        return fullResult(res.ok, {
-          error: res.reason,
-          affectedToolCount: res.affectedToolCount,
-          tools: res.ok ? listWorkbenchTools() : undefined
-        })
-      } catch (e) {
-        merror('workbench-menu', 'DELETE_CATEGORY 失败:', e)
-        return fullResult(false, { error: String(e) })
+  ipcMain.handle(WORKBENCH_MENU_IPC.DELETE_CATEGORY, (_e, params: unknown): WorkbenchMenuResult => {
+    if (!isObj(params)) return fullResult(false, { error: 'invalid-params' })
+    const code = categoryCode(params.code, false)
+    if (code === null) return fullResult(false, { error: 'invalid-params' })
+    try {
+      const res = deleteCategory(code)
+      if (res.ok) {
+        mlog(
+          'workbench-menu',
+          `DELETE_CATEGORY ${code} · 回归默认分类工具数 ${res.affectedToolCount}`
+        )
       }
+      return fullResult(res.ok, {
+        error: res.reason,
+        affectedToolCount: res.affectedToolCount,
+        tools: res.ok ? listWorkbenchTools() : undefined
+      })
+    } catch (e) {
+      merror('workbench-menu', 'DELETE_CATEGORY 失败:', e)
+      return fullResult(false, { error: String(e) })
     }
-  )
+  })
 
   ipcMain.handle(WORKBENCH_MENU_IPC.RESET_CATEGORIES, (): WorkbenchMenuResult => {
     try {

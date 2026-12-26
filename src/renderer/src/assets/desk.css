@@ -1146,6 +1146,15 @@ button.ds-search:hover {
   flex: none;
   border-radius: 50%;
 }
+.ds-proj-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 9px;
+}
 .ds-proj-desc {
   min-height: 38px;
   color: var(--ds-text-2);

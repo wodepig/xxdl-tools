@@ -132,6 +132,8 @@ export interface Project extends ProjectTimeFields, ProjectFlags {
   category: string
   tags: string[]
   color: string | null
+  /** 本地图标名称；null 时使用项目名称首字 / 色点 */
+  icon: string | null
   status: ProjectStatus
   description: string
   sortOrder: number
@@ -234,6 +236,7 @@ export interface ProjectDraft {
   category: string
   tags: string[]
   color: string | null
+  icon: string | null
   status: ProjectStatus
   description: string
   startAt: number | null

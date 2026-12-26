@@ -1,23 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { WorkbenchTool, ToolMetaPatch } from '../../../../shared/types/workbench'
-
-const ICON_CHOICES = [
-  'i-heroicons-clock',
-  'i-heroicons-braces',
-  'i-heroicons-wifi',
-  'i-heroicons-hashtag',
-  'i-heroicons-play-circle',
-  'i-heroicons-swatch',
-  'i-heroicons-photo',
-  'i-heroicons-pencil-square',
-  'i-heroicons-paint-brush',
-  'i-heroicons-video-camera',
-  'i-heroicons-cloud-arrow-up',
-  'i-heroicons-circle-stack',
-  'i-heroicons-chat-bubble-left-right',
-  'i-heroicons-squares-2x2'
-]
+import IconPickerField from '../common/IconPickerField.vue'
 
 const props = defineProps<{ open: boolean; tool: WorkbenchTool | null }>()
 const emit = defineEmits<{
@@ -100,40 +84,72 @@ function submit(): void {
 
       <div class="flex flex-col gap-3.5">
         <label class="flex flex-col gap-1.5">
-          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">名称</span>
+          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+            >名称</span
+          >
           <input
             v-model="form.name"
             maxlength="40"
             class="h-9 rounded-lg border px-3 text-[13px] outline-none"
-            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+            :style="{
+              backgroundColor: 'var(--bg-base)',
+              borderColor: 'var(--border)',
+              color: 'var(--text-primary)'
+            }"
           />
         </label>
 
         <label class="flex flex-col gap-1.5">
-          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">描述</span>
+          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+            >描述</span
+          >
           <textarea
             v-model="form.description"
             maxlength="200"
             rows="3"
             class="resize-none rounded-lg border px-3 py-2 text-[13px] leading-relaxed outline-none"
-            :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+            :style="{
+              backgroundColor: 'var(--bg-base)',
+              borderColor: 'var(--border)',
+              color: 'var(--text-primary)'
+            }"
           />
         </label>
 
         <div class="grid grid-cols-2 gap-3.5">
+          <div class="flex flex-col gap-1.5">
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >图标</span
+            >
+            <IconPickerField
+              :model-value="form.icon"
+              :color="form.accentColor"
+              :fallback-text="form.name"
+              heading="选择工具图标"
+              empty-text="未选择图标，使用默认图标"
+              @update:model-value="form.icon = $event ?? 'i-heroicons-squares-2x2'"
+            />
+          </div>
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">图标</span>
-            <AppSelect v-model="form.icon" :options="ICON_CHOICES.map((ic) => ({ value: ic, label: ic.replace('i-heroicons-', '') }))" />
-          </label>
-          <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">主题色</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >主题色</span
+            >
             <div class="flex items-center gap-2">
-              <input v-model="form.accentColor" type="color" class="h-9 w-12 cursor-pointer rounded-lg border bg-transparent p-1" :style="{ borderColor: 'var(--border)' }" />
+              <input
+                v-model="form.accentColor"
+                type="color"
+                class="h-9 w-12 cursor-pointer rounded-lg border bg-transparent p-1"
+                :style="{ borderColor: 'var(--border)' }"
+              />
               <input
                 v-model="form.accentColor"
                 maxlength="7"
                 class="h-9 min-w-0 flex-1 rounded-lg border px-2 text-[12px] outline-none"
-                :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+                :style="{
+                  backgroundColor: 'var(--bg-base)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text-primary)'
+                }"
               />
             </div>
           </label>
@@ -141,7 +157,9 @@ function submit(): void {
 
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">评分（0–5）</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >评分（0–5）</span
+            >
             <input
               v-model.number="form.rating"
               type="number"
@@ -149,15 +167,25 @@ function submit(): void {
               max="5"
               step="0.1"
               class="h-9 rounded-lg border px-3 text-[13px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+              :style="{
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)'
+              }"
             />
           </label>
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">标签（逗号分隔，最多 8 个）</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >标签（逗号分隔，最多 8 个）</span
+            >
             <input
               v-model="form.tagsText"
               class="h-9 rounded-lg border px-3 text-[13px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+              :style="{
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)'
+              }"
             />
           </label>
         </div>

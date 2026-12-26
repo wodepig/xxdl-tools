@@ -55,7 +55,7 @@ export function queryContentSearch(db: DatabaseSync, rawKeyword: string): Search
 
   const projectRows = db
     .prepare(
-      `SELECT id, name, description FROM project
+      `SELECT id, name, description, icon FROM project
        WHERE is_deleted = 0 AND is_archived = 0
          AND (name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\')
        ORDER BY updated_at DESC LIMIT ?`
@@ -64,6 +64,7 @@ export function queryContentSearch(db: DatabaseSync, rawKeyword: string): Search
     id: string
     name: string
     description: string
+    icon: string | null
   }[]
   const taskRows = db
     .prepare(
@@ -139,6 +140,7 @@ export function queryContentSearch(db: DatabaseSync, rawKeyword: string): Search
         title: r.name,
         subtitle: '项目',
         snippet: snippetOf(r.description, keyword),
+        icon: r.icon || undefined,
         routeName: 'project',
         routeQuery: { view: 'active', tab: 'projects', project: r.id }
       }))

@@ -12,7 +12,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ipcClient } from '../../ipc/client'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
-import { safeHeroicon } from '../../utils/heroicons'
+import { resolveIcon, safeIcon } from '../../utils/icons'
 import type { SearchGroup, SearchHit } from '../../../../shared/types/search'
 
 interface PaletteHit {
@@ -125,7 +125,10 @@ const TYPE_ICONS: Record<string, string> = {
 }
 
 function toPalette(hit: SearchHit): PaletteHit {
-  return { ...hit }
+  return {
+    ...hit,
+    icon: hit.icon && resolveIcon(hit.icon) ? hit.icon : undefined
+  }
 }
 
 function toolPalette(t: {
@@ -142,7 +145,7 @@ function toolPalette(t: {
     snippet: t.description,
     routeName: 'tool',
     routeQuery: { id: t.toolId },
-    icon: safeHeroicon(t.icon)
+    icon: safeIcon(t.icon)
   }
 }
 

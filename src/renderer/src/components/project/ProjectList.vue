@@ -4,16 +4,29 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useProjectStore } from '../../stores/projectStore'
 import { useToast } from '../../composables/useToast'
 import { ipcClient } from '../../ipc/client'
-import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from './form-utils'
+import {
+  formatDateTime,
+  KIND_OPTIONS,
+  STATUS_OPTIONS,
+  tsToDateInput,
+  dateInputToTs
+} from './form-utils'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import ProjectColorPicker from './ProjectColorPicker.vue'
+import IconPickerField from '../common/IconPickerField.vue'
+import { projectIconName, projectIconStyle } from '../../utils/projectVisuals'
 import {
   PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
   PROJECT_KIND_LABELS
 } from '../../../../shared/types/project'
-import type { Project, ProjectKind, ProjectStatus, ProjectDraft } from '../../../../shared/types/project'
+import type {
+  Project,
+  ProjectKind,
+  ProjectStatus,
+  ProjectDraft
+} from '../../../../shared/types/project'
 
 const emit = defineEmits<{ open: [id: string] }>()
 const store = useProjectStore()
@@ -30,6 +43,7 @@ interface FormState {
   rootPath: string
   category: string
   color: string
+  icon: string | null
   status: ProjectStatus
   description: string
   startAt: string
@@ -46,6 +60,7 @@ function blank(): FormState {
     rootPath: '',
     category: '',
     color: '',
+    icon: null,
     status: 'planning',
     description: '',
     startAt: '',
@@ -58,7 +73,12 @@ function blank(): FormState {
 
 const form = reactive<FormState>(blank())
 
-const summaries = ref<Record<string, { taskCount: number; promptCount: number; moduleCount: number; completedCount: number }>>({})
+const summaries = ref<
+  Record<
+    string,
+    { taskCount: number; promptCount: number; moduleCount: number; completedCount: number }
+  >
+>({})
 
 function completionOf(p: Project): number {
   const s = summaries.value[p.id]
@@ -90,7 +110,10 @@ const categoryOptions = computed(() => {
     const c = p.category.trim()
     if (c) seen.add(c)
   }
-  return [{ value: '', label: '全部类别' }, ...[...seen].sort().map((c) => ({ value: c, label: c }))]
+  return [
+    { value: '', label: '全部类别' },
+    ...[...seen].sort().map((c) => ({ value: c, label: c }))
+  ]
 })
 
 const list = computed(() => {
@@ -205,6 +228,7 @@ function startEdit(p: Project): void {
     rootPath: p.rootPath ?? '',
     category: p.category,
     color: p.color ?? '',
+    icon: p.icon ?? null,
     status: p.status,
     description: p.description,
     startAt: tsToDateInput(p.startAt),
@@ -236,6 +260,7 @@ function toDraft(): ProjectDraft {
     // 项目标签由详情页头部标签区维护，列表弹层编辑时保留原值
     tags: editing.value?.tags ?? [],
     color: form.color.trim() || null,
+    icon: form.icon?.trim() || null,
     status: form.status,
     description: form.description,
     startAt: dateInputToTs(form.startAt),
@@ -289,7 +314,7 @@ async function confirmRemove(): Promise<void> {
   removing.value = true
   try {
     const res = await store.setProjectFlags(p.id, { deleted: true })
-    notify(res.ok ? '项目已移入回收站' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+    notify(res.ok ? '项目已移入回收站' : (res.error ?? '操作失败'), res.ok ? 'success' : 'error')
     if (res.ok) {
       pendingRemove.value = null
     }
@@ -300,22 +325,30 @@ async function confirmRemove(): Promise<void> {
 
 async function archive(p: Project): Promise<void> {
   const res = await store.setProjectFlags(p.id, { archived: true })
-  notify(res.ok ? '项目已归档' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+  notify(res.ok ? '项目已归档' : (res.error ?? '操作失败'), res.ok ? 'success' : 'error')
 }
 
 async function restoreArchived(p: Project): Promise<void> {
   const res = await store.setProjectFlags(p.id, { archived: false })
-  notify(res.ok ? '项目已恢复到日常' : res.error ?? '操作失败', res.ok ? 'success' : 'error')
+  notify(res.ok ? '项目已恢复到日常' : (res.error ?? '操作失败'), res.ok ? 'success' : 'error')
 }
 
 // 汇总跟随 store 数据刷新（含详情页增删改后返回），避免首屏早于 refresh 拿到空列表
-watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate: true })
+watch(
+  () => store.dataVersion.value,
+  () => {
+    void loadSummaries()
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
   <div class="space-y-5">
     <div class="ds-inline-actions">
-      <span class="text-[13px] ds-muted">共 {{ store.projects.value.length }} 个项目 · 点击卡片进入项目详情</span>
+      <span class="text-[13px] ds-muted"
+        >共 {{ store.projects.value.length }} 个项目 · 点击卡片进入项目详情</span
+      >
       <button class="ds-btn primary ml-auto" @click="startCreate">
         <UIcon name="i-heroicons-plus" :size="15" /> 新建项目
       </button>
@@ -376,10 +409,24 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
       <div v-for="p in list" :key="p.id" class="ds-proj" @click="emit('open', p.id)">
         <div class="ds-proj-top">
           <div class="ds-proj-name min-w-0">
-            <span class="ds-dot" :style="{ backgroundColor: p.color || 'var(--ds-accent)' }" />
+            <span
+              v-if="projectIconName(p.icon)"
+              class="ds-proj-icon"
+              :style="projectIconStyle(p.color)"
+              aria-hidden="true"
+            >
+              <UIcon :name="projectIconName(p.icon)" :size="16" />
+            </span>
+            <span
+              v-else
+              class="ds-dot"
+              :style="{ backgroundColor: p.color || 'var(--ds-accent)' }"
+            />
             <span class="truncate">{{ p.name }}</span>
           </div>
-          <span class="ds-status shrink-0" :class="STATUS_CLASS[p.status]">{{ PROJECT_STATUS_LABELS[p.status] }}</span>
+          <span class="ds-status shrink-0" :class="STATUS_CLASS[p.status]">{{
+            PROJECT_STATUS_LABELS[p.status]
+          }}</span>
         </div>
 
         <p class="ds-proj-desc">{{ p.description || '暂无描述' }}</p>
@@ -388,25 +435,50 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
           <span class="ds-tag blue">{{ PROJECT_KIND_LABELS[p.kind] }}</span>
           <span v-if="p.category" class="ds-tag purple">{{ p.category }}</span>
           <span v-for="tag in p.tags" :key="tag" class="ds-tag">{{ tag }}</span>
-          <span v-if="p.rootPath" class="ds-tag max-w-full truncate" :title="p.rootPath">{{ p.rootPath }}</span>
+          <span v-if="p.rootPath" class="ds-tag max-w-full truncate" :title="p.rootPath">{{
+            p.rootPath
+          }}</span>
         </div>
 
         <div class="ds-proj-foot">
           <div class="ds-progress">
             <div class="ds-progress-bar"><i :style="{ width: completionOf(p) + '%' }" /></div>
             <div class="ds-progress-meta">
-              <span>任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 提示词 {{ summaries[p.id]?.promptCount ?? 0 }}</span>
+              <span
+                >任务 {{ summaries[p.id]?.taskCount ?? 0 }} · 提示词
+                {{ summaries[p.id]?.promptCount ?? 0 }}</span
+              >
               <span>{{ completionOf(p) }}%</span>
             </div>
           </div>
-          <div class="ds-mini-avatars"><span class="m">{{ initials(p.name) }}</span></div>
+          <div class="ds-mini-avatars">
+            <span class="m">{{ initials(p.name) }}</span>
+          </div>
         </div>
 
-        <div class="ds-inline-actions border-t pt-3" :style="{ borderColor: 'var(--ds-line-soft)' }" @click.stop>
+        <div
+          class="ds-inline-actions border-t pt-3"
+          :style="{ borderColor: 'var(--ds-line-soft)' }"
+          @click.stop
+        >
           <button class="ds-btn sm" @click="startEdit(p)">编辑</button>
-          <button v-if="store.view.value === 'active'" class="ds-btn ghost sm" @click="archive(p)">归档</button>
-          <button v-if="store.view.value === 'archived'" class="ds-btn ghost sm" @click="restoreArchived(p)">恢复</button>
-          <button class="ds-btn ghost sm" :style="{ color: 'var(--ds-rose)' }" @click="askRemove(p)">删除</button>
+          <button v-if="store.view.value === 'active'" class="ds-btn ghost sm" @click="archive(p)">
+            归档
+          </button>
+          <button
+            v-if="store.view.value === 'archived'"
+            class="ds-btn ghost sm"
+            @click="restoreArchived(p)"
+          >
+            恢复
+          </button>
+          <button
+            class="ds-btn ghost sm"
+            :style="{ color: 'var(--ds-rose)' }"
+            @click="askRemove(p)"
+          >
+            删除
+          </button>
           <span class="ml-auto text-[11px] ds-muted">{{ formatDateTime(p.updatedAt) }}</span>
         </div>
       </div>
@@ -421,7 +493,12 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
       <div class="space-y-4">
         <div>
           <label class="ds-label">项目名称 *</label>
-          <input v-model="form.name" class="ds-input" placeholder="例如：学生管理系统" maxlength="200" />
+          <input
+            v-model="form.name"
+            class="ds-input"
+            placeholder="例如：学生管理系统"
+            maxlength="200"
+          />
         </div>
 
         <div class="grid grid-cols-2 gap-3">
@@ -435,10 +512,26 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
           </div>
         </div>
 
+        <div>
+          <label class="ds-label">项目图标</label>
+          <IconPickerField
+            v-model="form.icon"
+            :color="form.color"
+            :fallback-text="form.name"
+            heading="选择项目图标"
+            empty-text="未选择图标，使用项目名称首字"
+          />
+        </div>
+
         <div v-if="form.kind === 'local'">
           <label class="ds-label">本地路径 *</label>
           <div class="flex gap-2">
-            <input v-model="form.rootPath" class="ds-input" placeholder="选择或填写项目目录" maxlength="4000" />
+            <input
+              v-model="form.rootPath"
+              class="ds-input"
+              placeholder="选择或填写项目目录"
+              maxlength="4000"
+            />
             <button class="ds-btn" :disabled="picking" @click="pickDir">选择目录</button>
           </div>
         </div>
@@ -446,7 +539,12 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="ds-label">项目类别</label>
-            <input v-model="form.category" class="ds-input" placeholder="如：软件开发" maxlength="60" />
+            <input
+              v-model="form.category"
+              class="ds-input"
+              placeholder="如：软件开发"
+              maxlength="60"
+            />
           </div>
           <div>
             <label class="ds-label">标识色</label>
@@ -456,7 +554,12 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
 
         <div>
           <label class="ds-label">项目描述</label>
-          <textarea v-model="form.description" class="ds-textarea" rows="2" placeholder="项目背景与目标" />
+          <textarea
+            v-model="form.description"
+            class="ds-textarea"
+            rows="2"
+            placeholder="项目背景与目标"
+          />
         </div>
 
         <details class="pf-fold">

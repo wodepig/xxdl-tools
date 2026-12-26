@@ -24,6 +24,8 @@ export interface SearchHit {
   subtitle: string
   /** 命中位置附近的摘要（单行，最多约 120 字） */
   snippet: string
+  /** 项目等有自定义图标的命中；缺省时使用按类型图标 */
+  icon?: string
   /** 目标路由 name 与 query；由渲染层 router.push */
   routeName: string
   routeQuery: Record<string, string>

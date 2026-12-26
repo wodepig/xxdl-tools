@@ -38,6 +38,9 @@ const TEXT_TOOLS_SIZE = 1890
 const CORNER_MENU_FILE = join(SQL_DIR, '004merge_settings_into_profile_menu.sql')
 const CORNER_MENU_SHA256 = 'df9b7f8e2faa72b525a3dbfa62607380432a13897951ab0821a067094677beda'
 const CORNER_MENU_SIZE = 573
+const PROJECT_ICON_FILE = join(SQL_DIR, '005add_project_icon.sql')
+const PROJECT_ICON_SHA256 = 'bfbda81eb077a9bf0eb3f8c46f65107e693edfa2a1788650eeeae3b09b191146'
+const PROJECT_ICON_SIZE = 165
 
 function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
@@ -90,7 +93,8 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
       ['001init.sql', 1],
       ['002add_prompt_completion.sql', 2],
       ['003add_text_tools.sql', 3],
-      ['004merge_settings_into_profile_menu.sql', 4]
+      ['004merge_settings_into_profile_menu.sql', 4],
+      ['005add_project_icon.sql', 5]
     ]
   )
   assert.equal(files[0].sha256, INIT_SHA256)
@@ -100,6 +104,8 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
   assert.equal(files[2].sizeBytes, TEXT_TOOLS_SIZE)
   assert.equal(files[3].sha256, CORNER_MENU_SHA256)
   assert.equal(files[3].sizeBytes, CORNER_MENU_SIZE)
+  assert.equal(files[4].sha256, PROJECT_ICON_SHA256)
+  assert.equal(files[4].sizeBytes, PROJECT_ICON_SIZE)
   const sql = files[0].sql
   for (const table of [
     'schema_migrations',
@@ -127,6 +133,7 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词与�
   assert.match(files[2].sql, /'jwt-key'/)
   assert.match(files[3].sql, /UPDATE menu_items/)
   assert.match(files[3].sql, /DELETE FROM menu_items/)
+  assert.match(files[4].sql, /ALTER TABLE project ADD COLUMN icon TEXT/)
 })
 
 test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗时并通过后续检查', (t) => {
@@ -136,11 +143,11 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
 
   const before = planSqlMigrations(db, files)
   assert.equal(before.status, 'pending')
-  assert.equal(before.pending.length, 4)
+  assert.equal(before.pending.length, 5)
   assert.equal(userObjects(db).length, 0)
 
   const records = executeSqlMigrations(db, before.pending)
-  assert.equal(records.length, 4)
+  assert.equal(records.length, 5)
   assert.equal(records[0].filename, '001init.sql')
   assert.equal(records[0].sha256, INIT_SHA256)
   assert.equal(records[0].sizeBytes, INIT_SIZE)
@@ -155,15 +162,19 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
   assert.equal(records[3].filename, '004merge_settings_into_profile_menu.sql')
   assert.equal(records[3].sha256, CORNER_MENU_SHA256)
   assert.equal(records[3].sizeBytes, CORNER_MENU_SIZE)
+  assert.equal(records[4].filename, '005add_project_icon.sql')
+  assert.equal(records[4].sha256, PROJECT_ICON_SHA256)
+  assert.equal(records[4].sizeBytes, PROJECT_ICON_SIZE)
 
   const after = planSqlMigrations(db, files)
   assert.equal(after.status, 'current')
   assert.equal(after.pending.length, 0)
-  assert.equal(after.applied.length, 4)
+  assert.equal(after.applied.length, 5)
   assert.equal(after.applied[0].sha256, INIT_SHA256)
   assert.equal(after.applied[1].sha256, COMPLETION_SHA256)
   assert.equal(after.applied[2].sha256, TEXT_TOOLS_SHA256)
   assert.equal(after.applied[3].sha256, CORNER_MENU_SHA256)
+  assert.equal(after.applied[4].sha256, PROJECT_ICON_SHA256)
 
   const counts = db
     .prepare(
@@ -221,7 +232,7 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
   assert.equal(schemaRows.length, 45)
   assert.equal(
     fingerprint.digest('hex'),
-    'ef47405b1c869ddabc53ac61e7b206079612f4ab316e41e5698e615bd33384e6'
+    '09a08b9844991116289a19e6b0bf032e369d6d56c10d0cd6e937d0d12f052197'
   )
 })
 
@@ -250,11 +261,12 @@ test('002 只为已有提示词补充默认未完成的 is_completed，并约束
     [
       '002add_prompt_completion.sql',
       '003add_text_tools.sql',
-      '004merge_settings_into_profile_menu.sql'
+      '004merge_settings_into_profile_menu.sql',
+      '005add_project_icon.sql'
     ]
   )
   const applied = executeSqlMigrations(db, pending.pending)
-  assert.equal(applied.length, 3)
+  assert.equal(applied.length, 4)
   assert.equal(applied[0].filename, '002add_prompt_completion.sql')
   assert.equal(applied[0].sha256, COMPLETION_SHA256)
 
@@ -547,7 +559,8 @@ test('确认门禁：无待执行 SQL 不确认不备份；取消或备份失败
           '001init.sql',
           '002add_prompt_completion.sql',
           '003add_text_tools.sql',
-          '004merge_settings_into_profile_menu.sql'
+          '004merge_settings_into_profile_menu.sql',
+          '005add_project_icon.sql'
         ]
       )
       return false
@@ -601,7 +614,7 @@ test('确认门禁：备份发生在任何 DDL 之前，SQL 失败时返回备�
   })
   assert.equal(success.status, 'executed')
   assert.deepEqual(events, ['confirm', 'backup'])
-  assert.equal(success.status === 'executed' && success.migrated.length, 4)
+  assert.equal(success.status === 'executed' && success.migrated.length, 5)
   assert.equal(planSqlMigrations(successDb, successFiles).status, 'current')
 
   const sqlDir = tempDir('xxdl-gate-fail-sql-')
@@ -641,7 +654,8 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
   copyFileSync(COMPLETION_FILE, join(sqlDir, '002add_prompt_completion.sql'))
   copyFileSync(TEXT_TOOLS_FILE, join(sqlDir, '003add_text_tools.sql'))
   copyFileSync(CORNER_MENU_FILE, join(sqlDir, '004merge_settings_into_profile_menu.sql'))
-  writeFileSync(join(sqlDir, '005next.sql'), 'SELECT 1;', 'utf8')
+  copyFileSync(PROJECT_ICON_FILE, join(sqlDir, '005add_project_icon.sql'))
+  writeFileSync(join(sqlDir, '006next.sql'), 'SELECT 1;', 'utf8')
   const newerFiles = loadSqlMigrations(sqlDir)
   assert.equal(validateRestorableSnapshot(currentBackup, newerFiles), null)
 
@@ -664,6 +678,42 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
   const legacyBackup = join(legacyRoot, 'legacy-backup.db')
   assert.equal(createDatabaseSnapshot(legacyDb, legacyBackup).ok, true)
   assert.match(validateRestorableSnapshot(legacyBackup, files) ?? '', /人工核对并补记/)
+})
+
+test('005 为已有项目补充可空 icon 列，旧项目保持 NULL 且可写本地图标名', (t) => {
+  const root = tempDir('xxdl-project-icon-')
+  const db = openDb(t, root)
+  const files = loadSqlMigrations(SQL_DIR)
+  executeSqlMigrations(db, files.slice(0, 4))
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO project
+      (id, name, kind, category, color, status, description, created_at, updated_at)
+     VALUES ('prj-old-icon', '旧项目', 'default', '', NULL, 'active', '', ?, ?)`
+  ).run(now, now)
+
+  executeSqlMigrations(db, [files[4]])
+  const oldRow = db.prepare("SELECT icon, color FROM project WHERE id = 'prj-old-icon'").get() as {
+    icon: string | null
+    color: string | null
+  }
+  assert.deepEqual({ ...oldRow }, { icon: null, color: null })
+  const iconColumn = (
+    db.prepare('PRAGMA table_info(project)').all() as unknown as { name: string; type: string }[]
+  ).find((column) => column.name === 'icon')
+  assert.equal(iconColumn?.type, 'TEXT')
+
+  db.prepare("UPDATE project SET icon = 'i-lucide-rocket' WHERE id = 'prj-old-icon'").run()
+  assert.equal(
+    (db.prepare("SELECT icon FROM project WHERE id = 'prj-old-icon'").get() as { icon: string })
+      .icon,
+    'i-lucide-rocket'
+  )
+  db.prepare("UPDATE project SET icon = NULL WHERE id = 'prj-old-icon'").run()
+  assert.equal(
+    (db.prepare("SELECT icon FROM project WHERE id = 'prj-old-icon'").get() as { icon: null }).icon,
+    null
+  )
 })
 
 test('004 合并设置菜单：删除内置设置树，提升自建子菜单并保留其他菜单', (t) => {

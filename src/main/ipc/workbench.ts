@@ -9,10 +9,7 @@ import type {
   ToolMetaPatch
 } from '../../shared/types/workbench'
 import { TOOL_IDS } from '../../shared/tools'
-import {
-  getWorkbenchConfig,
-  setWorkbenchConfig
-} from '../db/repositories/workbenchConfig'
+import { getWorkbenchConfig, setWorkbenchConfig } from '../db/repositories/workbenchConfig'
 import {
   recordToolOpened,
   getToolStates,
@@ -20,11 +17,7 @@ import {
   clearToolRuntimeStates,
   type ToolLayoutPatch
 } from '../db/repositories/toolState'
-import {
-  recordDir,
-  listDirHistory,
-  clearDirHistory
-} from '../db/repositories/dirHistory'
+import { recordDir, listDirHistory, clearDirHistory } from '../db/repositories/dirHistory'
 import {
   listWorkbenchTools,
   setToolEnabled,
@@ -38,6 +31,7 @@ import { refreshHotkeys } from '../utils/quick-phrase-hotkeys'
 import { withTransaction } from '../db/transaction'
 import { mlog, merror } from '../utils/logger'
 import { isObj, str, isToolId } from '../utils/ipc-guard'
+import { isIconName } from '../../shared/icons'
 
 type ToolsResult = { ok: boolean; tools: WorkbenchTool[] }
 
@@ -61,7 +55,7 @@ function parseToolMetaPatch(raw: unknown): ToolMetaPatch | null {
   }
   if (raw.icon !== undefined) {
     const v = str(raw.icon).trim()
-    if (!/^i-heroicons-[a-z0-9-]+$/.test(v)) return null
+    if (!isIconName(v)) return null
     patch.icon = v
   }
   if (raw.accentColor !== undefined) {

@@ -2,10 +2,7 @@ import type { SQLInputValue } from 'node:sqlite'
 import { getDb } from '../connection'
 import { withTransaction } from '../transaction'
 import { mlog } from '../../utils/logger'
-import {
-  PROJECT_TASK_LIST_LIMIT,
-  PROJECT_TASK_LIST_MAX_LIMIT
-} from '../../../shared/types/project'
+import { PROJECT_TASK_LIST_LIMIT, PROJECT_TASK_LIST_MAX_LIMIT } from '../../../shared/types/project'
 import type {
   Project,
   ProjectTask,
@@ -62,6 +59,7 @@ type ProjectRow = BaseRow & {
   category: string
   tags_json: string
   color: string | null
+  icon: string | null
   status: string
   description: string
   start_at: number | null
@@ -214,6 +212,7 @@ function toProject(r: ProjectRow): Project {
     category: r.category,
     tags: parseTags(r.tags_json),
     color: r.color,
+    icon: r.icon,
     status: r.status as Project['status'],
     description: r.description,
     startAt: r.start_at,
@@ -316,6 +315,7 @@ const PROJECT_COLUMNS: Readonly<Record<keyof ProjectDraft & string, string>> = {
   category: 'category',
   tags: 'tags_json',
   color: 'color',
+  icon: 'icon',
   status: 'status',
   description: 'description',
   startAt: 'start_at',
@@ -371,15 +371,16 @@ const ASSET_COLUMNS: Readonly<Record<keyof ProjectAssetDraft & string, string>> 
 export function listProjects(view: ProjectView = 'active'): Project[] {
   const db = getDb()
   const rows = db
-    .prepare(`SELECT * FROM project WHERE ${projectCondition('project', view)} ORDER BY sort_order, id`)
+    .prepare(
+      `SELECT * FROM project WHERE ${projectCondition('project', view)} ORDER BY sort_order, id`
+    )
     .all() as unknown as ProjectRow[]
   return rows.map(toProject)
 }
 
 export function getProject(id: string): Project | null {
   const row = getDb().prepare('SELECT * FROM project WHERE id = ?').get(id) as
-    | ProjectRow
-    | undefined
+    ProjectRow | undefined
   return row ? toProject(row) : null
 }
 
@@ -389,10 +390,10 @@ export function createProject(draft: ProjectDraft): Project {
   getDb()
     .prepare(
       `INSERT INTO project
-       (id, name, kind, root_path, category, tags_json, color, status, description,
+       (id, name, kind, root_path, category, tags_json, color, icon, status, description,
         start_at, end_at, actual_start_at, actual_end_at, sort_order,
         is_archived, archived_at, is_deleted, deleted_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, ?, ?)`
     )
     .run(
       id,
@@ -402,6 +403,7 @@ export function createProject(draft: ProjectDraft): Project {
       draft.category,
       JSON.stringify(draft.tags ?? []),
       draft.color,
+      draft.icon,
       draft.status,
       draft.description,
       draft.startAt,
@@ -431,11 +433,12 @@ export function setProjectFlags(id: string, patch: ProjectFlagsPatch): boolean {
   if (patch.purge) {
     return withTransaction(() => {
       const row = db.prepare('SELECT is_deleted FROM project WHERE id = ?').get(id) as
-        | { is_deleted: number }
-        | undefined
+        { is_deleted: number } | undefined
       if (!row || !row.is_deleted) return false
       // 彻底删除：连带物理清除该项目下的子记录（个人使用，不留孤儿）
-      db.prepare('DELETE FROM project_change WHERE work_item_id IN (SELECT id FROM project_work_item WHERE project_id = ?)').run(id)
+      db.prepare(
+        'DELETE FROM project_change WHERE work_item_id IN (SELECT id FROM project_work_item WHERE project_id = ?)'
+      ).run(id)
       db.prepare('DELETE FROM project_work_item WHERE project_id = ?').run(id)
       db.prepare('DELETE FROM project_task WHERE project_id = ?').run(id)
       db.prepare('DELETE FROM project_asset WHERE project_id = ?').run(id)
@@ -468,14 +471,20 @@ export function getProjectSummary(projectId: string): ProjectSummary {
     return Number(row?.n ?? 0)
   }
   return {
-    taskCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active}`),
-    completedCount: count(`SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active} AND t.status = 'completed'`),
+    taskCount: count(
+      `SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active}`
+    ),
+    completedCount: count(
+      `SELECT COUNT(*) AS n FROM project_task t WHERE t.project_id = ? AND ${active} AND t.status = 'completed'`
+    ),
     promptCount: count(
       `SELECT COUNT(*) AS n FROM project_prompt p
        WHERE p.project_id = ? AND p.is_deleted = 0
          AND EXISTS (SELECT 1 FROM project_task t WHERE t.id = p.task_id AND t.is_deleted = 0)`
     ),
-    moduleCount: count(`SELECT COUNT(*) AS n FROM project_module m WHERE m.project_id = ? AND m.is_deleted = 0`)
+    moduleCount: count(
+      `SELECT COUNT(*) AS n FROM project_module m WHERE m.project_id = ? AND m.is_deleted = 0`
+    )
   }
 }
 
@@ -505,14 +514,15 @@ export function listTasks(
     values.push(params.moduleId)
   }
   const sql = `SELECT t.* FROM project_task t WHERE ${where.join(' AND ')} ORDER BY t.sort_order, t.id LIMIT ?`
-  const rows = getDb().prepare(sql).all(...values, limit) as unknown as TaskRow[]
+  const rows = getDb()
+    .prepare(sql)
+    .all(...values, limit) as unknown as TaskRow[]
   return rows.map(toTask)
 }
 
 export function getTask(id: string): ProjectTask | null {
   const row = getDb().prepare('SELECT * FROM project_task WHERE id = ?').get(id) as
-    | TaskRow
-    | undefined
+    TaskRow | undefined
   return row ? toTask(row) : null
 }
 
@@ -555,8 +565,12 @@ function nextTaskSeq(projectId: string | null): number {
   const db = getDb()
   const row = (
     projectId
-      ? db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id = ?').get(projectId)
-      : db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id IS NULL').get()
+      ? db
+          .prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id = ?')
+          .get(projectId)
+      : db
+          .prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM project_task WHERE project_id IS NULL')
+          .get()
   ) as { m: number } | undefined
   return Number(row?.m ?? 0) + 1
 }
@@ -586,8 +600,7 @@ export function setTaskFlags(id: string, patch: ProjectFlagsPatch): boolean {
   if (patch.purge) {
     return withTransaction(() => {
       const row = db.prepare('SELECT is_deleted FROM project_task WHERE id = ?').get(id) as
-        | { is_deleted: number }
-        | undefined
+        { is_deleted: number } | undefined
       if (!row || !row.is_deleted) return false
       db.prepare('DELETE FROM project_prompt WHERE task_id = ?').run(id)
       db.prepare('DELETE FROM project_task WHERE id = ?').run(id)
@@ -618,18 +631,15 @@ export function listModules(params: ListModulesParams = {}): ProjectModule[] {
   const sql = params.projectId
     ? `SELECT m.* FROM project_module m WHERE m.project_id = ? AND ${cond} ORDER BY m.sort_order, m.id`
     : `SELECT m.* FROM project_module m WHERE ${cond} ORDER BY m.project_id, m.sort_order, m.id`
-  const rows = (
-    params.projectId
-      ? getDb().prepare(sql).all(params.projectId)
-      : getDb().prepare(sql).all()
-  ) as unknown as ModuleRow[]
+  const rows = (params.projectId
+    ? getDb().prepare(sql).all(params.projectId)
+    : getDb().prepare(sql).all()) as unknown as ModuleRow[]
   return rows.map(toModule)
 }
 
 export function getModule(id: string): ProjectModule | null {
   const row = getDb().prepare('SELECT * FROM project_module WHERE id = ?').get(id) as
-    | ModuleRow
-    | undefined
+    ModuleRow | undefined
   return row ? toModule(row) : null
 }
 
@@ -658,7 +668,9 @@ export function updateModule(id: string, patch: ProjectModulePatch): ProjectModu
 /** 模块软删除：任务上的 module_id 不清理，查询侧判断模块存活 */
 export function deleteModule(id: string): boolean {
   const res = getDb()
-    .prepare('UPDATE project_module SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND is_deleted = 0')
+    .prepare(
+      'UPDATE project_module SET is_deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND is_deleted = 0'
+    )
     .run(now(), now(), id)
   return Number(res.changes ?? 0) > 0
 }
@@ -679,25 +691,27 @@ export function listPrompts(params: ListPromptsParams = {}): ProjectPrompt[] {
   }
   // 父任务软删除后，其提示词不进入 active 列表；回收站里也随任务一起恢复
   where.push('COALESCE(t.is_deleted, 0) = 0')
-  const sql = view === 'trash'
-    ? `SELECT p.*, t.title AS task_title
+  const sql =
+    view === 'trash'
+      ? `SELECT p.*, t.title AS task_title
        FROM project_prompt p
        LEFT JOIN project_task t ON t.id = p.task_id
        WHERE ${where.join(' AND ')}
        ORDER BY p.is_completed ASC, p.deleted_at DESC, p.sort_order, p.created_at, p.id`
-    : `SELECT p.*
+      : `SELECT p.*
        FROM project_prompt p
        LEFT JOIN project_task t ON t.id = p.task_id
        WHERE ${where.join(' AND ')}
        ORDER BY p.is_completed ASC, p.sort_order, p.created_at, p.id`
-  const rows = getDb().prepare(sql).all(...values) as unknown as PromptRow[]
+  const rows = getDb()
+    .prepare(sql)
+    .all(...values) as unknown as PromptRow[]
   return rows.map(toPrompt)
 }
 
 export function getPrompt(id: string): ProjectPrompt | null {
   const row = getDb().prepare('SELECT * FROM project_prompt WHERE id = ?').get(id) as
-    | PromptRow
-    | undefined
+    PromptRow | undefined
   return row ? toPrompt(row) : null
 }
 
@@ -749,8 +763,7 @@ export function deletePrompt(id: string): boolean {
     .run(t, t, id)
   if (Number(res.changes ?? 0) > 0) return true
   const row = getDb().prepare('SELECT is_deleted FROM project_prompt WHERE id = ?').get(id) as
-    | { is_deleted: number }
-    | undefined
+    { is_deleted: number } | undefined
   return !!row && row.is_deleted === 1
 }
 
@@ -759,8 +772,7 @@ export function setPromptFlags(id: string, patch: PromptFlagsPatch): boolean {
   const db = getDb()
   if (patch.purge) {
     const row = db.prepare('SELECT is_deleted FROM project_prompt WHERE id = ?').get(id) as
-      | { is_deleted: number }
-      | undefined
+      { is_deleted: number } | undefined
     if (!row || !row.is_deleted) return false
     const res = db.prepare('DELETE FROM project_prompt WHERE id = ?').run(id)
     return Number(res.changes ?? 0) > 0
@@ -817,8 +829,7 @@ export function listAssets(
 
 export function getAsset(id: string): ProjectAsset | null {
   const row = getDb().prepare('SELECT * FROM project_asset WHERE id = ?').get(id) as
-    | AssetRow
-    | undefined
+    AssetRow | undefined
   return row ? toAsset(row) : null
 }
 
@@ -875,8 +886,7 @@ export function setAssetFlags(id: string, patch: ProjectFlagsPatch): boolean {
   const db = getDb()
   if (patch.purge) {
     const row = db.prepare('SELECT is_deleted FROM project_asset WHERE id = ?').get(id) as
-      | { is_deleted: number }
-      | undefined
+      { is_deleted: number } | undefined
     if (!row || !row.is_deleted) return false
     db.prepare('DELETE FROM project_asset WHERE id = ?').run(id)
     return true

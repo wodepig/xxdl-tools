@@ -25,6 +25,7 @@ function seededDb(): DatabaseSync {
     `INSERT INTO project (id, name, kind, category, status, description, created_at, updated_at)
      VALUES ('p-hit', '星舰计划', 'default', '', 'active', '项目说明', ?, ?)`
   ).run(t, t)
+  db.prepare("UPDATE project SET icon = 'i-lucide-rocket' WHERE id = 'p-hit'").run()
   db.prepare(
     `INSERT INTO project_task
       (id, project_id, title, description, status, priority, progress, created_at, updated_at)
@@ -52,6 +53,7 @@ test('默认内容查询不含提示词，提示词独立查询只返回有效�
       general.groups.some((group) => group.type === 'prompt'),
       false
     )
+    assert.equal(general.groups[0]?.hits[0]?.icon, 'i-lucide-rocket')
 
     const prompt = queryPromptSearch(db, '星舰')
     assert.deepEqual(

@@ -11,7 +11,7 @@ import { useWorkbenchStore } from '../../../stores/workbenchStore'
 import type { ToolPaneId } from '../../../stores/toolWorkspaceStore'
 import { useToast } from '../../../composables/useToast'
 import { loadToolComponent } from '../../../utils/toolComponents'
-import { safeHeroicon } from '../../../utils/heroicons'
+import { safeIcon } from '../../../utils/icons'
 import type { WorkbenchTool } from '../../../../../shared/types/workbench'
 
 const props = defineProps<{
@@ -44,7 +44,7 @@ function titleOf(toolId: string): string {
   return metaOf(toolId)?.name || toolId
 }
 function iconOf(toolId: string): string {
-  return safeHeroicon(metaOf(toolId)?.icon)
+  return safeIcon(metaOf(toolId)?.icon)
 }
 const isEmpty = computed(() => props.tabs.length === 0)
 const hasActive = computed(() => !!props.activeId && props.tabs.includes(props.activeId))

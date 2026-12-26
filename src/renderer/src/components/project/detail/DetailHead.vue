@@ -7,12 +7,7 @@ import { computed, reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useProjectStore } from '../../../stores/projectStore'
 import { useToast } from '../../../composables/useToast'
 import { ipcClient } from '../../../ipc/client'
-import {
-  KIND_OPTIONS,
-  STATUS_OPTIONS,
-  tsToDateInput,
-  dateInputToTs
-} from '../form-utils'
+import { KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from '../form-utils'
 import { PROJECT_STATUS_LABELS } from '../../../../../shared/types/project'
 import type {
   Project,
@@ -22,6 +17,8 @@ import type {
 } from '../../../../../shared/types/project'
 import ProjectModal from '../ProjectModal.vue'
 import ProjectColorPicker from '../ProjectColorPicker.vue'
+import IconPickerField from '../../common/IconPickerField.vue'
+import { projectIconName, projectIconStyle } from '../../../utils/projectVisuals'
 
 const props = defineProps<{
   project: Project | null
@@ -41,7 +38,10 @@ async function changeStatus(next: ProjectStatus): Promise<void> {
   statusSaving.value = true
   try {
     const res = await store.updateProject(p.id, { status: next })
-    notify(res.ok ? `状态已改为「${PROJECT_STATUS_LABELS[next]}」` : res.error ?? '状态更新失败', res.ok ? 'success' : 'error')
+    notify(
+      res.ok ? `状态已改为「${PROJECT_STATUS_LABELS[next]}」` : (res.error ?? '状态更新失败'),
+      res.ok ? 'success' : 'error'
+    )
     if (res.ok) emit('updated')
   } finally {
     statusSaving.value = false
@@ -60,7 +60,6 @@ onMounted(() => document.addEventListener('click', onDocClick))
 onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 const { notify } = useToast()
 
-
 const STATUS_CLASS: Record<ProjectStatus, string> = {
   planning: 's-plan',
   active: 's-doing',
@@ -78,6 +77,7 @@ interface EditForm {
   rootPath: string
   category: string
   color: string
+  icon: string | null
   status: ProjectStatus
   description: string
   startAt: string
@@ -96,6 +96,7 @@ const editForm = reactive<EditForm>({
   rootPath: '',
   category: '',
   color: '',
+  icon: null,
   status: 'planning',
   description: '',
   startAt: '',
@@ -118,6 +119,7 @@ function openEdit(): void {
     rootPath: p.rootPath ?? '',
     category: p.category,
     color: p.color ?? '',
+    icon: p.icon ?? null,
     status: p.status,
     description: p.description,
     startAt: tsToDateInput(p.startAt),
@@ -153,6 +155,7 @@ async function submitEdit(): Promise<void> {
       // 标签由头部标签区单独维护，编辑弹层保留原值
       tags: p.tags,
       color: editForm.color.trim() || null,
+      icon: editForm.icon?.trim() || null,
       status: editForm.status,
       description: editForm.description,
       startAt: dateInputToTs(editForm.startAt),
@@ -195,11 +198,30 @@ async function toggleArchive(): Promise<void> {
     archiving.value = false
   }
 }
+function refreshProject(): void {
+  moreOpen.value = false
+  void store.refresh()
+}
+function archiveFromMenu(): void {
+  moreOpen.value = false
+  void toggleArchive()
+}
 </script>
 
 <template>
   <div v-if="project" class="pd-head">
-    <div class="pd-icon">{{ initials }}</div>
+    <div
+      class="pd-icon"
+      :class="{ 'has-icon': !!projectIconName(project.icon) }"
+      :style="projectIconName(project.icon) ? projectIconStyle(project.color) : undefined"
+    >
+      <UIcon
+        v-if="projectIconName(project.icon)"
+        :name="projectIconName(project.icon)"
+        :size="28"
+      />
+      <template v-else>{{ initials }}</template>
+    </div>
     <div class="pd-head-main">
       <div class="pd-title-row">
         <div class="pd-title">{{ project.name }}</div>
@@ -230,7 +252,6 @@ async function toggleArchive(): Promise<void> {
         <span v-if="project.kind === 'local'" class="pd-badge s-maintain">本地路径</span>
       </div>
       <div v-if="project.description" class="pd-desc">{{ project.description }}</div>
-
     </div>
     <div class="pd-head-actions">
       <button class="pd-btn sm" @click="openEdit">
@@ -241,16 +262,18 @@ async function toggleArchive(): Promise<void> {
           <UIcon name="i-heroicons-ellipsis-horizontal" :size="16" />
         </button>
         <div v-if="moreOpen" class="pd-menu pd-menu-right">
-          <button class="pd-menu-item" @click="store.refresh(); moreOpen = false">
+          <button class="pd-menu-item" @click="refreshProject">
             <UIcon name="i-heroicons-arrow-path" :size="13" />刷新数据
           </button>
           <button
             class="pd-menu-item"
             :disabled="archiving"
-            @click="toggleArchive(); moreOpen = false"
+            @click="archiveFromMenu"
           >
             <UIcon
-              :name="project.isArchived ? 'i-heroicons-arrow-uturn-left' : 'i-heroicons-archive-box'"
+              :name="
+                project.isArchived ? 'i-heroicons-arrow-uturn-left' : 'i-heroicons-archive-box'
+              "
               :size="13"
             />
             {{ project.isArchived ? '恢复到日常' : '归档项目' }}
@@ -282,10 +305,26 @@ async function toggleArchive(): Promise<void> {
           </div>
         </div>
 
+        <div class="pd-field">
+          <label>项目图标</label>
+          <IconPickerField
+            v-model="editForm.icon"
+            :color="editForm.color"
+            :fallback-text="editForm.name"
+            heading="选择项目图标"
+            empty-text="未选择图标，使用项目名称首字"
+          />
+        </div>
+
         <div v-if="editForm.kind === 'local'" class="pd-field">
           <label>本地路径 *</label>
           <div style="display: flex; gap: 8px">
-            <input v-model="editForm.rootPath" class="pd-input" maxlength="4000" placeholder="选择或填写项目目录" />
+            <input
+              v-model="editForm.rootPath"
+              class="pd-input"
+              maxlength="4000"
+              placeholder="选择或填写项目目录"
+            />
             <button class="pd-btn sm" :disabled="picking" @click="pickDir">选择目录</button>
           </div>
         </div>
@@ -293,7 +332,12 @@ async function toggleArchive(): Promise<void> {
         <div class="pd-form-row">
           <div class="pd-field">
             <label>项目类别</label>
-            <input v-model="editForm.category" class="pd-input" maxlength="60" placeholder="如：软件开发" />
+            <input
+              v-model="editForm.category"
+              class="pd-input"
+              maxlength="60"
+              placeholder="如：软件开发"
+            />
           </div>
           <div class="pd-field">
             <label>标识色</label>
@@ -303,7 +347,12 @@ async function toggleArchive(): Promise<void> {
 
         <div class="pd-field">
           <label>项目描述</label>
-          <textarea v-model="editForm.description" class="pd-textarea" rows="2" placeholder="项目背景与目标" />
+          <textarea
+            v-model="editForm.description"
+            class="pd-textarea"
+            rows="2"
+            placeholder="项目背景与目标"
+          />
         </div>
 
         <div class="pd-form-row">
@@ -333,7 +382,9 @@ async function toggleArchive(): Promise<void> {
 
       <template #footer>
         <button class="pd-btn" @click="editOpen = false">取消</button>
-        <button class="pd-btn primary" :disabled="!canSubmit || editSaving" @click="submitEdit">保存修改</button>
+        <button class="pd-btn primary" :disabled="!canSubmit || editSaving" @click="submitEdit">
+          保存修改
+        </button>
       </template>
     </ProjectModal>
   </div>

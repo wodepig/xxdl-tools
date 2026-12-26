@@ -6,32 +6,8 @@ import type {
   WorkbenchMenuGroup,
   WorkbenchMenuRouteName
 } from '../../../../../shared/types/workbench-menu'
-
-const ICON_CHOICES = [
-  'i-heroicons-squares-2x2',
-  'i-heroicons-wrench-screwdriver',
-  'i-heroicons-check-circle',
-  'i-heroicons-clipboard-document-list',
-  'i-heroicons-folder',
-  'i-heroicons-cog-6-tooth',
-  'i-heroicons-adjustments-horizontal',
-  'i-heroicons-home',
-  'i-heroicons-rectangle-stack',
-  'i-heroicons-star',
-  'i-heroicons-bookmark',
-  'i-heroicons-chart-bar',
-  'i-heroicons-bell',
-  'i-heroicons-user',
-  'i-heroicons-calendar',
-  'i-heroicons-document',
-  'i-heroicons-sparkles',
-  'i-heroicons-bolt',
-  'i-heroicons-link',
-  'i-heroicons-archive-box',
-  'i-heroicons-queue-list',
-  'i-heroicons-bars-3-bottom-left',
-  'i-heroicons-tag'
-]
+import { isIconName } from '../../../../../shared/icons'
+import IconPickerField from '../../common/IconPickerField.vue'
 
 const ROUTE_CHOICES: { label: string; value: string }[] = [
   { label: '不跳转（占位）', value: '' },
@@ -108,8 +84,8 @@ function submit(): void {
     errorMsg.value = '名称不能为空，且不超过 40 个字符'
     return
   }
-  if (!/^i-heroicons-[a-z0-9-]+$/.test(icon)) {
-    errorMsg.value = '图标必须是 i-heroicons- 开头的合法名称'
+  if (!isIconName(icon)) {
+    errorMsg.value = '请选择有效的本地图标'
     return
   }
   if (badge.length > 16) {
@@ -153,7 +129,11 @@ function submit(): void {
             {{ isNew ? '新增菜单项' : '编辑菜单项' }}
           </h2>
           <p class="mt-1 text-[12px]" :style="{ color: 'var(--text-muted)' }">
-            {{ item?.builtin ? '内置项 · 可改名 / 图标 / 分组 / 显隐，不可删除' : '自定义项 · 可自由修改或删除' }}
+            {{
+              item?.builtin
+                ? '内置项 · 可改名 / 图标 / 分组 / 显隐，不可删除'
+                : '自定义项 · 可自由修改或删除'
+            }}
           </p>
         </div>
         <button
@@ -168,41 +148,42 @@ function submit(): void {
       <div class="flex flex-col gap-3.5">
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">名称</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >名称</span
+            >
             <input
               v-model="form.label"
               maxlength="40"
               placeholder="如：我的工作台"
               class="h-9 rounded-lg border px-3 text-[13px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+              :style="{
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)'
+              }"
             />
           </label>
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">分组</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >分组</span
+            >
             <AppSelect v-model="form.group" :options="GROUP_CHOICES" />
           </label>
         </div>
 
-        <label class="flex flex-col gap-1.5">
-          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">
-            图标（i-heroicons-*，可从右侧快捷选择后微调）
-          </span>
-          <div class="flex items-center gap-2">
-            <input
-              v-model="form.icon"
-              maxlength="60"
-              class="h-9 min-w-0 flex-1 rounded-lg border px-3 font-mono text-[12px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
-            />
-            <AppSelect
-              :model-value="ICON_CHOICES.includes(form.icon) ? form.icon : ''"
-              :options="ICON_CHOICES.map((ic) => ({ value: ic, label: ic.replace('i-heroicons-', '') }))"
-              placeholder="快捷选择图标"
-              class="w-40 shrink-0"
-              @update:model-value="(v) => (form.icon = String(v))"
-            />
-          </div>
-        </label>
+        <div class="flex flex-col gap-1.5">
+          <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+            >图标</span
+          >
+          <IconPickerField
+            :model-value="form.icon"
+            :color="form.accentColor || null"
+            :fallback-text="form.label"
+            heading="选择菜单图标"
+            empty-text="未选择图标，使用默认图标"
+            @update:model-value="form.icon = $event ?? 'i-heroicons-squares-2x2'"
+          />
+        </div>
 
         <label class="flex flex-col gap-1.5">
           <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">
@@ -210,7 +191,10 @@ function submit(): void {
           </span>
           <AppSelect
             v-model="form.parentId"
-            :options="[{ value: '', label: '无 · 作为一级菜单' }, ...parentOptions.map((p) => ({ value: p.id, label: p.label }))]"
+            :options="[
+              { value: '', label: '无 · 作为一级菜单' },
+              ...parentOptions.map((p) => ({ value: p.id, label: p.label }))
+            ]"
             :disabled="hasChildren"
           />
           <span v-if="hasChildren" class="text-[11px]" :style="{ color: 'var(--text-muted)' }">
@@ -220,24 +204,34 @@ function submit(): void {
 
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">跳转页面</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >跳转页面</span
+            >
             <AppSelect v-model="form.routeName" :options="ROUTE_CHOICES" />
           </label>
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">角标（可空）</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >角标（可空）</span
+            >
             <input
               v-model="form.badge"
               maxlength="16"
               placeholder="如：后续上线"
               class="h-9 rounded-lg border px-3 text-[13px] outline-none"
-              :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+              :style="{
+                backgroundColor: 'var(--bg-base)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-primary)'
+              }"
             />
           </label>
         </div>
 
         <div class="grid grid-cols-2 gap-3.5">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }">主题色（可空）</span>
+            <span class="text-[12px] font-medium" :style="{ color: 'var(--text-secondary)' }"
+              >主题色（可空）</span
+            >
             <div class="flex items-center gap-2">
               <input
                 v-model="form.accentColor"
@@ -250,17 +244,35 @@ function submit(): void {
                 maxlength="7"
                 placeholder="#6366f1"
                 class="h-9 min-w-0 flex-1 rounded-lg border px-2 font-mono text-[12px] outline-none"
-                :style="{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border)', color: 'var(--text-primary)' }"
+                :style="{
+                  backgroundColor: 'var(--bg-base)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text-primary)'
+                }"
               />
             </div>
           </label>
           <div class="flex flex-col justify-center gap-2.5">
-            <label class="flex cursor-pointer items-center gap-2 text-[12px]" :style="{ color: 'var(--text-secondary)' }">
-              <input v-model="form.visible" type="checkbox" class="h-4 w-4 cursor-pointer accent-indigo-500" />
+            <label
+              class="flex cursor-pointer items-center gap-2 text-[12px]"
+              :style="{ color: 'var(--text-secondary)' }"
+            >
+              <input
+                v-model="form.visible"
+                type="checkbox"
+                class="h-4 w-4 cursor-pointer accent-indigo-500"
+              />
               在菜单栏中显示
             </label>
-            <label class="flex cursor-pointer items-center gap-2 text-[12px]" :style="{ color: 'var(--text-secondary)' }">
-              <input v-model="form.disabled" type="checkbox" class="h-4 w-4 cursor-pointer accent-indigo-500" />
+            <label
+              class="flex cursor-pointer items-center gap-2 text-[12px]"
+              :style="{ color: 'var(--text-secondary)' }"
+            >
+              <input
+                v-model="form.disabled"
+                type="checkbox"
+                class="h-4 w-4 cursor-pointer accent-indigo-500"
+              />
               置灰不可点击（预留入口）
             </label>
           </div>
