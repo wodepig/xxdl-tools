@@ -7,6 +7,7 @@ import { ipcClient } from '../../ipc/client'
 import { formatDateTime, KIND_OPTIONS, STATUS_OPTIONS, tsToDateInput, dateInputToTs } from './form-utils'
 import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
+import ProjectColorPicker from './ProjectColorPicker.vue'
 import {
   PROJECT_STATUSES,
   PROJECT_STATUS_LABELS,
@@ -449,7 +450,7 @@ watch(() => store.dataVersion.value, () => { void loadSummaries() }, { immediate
           </div>
           <div>
             <label class="ds-label">标识色</label>
-            <input v-model="form.color" class="ds-input" placeholder="#6366f1" maxlength="7" />
+            <ProjectColorPicker v-model="form.color" />
           </div>
         </div>
 

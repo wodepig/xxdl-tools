@@ -21,6 +21,7 @@ import type {
   ProjectDraft
 } from '../../../../../shared/types/project'
 import ProjectModal from '../ProjectModal.vue'
+import ProjectColorPicker from '../ProjectColorPicker.vue'
 
 const props = defineProps<{
   project: Project | null
@@ -296,7 +297,7 @@ async function toggleArchive(): Promise<void> {
           </div>
           <div class="pd-field">
             <label>标识色</label>
-            <input v-model="editForm.color" class="pd-input" maxlength="7" placeholder="#4f6ef7" />
+            <ProjectColorPicker v-model="editForm.color" />
           </div>
         </div>
 
