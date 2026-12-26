@@ -398,6 +398,8 @@ export const PROJECT_IPC = {
 
   // 资料库
   GET_ASSETS: 'project:get-assets',
+  /** 按引用 ID 取资料（含归档/软删除，只读展示与复制解析用） */
+  GET_ASSETS_BY_IDS: 'project:get-assets-by-ids',
   CREATE_ASSET: 'project:create-asset',
   UPDATE_ASSET: 'project:update-asset',
   DELETE_ASSET: 'project:delete-asset',

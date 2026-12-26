@@ -24,6 +24,7 @@ import ProjectModal from './ProjectModal.vue'
 import ProjectConfirmDialog from './ProjectConfirmDialog.vue'
 import QuickPhraseBridge from './QuickPhraseBridge.vue'
 import PromptEditor from './PromptEditor.vue'
+import PromptContent from './PromptContent.vue'
 import TaskChips from './TaskChips.vue'
 import {
   WORK_STATUS_OPTIONS,
@@ -61,6 +62,13 @@ import {
   sortTaskPrompts,
   type TaskPromptSortMode
 } from '../../../../shared/promptOrder'
+import {
+  collectPromptAssetRefIds,
+  freezePromptText,
+  resolvePromptText,
+  type PromptAssetLookup
+} from '../../../../shared/promptAssetRefs'
+import { resolvedPromptRangeText } from '../../composables/promptAssetDom'
 
 const emit = defineEmits<{ back: [] }>()
 const props = defineProps<{ taskId: string }>()
@@ -242,23 +250,11 @@ interface PromptEntry {
   isCompleted: boolean
   createdAt: number
   length: number
-  summary: string
   hay: string
 }
 
-const SUMMARY_MAX = 30
 const TITLE_DISPLAY_MAX = 30
 
-function summaryOf(text: string): string {
-  if (!text) return ''
-  const flat = text
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/\r?\n+/g, ' ⏎ ')
-    .trim()
-  const chars = Array.from(flat)
-  return chars.length > SUMMARY_MAX ? `${chars.slice(0, SUMMARY_MAX).join('')}…` : flat
-}
 function shortTitle(title: string): string {
   const text = title || '未命名提示词'
   const chars = Array.from(text)
@@ -266,7 +262,9 @@ function shortTitle(title: string): string {
     ? `${chars.slice(0, TITLE_DISPLAY_MAX).join('')}…`
     : text
 }
-function deriveTitle(text: string): string {
+function deriveTitle(raw: string): string {
+  // 自动标题取读者看到的正文（引用解析成当前原文），不能把紧凑引用源码当标题。
+  const text = resolvePromptText(raw, store.assetLookup.value)
   const first =
     text
       .split(/\r?\n/)
@@ -278,7 +276,12 @@ function deriveTitle(text: string): string {
     .trim()
   return cleaned.length > 40 ? cleaned.slice(0, 40) : cleaned
 }
-function entryOf(p: ProjectPrompt, index: number): PromptEntry {
+function entryOf(p: ProjectPrompt, index: number, lookup: PromptAssetLookup): PromptEntry {
+  const labels = collectPromptAssetRefIds(p.content)
+    .map((id) => lookup.get(id)?.label ?? '')
+    .filter(Boolean)
+    .join(' ')
+  const resolved = resolvePromptText(p.content, lookup)
   return {
     id: p.id,
     index,
@@ -288,8 +291,7 @@ function entryOf(p: ProjectPrompt, index: number): PromptEntry {
     isCompleted: p.isCompleted,
     createdAt: p.createdAt,
     length: p.content.length,
-    summary: summaryOf(p.content),
-    hay: `${p.title} ${p.content} ${CHANGE_TYPE_LABELS[p.type]} #${index}`.toLowerCase()
+    hay: `${p.title} ${p.content} ${labels} ${resolved} ${CHANGE_TYPE_LABELS[p.type]} #${index}`.toLowerCase()
   }
 }
 
@@ -299,11 +301,13 @@ function entryOf(p: ProjectPrompt, index: number): PromptEntry {
  * 一旦参与排序，就会出现「#2 比 #3 新」这种与时间矛盾的情况。
  */
 const entries = computed<PromptEntry[]>(() => {
+  const lookup = store.assetLookup.value
   const sorted = [...store.prompts.value].sort(
     (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
   )
-  return sorted.map((p, i) => entryOf(p, i + 1))
+  return sorted.map((p, i) => entryOf(p, i + 1, lookup))
 })
+const assetLookup = computed<PromptAssetLookup>(() => store.assetLookup.value)
 
 const query = ref('')
 const debouncedQuery = ref('')
@@ -781,8 +785,13 @@ async function confirmDeleteTask(): Promise<void> {
 
 const selVisible = ref(false)
 const selText = ref('')
+const selCount = ref(0)
 const selVer = ref('')
 const selPos = reactive({ x: 0, y: 0 })
+
+function resolvedTextFromRange(range: Range): string {
+  return resolvedPromptRangeText(range, store.assetLookup.value)
+}
 
 function readSelection(): void {
   try {
@@ -801,7 +810,9 @@ function readSelection(): void {
     }
     const host = el.closest('[data-entry]') as HTMLElement | null
     const label = host?.querySelector('.tk-rec-ver')?.textContent?.trim() ?? ''
-    selText.value = text
+    // 划线引用不保留可点击引用：展开成当时的资料原文，插入/保存时再冻结成普通文本。
+    selText.value = resolvedTextFromRange(range)
+    selCount.value = text.length
     selVer.value = label
     const rect = range.getBoundingClientRect()
     const btnW = 170
@@ -878,7 +889,8 @@ function insertSnippet(raw: string, label = ''): void {
   })
 }
 function insertSelection(): void {
-  insertSnippet(selText.value, selVer.value ? `来自 ${selVer.value}` : '片段')
+  // 引用片段冻结为普通文本：即使原文里有形似引用的内容，也不会变成可点击引用。
+  insertSnippet(freezePromptText(selText.value), selVer.value ? `来自 ${selVer.value}` : '片段')
   selVisible.value = false
 }
 
@@ -1006,7 +1018,8 @@ async function writeClipboard(text: string): Promise<boolean> {
 
 async function copyText(text: string): Promise<void> {
   if (!text) return
-  const ok = await writeClipboard(text)
+  // 只有复制出口把引用源码展开为资料当前原文，存储内容与编辑器源码保持不变。
+  const ok = await writeClipboard(resolvePromptText(text, store.assetLookup.value))
   notify(ok ? '已复制到剪贴板' : '复制失败', ok ? 'success' : 'error')
 }
 
@@ -1274,6 +1287,7 @@ onBeforeUnmount(() => {
             v-model="record.content"
             :font-size="editorFontSize"
             :assets="mentionAssets"
+            :asset-lookup="assetLookup"
             :scope="unbound ? 'public' : 'project'"
             placeholder="粘贴一段提示词，或直接输入。首行会自动成为标题（可改）。"
             :status="recordSaving ? '保存中…' : '草稿自动保留'"
@@ -1404,7 +1418,8 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="expandedId !== e.id && editingId !== e.id" class="tk-rec-sum">
-            {{ e.summary || '（空内容）' }}
+            <PromptContent v-if="e.content" :text="e.content" :lookup="assetLookup" mode="summary" />
+            <template v-else>（空内容）</template>
           </div>
 
           <div
@@ -1413,7 +1428,10 @@ onBeforeUnmount(() => {
             :data-entry="e.id"
             tabindex="0"
             :data-ver="'#' + e.index"
-          >{{ e.content || '（空内容）' }}</div>
+          >
+            <PromptContent v-if="e.content" :text="e.content" :lookup="assetLookup" />
+            <template v-else>（空内容）</template>
+          </div>
 
           <div v-if="editingId === e.id" class="tk-rec-edit">
             <PromptEditor
@@ -1421,6 +1439,7 @@ onBeforeUnmount(() => {
               v-model="editForm.content"
               :font-size="editorFontSize"
               :assets="mentionAssets"
+              :asset-lookup="assetLookup"
               :scope="unbound ? 'public' : 'project'"
               placeholder="记录结论、原因或最终确认的方案…"
               :status="editSaving ? '保存中…' : '编辑中'"
@@ -1652,7 +1671,7 @@ onBeforeUnmount(() => {
           @mousedown.prevent
           @click="insertSelection"
         >
-          插入 ↑ {{ selText.length }}
+           插入 ↑ {{ selCount }}
         </button>
         <button
           class="tk-sel-btn is-ghost"

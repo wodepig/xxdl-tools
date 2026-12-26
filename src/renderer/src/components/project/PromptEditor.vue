@@ -11,8 +11,17 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { basicSetup } from 'codemirror'
-import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
-import { Compartment, EditorState, Prec } from '@codemirror/state'
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  keymap,
+  placeholder as cmPlaceholder,
+  type DecorationSet,
+  type ViewUpdate
+} from '@codemirror/view'
+import { Compartment, EditorState, Prec, type Extension, type Range } from '@codemirror/state'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import {
@@ -31,13 +40,24 @@ import { openSearchPanel } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import type { ProjectAsset } from '../../../../shared/types/project'
 import { ASSET_CATEGORY_LABELS } from '../../../../shared/types/project'
-import { assetMentionText, scoreProjectAsset } from './form-utils'
+import { scoreProjectAsset } from './form-utils'
+import {
+  assetRefToken,
+  findMentionQuery,
+  isMentionQueryText,
+  parsePromptContent,
+  resolvePromptSelection,
+  type PromptAssetLookup
+} from '../../../../shared/promptAssetRefs'
+import { openPromptAssetPopover } from '../../composables/usePromptAssetPopover'
 
 const props = withDefaults(
   defineProps<{
     modelValue: string
     fontSize?: number
     assets?: ProjectAsset[]
+    /** 显示已有引用时使用的查找表，包含归档/软删除资料 */
+    assetLookup?: PromptAssetLookup
     scope?: 'project' | 'public'
     placeholder?: string
     readonly?: boolean
@@ -49,6 +69,7 @@ const props = withDefaults(
   {
     fontSize: 13,
     assets: () => [],
+    assetLookup: undefined,
     scope: 'project',
     placeholder: '',
     readonly: false,
@@ -224,10 +245,7 @@ const markdownHighlight = HighlightStyle.define([
   { tag: tags.invalid, color: 'var(--ds-rose)' }
 ])
 
-// ——— @ 资料提及：把 @ 后的内容当资料库筛选条件（支持多词） ———
-
-const MENTION_QUERY_RE = /@([^\n@]*)$/
-const MENTION_VALID_TEXT = /^@[^\n@]*$/
+// ——— @ 资料提及：@ 到光标之间完全无空白时才是资料搜索词 ———
 
 /**
  * 用 from/to 之间的 @query 现算补全结果。
@@ -261,9 +279,9 @@ function buildMentionResult(from: number, to: number, query: string): Completion
           // 详情展示：正文前 40 字 + 分类，便于判断是不是要的那段
           detail: `${asset.content.trim().slice(0, 40) || '（空正文）'} · ${ASSET_CATEGORY_LABELS[asset.category]}`,
           section,
-          // 用函数形式 apply：插入正文并通知父级累加该资料的使用热度
+          // 用函数形式 apply：只插入稳定 ID 引用，并通知父级累加资料使用热度
           apply: (view, _completion, applyFrom, applyTo) => {
-            const text = assetMentionText(asset)
+            const text = assetRefToken(asset.id)
             view.dispatch({
               changes: { from: applyFrom, to: applyTo, insert: text },
               selection: { anchor: applyFrom + text.length },
@@ -286,11 +304,11 @@ function buildMentionResult(from: number, to: number, query: string): Completion
             type: 'text' as const
           }
         ],
-    // 输入/删除时同步重算；text 必须是 @ + 查询词，且不能跨行/嵌套 @。
+    // 输入/删除时同步重算；出现任何空白即返回 null 关闭面板，不能跨行/嵌套 @。
     update: (current, nextFrom, nextTo, context) => {
       const text = context.state.sliceDoc(nextFrom, nextTo)
-      if (!MENTION_VALID_TEXT.test(text)) return null
-      const nextQuery = text.slice(1).trim()
+      if (!isMentionQueryText(text)) return null
+      const nextQuery = text.slice(1)
       if (nextQuery === query) return current
       return buildMentionResult(nextFrom, nextTo, nextQuery)
     }
@@ -299,14 +317,121 @@ function buildMentionResult(from: number, to: number, query: string): Completion
 }
 
 const mentionSource: CompletionSource = (context) => {
-  const match = context.matchBefore(MENTION_QUERY_RE)
+  const match = findMentionQuery(context.state.sliceDoc(0, context.pos))
   if (!match) return null
-  const from = match.from
-  // 邮箱 / 普通单词中间的 @ 不触发
-  const prev = from > 0 ? context.state.doc.sliceString(from - 1, from) : ''
-  if (prev && /[A-Za-z0-9._-]/.test(prev)) return null
-  return buildMentionResult(from, context.pos, (match[1] ?? '').trim())
+  return buildMentionResult(match.from, context.pos, match.query)
 }
+
+// ——— 资料引用的编辑器内展示、点击原文与复制解析 ———
+
+type EditorRefState = '' | 'archived' | 'deleted' | 'missing'
+
+function currentAssetLookup(): PromptAssetLookup {
+  if (props.assetLookup) return props.assetLookup
+  return new Map(props.assets.map((asset) => [asset.id, asset]))
+}
+
+class PromptAssetRefWidget extends WidgetType {
+  constructor(
+    readonly id: string,
+    readonly label: string,
+    readonly state: EditorRefState
+  ) {
+    super()
+  }
+
+  eq(other: PromptAssetRefWidget): boolean {
+    return other.id === this.id && other.label === this.label && other.state === this.state
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const el = document.createElement('span')
+    el.className = 'prompt-asset-ref cm-prompt-asset-ref'
+    if (this.state) el.classList.add(`is-${this.state}`)
+    el.dataset.promptAssetId = this.id
+    el.dataset.assetRefTrigger = ''
+    el.setAttribute('role', this.state === 'missing' ? 'link' : 'button')
+    el.setAttribute('aria-label', this.state === 'missing' ? `资料不存在：${this.id}` : `查看资料原文：${this.label}`)
+    el.setAttribute('aria-disabled', this.state === 'missing' ? 'true' : 'false')
+    el.tabIndex = 0
+    el.title = this.state === 'missing' ? `资料已不存在：${this.id}` : `查看资料原文：${this.label}`
+
+    const text = document.createElement('span')
+    text.textContent = `@${this.label}`
+    el.appendChild(text)
+    if (this.state === 'deleted' || this.state === 'archived') {
+      const flag = document.createElement('span')
+      flag.className = 'prompt-asset-ref-flag'
+      flag.textContent = this.state === 'deleted' ? '已删除' : '已归档'
+      el.appendChild(flag)
+    }
+
+    const activate = (event: Event): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.state === 'missing' || !view.state.selection.main.empty) return
+      openPromptAssetPopover(this.id, el.getBoundingClientRect())
+    }
+    el.addEventListener('click', activate)
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') activate(event)
+    })
+    return el
+  }
+
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+function buildAssetRefDecorations(text: string, lookup: PromptAssetLookup): DecorationSet {
+  const ranges: Range<Decoration>[] = []
+  for (const segment of parsePromptContent(text)) {
+    if (segment.kind !== 'assetRef') continue
+    const asset = lookup.get(segment.id)
+    const state: EditorRefState = !asset
+      ? 'missing'
+      : asset.isDeleted
+        ? 'deleted'
+        : asset.isArchived
+          ? 'archived'
+          : ''
+    const label = asset ? asset.label || '未命名资料' : '资料不存在'
+    ranges.push(
+      Decoration.replace({
+        widget: new PromptAssetRefWidget(segment.id, label, state),
+        from: segment.from,
+        to: segment.to
+      }).range(segment.from, segment.to)
+    )
+  }
+  return Decoration.set(ranges, true)
+}
+
+function createAssetRefExtension(lookup: PromptAssetLookup): Extension {
+  const plugin = ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet
+
+      constructor(view: EditorView) {
+        this.decorations = buildAssetRefDecorations(view.state.doc.toString(), lookup)
+      }
+
+      update(update: ViewUpdate): void {
+        if (update.docChanged) {
+          this.decorations = buildAssetRefDecorations(update.state.doc.toString(), lookup)
+        }
+      }
+    },
+    { decorations: (value) => value.decorations }
+  )
+  return [
+    plugin,
+    EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none)
+  ]
+}
+
+const assetRefCompartment = new Compartment()
 
 // ——— 编辑动作 ———
 
@@ -535,6 +660,7 @@ const extensions = [
   EditorView.lineWrapping,
   markdown({ base: markdownLanguage, codeLanguages }),
   syntaxHighlighting(markdownHighlight),
+  assetRefCompartment.of(createAssetRefExtension(currentAssetLookup())),
   indentUnit.of('  '),
   EditorState.tabSize.of(2),
   placeholderCompartment.of(cmPlaceholder(props.placeholder)),
@@ -546,6 +672,19 @@ const extensions = [
     maxRenderedOptions: 60
   }),
   EditorView.domEventHandlers({
+    copy(event, editorView) {
+      const range = editorView.state.selection.main
+      if (range.empty || !event.clipboardData) return false
+      const resolved = resolvePromptSelection(
+        editorView.state.doc.toString(),
+        range.from,
+        range.to,
+        currentAssetLookup()
+      )
+      event.preventDefault()
+      event.clipboardData.setData('text/plain', resolved)
+      return true
+    },
     wheel(event) {
       if (!event.ctrlKey && !event.metaKey) return false
       event.preventDefault()
@@ -608,6 +747,16 @@ watch(
       effects: placeholderCompartment.reconfigure(cmPlaceholder(text))
     })
   }
+)
+
+watch(
+  [() => props.assetLookup, () => props.assets],
+  () => {
+    view.value?.dispatch({
+      effects: assetRefCompartment.reconfigure(createAssetRefExtension(currentAssetLookup()))
+    })
+  },
+  { flush: 'post' }
 )
 
 defineExpose({ focus, refresh, getView, getSelectionText, insertText, selectAll })

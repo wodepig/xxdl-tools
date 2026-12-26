@@ -137,12 +137,6 @@ export function taskKindTone(k: TaskKind): string {
   }
 }
 
-/** @ 选中条目后插入的文本：资料正文（正文为空时退回名称） */
-export function assetMentionText(a: Pick<ProjectAsset, 'label' | 'content'>): string {
-  const body = a.content.trim()
-  return body || a.label
-}
-
 /**
  * 资料库搜索评分。返回 0 表示未命中；所有关键词都必须命中任意字段。
  * 名称权重最高，其次是正文 / 备注 / 分类，空关键词返回 1（展示全部）。

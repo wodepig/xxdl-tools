@@ -99,6 +99,8 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     getAssets: (
       params: { projectId?: string; publicOnly?: boolean; view?: ProjectView } = {}
     ): Promise<ProjectAsset[]> => invokeIpc(PROJECT_IPC.GET_ASSETS, params),
+    getAssetsByIds: (ids: string[]): Promise<ProjectAsset[]> =>
+      invokeIpc(PROJECT_IPC.GET_ASSETS_BY_IDS, ids),
     createAsset: (draft: ProjectAssetDraft): Promise<ProjectMutationResult<ProjectAsset>> =>
       invokeIpc(PROJECT_IPC.CREATE_ASSET, { draft }),
     updateAsset: (

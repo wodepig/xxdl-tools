@@ -13,6 +13,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test:db": "node --test tests/database/*.test.ts",
     "test:prompt-order": "node --test tests/prompt-order.test.ts",
+    "test:prompt-refs": "node --test tests/prompt-asset-refs.test.ts",
     "fix:integrity": "node scripts/fix-native-integrity.mjs",
     "predev": "node scripts/fix-native-integrity.mjs",
     "prebuild": "node scripts/fix-native-integrity.mjs",

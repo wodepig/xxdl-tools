@@ -49,6 +49,7 @@ import {
   setPromptFlags,
   getPromptCounts,
   listAssets,
+  getAssetsByIds,
   createAsset,
   updateAsset,
   setAssetFlags,
@@ -651,6 +652,20 @@ export function registerProjectHandlers(): void {
       publicOnly: isBool(o.publicOnly) ? o.publicOnly : false,
       view: viewOf(o.view)
     })
+  })
+  ipcMain.handle(PROJECT_IPC.GET_ASSETS_BY_IDS, (_e, raw: unknown) => {
+    if (!Array.isArray(raw) || raw.length > 200) return []
+    const ids: string[] = []
+    const seen = new Set<string>()
+    for (const value of raw) {
+      const id = idOf(value)
+      if (!id) return []
+      if (!seen.has(id)) {
+        seen.add(id)
+        ids.push(id)
+      }
+    }
+    return getAssetsByIds(ids)
   })
   ipcMain.handle(PROJECT_IPC.CREATE_ASSET, (_e, raw: unknown) => {
     const draft = parseAssetDraft(isObj(raw) ? raw.draft : undefined)

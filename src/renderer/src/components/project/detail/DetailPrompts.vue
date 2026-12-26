@@ -8,12 +8,16 @@ import { formatDateTime } from '../form-utils'
 import { sortSummaryPrompts } from '../../../../../shared/promptOrder'
 import { CHANGE_TYPE_LABELS } from '../../../../../shared/types/project'
 import type { ProjectTask, ProjectPrompt } from '../../../../../shared/types/project'
+import { useProjectStore } from '../../../stores/projectStore'
+import PromptContent from '../PromptContent.vue'
 
 const props = defineProps<{
   tasks: ProjectTask[]
   prompts: ProjectPrompt[]
 }>()
 const emit = defineEmits<{ open: [id: string] }>()
+const store = useProjectStore()
+const assetLookup = computed(() => store.assetLookup.value)
 
 const entries = computed(() =>
   sortSummaryPrompts(props.prompts).map((p) => ({
@@ -45,7 +49,7 @@ function open(item: ProjectPrompt): void {
       <div class="pd-pv-note" style="margin: 0 0 10px">
         <span class="label">归属</span><span>{{ e.taskTitle }}</span>
       </div>
-      <div class="pd-pv-body">{{ e.item.content }}</div>
+      <div class="pd-pv-body"><PromptContent :text="e.item.content" :lookup="assetLookup" /></div>
       <div class="pd-pv-actions">
         <button class="pd-btn ghost sm" @click="open(e.item)">打开任务</button>
       </div>

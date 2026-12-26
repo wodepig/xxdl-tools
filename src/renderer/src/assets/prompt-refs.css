@@ -1,0 +1,152 @@
+/* 提示词资料库引用：标签、只读富文本与点击后的原文浮层 */
+.prompt-content {
+  white-space: inherit;
+}
+.prompt-asset-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--ds-accent) 28%, transparent);
+  border-radius: 6px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  font-family: var(--ds-sans);
+  font-size: 0.92em;
+  font-weight: 500;
+  line-height: 1.5;
+  vertical-align: baseline;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: text;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.prompt-asset-ref > span:not(.prompt-asset-ref-flag) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prompt-asset-ref:hover {
+  border-color: var(--ds-accent);
+  background: color-mix(in srgb, var(--ds-accent) 17%, transparent);
+}
+.prompt-asset-ref:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
+}
+.prompt-asset-ref.is-archived {
+  border-color: color-mix(in srgb, var(--ds-amber) 35%, transparent);
+  background: color-mix(in srgb, var(--ds-amber) 10%, transparent);
+  color: var(--ds-amber);
+}
+.prompt-asset-ref.is-deleted {
+  border-color: color-mix(in srgb, var(--ds-rose) 35%, transparent);
+  background: color-mix(in srgb, var(--ds-rose) 9%, transparent);
+  color: var(--ds-rose);
+}
+.prompt-asset-ref.is-missing {
+  border-style: dashed;
+  border-color: var(--ds-line);
+  background: var(--ds-panel-2);
+  color: var(--ds-text-3);
+  cursor: not-allowed;
+}
+.prompt-asset-ref-flag {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.prompt-asset-popover {
+  position: fixed;
+  z-index: 240;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px 11px;
+  border: 1px solid var(--ds-line);
+  border-radius: 12px;
+  background: var(--ds-panel);
+  color: var(--ds-text);
+  box-shadow: var(--ds-shadow);
+}
+.prompt-asset-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.prompt-asset-popover-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+}
+.prompt-asset-popover-icon.is-missing {
+  background: color-mix(in srgb, var(--ds-rose) 12%, transparent);
+  color: var(--ds-rose);
+}
+.prompt-asset-popover-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+.prompt-asset-popover-title strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-asset-popover-title span {
+  overflow: hidden;
+  font-size: 10.5px;
+  color: var(--ds-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-asset-popover-state {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ds-amber) 13%, transparent);
+  color: var(--ds-amber);
+  font-size: 10px;
+  font-weight: 600;
+}
+.prompt-asset-popover-body {
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 11px;
+  border: 1px solid var(--ds-line-soft);
+  border-radius: 8px;
+  background: var(--ds-panel-2);
+  color: var(--ds-text);
+  font-family: var(--ds-mono);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.prompt-asset-popover-body.is-missing {
+  border-color: color-mix(in srgb, var(--ds-rose) 22%, transparent);
+  color: var(--ds-text-2);
+  font-family: var(--ds-sans);
+}
+.prompt-asset-popover-foot {
+  font-size: 10.5px;
+  color: var(--ds-text-3);
+}

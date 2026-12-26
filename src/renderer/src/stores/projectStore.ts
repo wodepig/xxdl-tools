@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { ipcClient } from '../ipc/client'
+import { collectPromptAssetRefIds } from '../../../shared/promptAssetRefs'
 import type {
   Project,
   ProjectTask,
@@ -50,6 +51,8 @@ function useProjectStoreInternal() {
   /** 提示词回收站（全局，仅 trash 视图加载） */
   const trashedPrompts = ref<ProjectPrompt[]>([])
   const assets = ref<ProjectAsset[]>([])
+  /** 提示词里引用到、但不在当前活动资料列表中的归档/软删除资料 */
+  const referencedAssets = ref<Record<string, ProjectAsset>>({})
 
   const view = ref<ProjectView>('active')
   const currentProjectId = ref<string | null>(null)
@@ -80,6 +83,13 @@ function useProjectStoreInternal() {
       ? assets.value.filter((a) => a.projectId === currentProjectId.value)
       : []
   )
+  /** 当前活动资料优先；其余通过只读批量解析补齐，供渲染与复制同步查阅 */
+  const assetLookup = computed<ReadonlyMap<string, ProjectAsset>>(() => {
+    const map = new Map<string, ProjectAsset>()
+    for (const asset of Object.values(referencedAssets.value)) map.set(asset.id, asset)
+    for (const asset of assets.value) map.set(asset.id, asset)
+    return map
+  })
   /** 模块名解析（任务卡片 / 列表展示用） */
   const moduleOf = computed(() => (id: string | null): ProjectModule | null =>
     id ? modules.value.find((m) => m.id === id) ?? null : null
@@ -103,12 +113,35 @@ function useProjectStoreInternal() {
     assets.value = await ipcClient.project.getAssets({ view: view.value })
   }
 
+  const pendingReferencedIds = new Set<string>()
+  async function hydrateAssetRefs(texts: string[]): Promise<void> {
+    const activeIds = new Set(assets.value.map((asset) => asset.id))
+    const ids = [...new Set(texts.flatMap((text) => collectPromptAssetRefIds(text)))].filter(
+      (id) => !activeIds.has(id) && !pendingReferencedIds.has(id)
+    )
+    if (ids.length === 0) return
+    for (const id of ids) pendingReferencedIds.add(id)
+    try {
+      const resolved = await ipcClient.project.getAssetsByIds(ids)
+      const next = { ...referencedAssets.value }
+      for (const id of ids) delete next[id]
+      for (const asset of resolved) next[asset.id] = asset
+      referencedAssets.value = next
+    } catch (error) {
+      console.error('[projectStore] Failed to resolve referenced assets:', error)
+    } finally {
+      for (const id of ids) pendingReferencedIds.delete(id)
+    }
+  }
+
   async function loadPrompts(taskId: string | null): Promise<void> {
     prompts.value = taskId ? await ipcClient.project.listPrompts({ taskId }) : []
+    await hydrateAssetRefs(prompts.value.map((prompt) => prompt.content))
   }
 
   async function loadProjectPrompts(projectId: string | null): Promise<void> {
     projectPrompts.value = projectId ? await ipcClient.project.listPrompts({ projectId }) : []
+    await hydrateAssetRefs(projectPrompts.value.map((prompt) => prompt.content))
   }
 
   async function loadPromptCounts(): Promise<void> {
@@ -118,6 +151,7 @@ function useProjectStoreInternal() {
   /** 提示词回收站：全局列表，父任务已删除的提示词不单独展示 */
   async function loadTrashedPrompts(): Promise<void> {
     trashedPrompts.value = await ipcClient.project.listPrompts({ view: 'trash' })
+    await hydrateAssetRefs(trashedPrompts.value.map((prompt) => prompt.content))
   }
 
   async function refresh(): Promise<void> {
@@ -300,6 +334,7 @@ function useProjectStoreInternal() {
     projectPrompts,
     trashedPrompts,
     assets,
+    assetLookup,
     view,
     currentProjectId,
     currentTaskId,

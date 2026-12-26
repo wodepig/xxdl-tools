@@ -1,6 +1,7 @@
 import './assets/main.css'
 import './assets/theme-palettes.css'
 import './assets/appearance.css'
+import './assets/prompt-refs.css'
 
 import { createApp } from 'vue'
 import App from './App.vue'

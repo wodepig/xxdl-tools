@@ -822,6 +822,16 @@ export function getAsset(id: string): ProjectAsset | null {
   return row ? toAsset(row) : null
 }
 
+/** 按稳定 ID 批量取资料；不过滤视图，归档/软删除的资料仍可支撑旧引用显示与复制。 */
+export function getAssetsByIds(ids: string[]): ProjectAsset[] {
+  if (ids.length === 0) return []
+  const placeholders = ids.map(() => '?').join(',')
+  const rows = getDb()
+    .prepare(`SELECT * FROM project_asset WHERE id IN (${placeholders}) ORDER BY id`)
+    .all(...ids) as unknown as AssetRow[]
+  return rows.map(toAsset)
+}
+
 export function createAsset(draft: ProjectAssetDraft): ProjectAsset {
   const t = now()
   const id = newProjectId('ast')
