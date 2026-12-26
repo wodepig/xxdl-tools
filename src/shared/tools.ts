@@ -27,7 +27,10 @@ export const TOOL_IDS = [
   'video-watermark',
   'image-hosting',
   'fenxi-tools',
-  'quick-phrase'
+  'quick-phrase',
+  'url-formatter',
+  'encoding-converter',
+  'jwt-key'
 ] as const
 
 export type ToolId = (typeof TOOL_IDS)[number]
@@ -160,6 +163,33 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
     accentColor: '#6366f1',
     rating: 4.8,
     tags: ['文本', '效率']
+  },
+  'url-formatter': {
+    name: 'URL 格式化工具',
+    description: '解析 URL 结构、格式化查询参数，并支持百分号编码与解码互转',
+    icon: 'i-heroicons-link',
+    category: ToolCategory.Text,
+    accentColor: '#0ea5e9',
+    rating: 4.7,
+    tags: ['文本', 'URL', '开发']
+  },
+  'encoding-converter': {
+    name: '字符转码工具',
+    description: '文本与 Base64、Unicode 转义、ISO-8859-1 字节互转，支持图片与 Base64 互转',
+    icon: 'i-heroicons-language',
+    category: ToolCategory.Text,
+    accentColor: '#14b8a6',
+    rating: 4.7,
+    tags: ['文本', '编码', 'Base64']
+  },
+  'jwt-key': {
+    name: 'JWT 密钥工具',
+    description: '本地生成 HMAC/RSA/EC 密钥，签发和验证 JWT，不上传密钥',
+    icon: 'i-heroicons-key',
+    category: ToolCategory.Text,
+    accentColor: '#f59e0b',
+    rating: 4.6,
+    tags: ['文本', 'JWT', '密钥']
   }
 }
 

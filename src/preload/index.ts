@@ -1,4 +1,4 @@
-import { contextBridge, clipboard } from 'electron'
+import { contextBridge, clipboard, nativeImage } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 
 // Custom APIs for renderer
@@ -6,6 +6,17 @@ const api = {
   /** 写系统剪贴板；Electron 主进程路径，不依赖 navigator.clipboard 的权限/焦点状态 */
   copyText: (text: string): boolean => {
     clipboard.writeText(text)
+    return true
+  },
+  readText: (): string => clipboard.readText(),
+  readImage: (): string | null => {
+    const image = clipboard.readImage()
+    return image.isEmpty() ? null : `data:image/png;base64,${image.toPNG().toString('base64')}`
+  },
+  copyImage: (dataUrl: string): boolean => {
+    const image = nativeImage.createFromDataURL(dataUrl)
+    if (image.isEmpty()) return false
+    clipboard.writeImage(image)
     return true
   }
 }

@@ -5,6 +5,9 @@ declare global {
     electron: ElectronAPI
     api: {
       copyText: (text: string) => boolean
+      readText: () => string
+      readImage: () => string | null
+      copyImage: (dataUrl: string) => boolean
     }
   }
 }

@@ -8,6 +8,7 @@ import { registerImageWatermarkHandlers } from './image-watermark'
 import { registerVideoWatermarkHandlers } from './video-watermark'
 import { registerQuickPhraseHandlers } from './quick-phrase'
 import { registerFenxiToolsHandlers } from './fenxi-tools'
+import { registerJwtKeyHandlers } from './jwt-key'
 import { mlog, logFilePath } from '../utils/logger'
 
 /**
@@ -26,4 +27,5 @@ export function registerToolHandlers(): void {
   registerVideoWatermarkHandlers()
   registerQuickPhraseHandlers()
   registerFenxiToolsHandlers()
+  registerJwtKeyHandlers()
 }

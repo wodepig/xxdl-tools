@@ -15,6 +15,7 @@ import { createImageWatermarkApi } from './image-watermark'
 import { createVideoWatermarkApi } from './video-watermark'
 import { createQuickPhraseApi } from './quick-phrase'
 import { createFenxiApi } from './fenxi-tools'
+import { jwtKeyApi } from './jwt-key'
 
 /**
  * 渲染层 IPC 唯一入口（纯聚合层）。
@@ -35,6 +36,7 @@ import { createFenxiApi } from './fenxi-tools'
  * 所有 invoke 经 transport 的 toPlain 解包；调用方仍只认 window.electron.ipcRenderer 这一条桥。
  */
 export const ipcClient = {
+  jwtKey: jwtKeyApi,
   // 系统级（窗口 / 设置 / 数据目录 / 工具数据 / 通用 invoke/send/on / 自动更新）
   ...createSystemApi(invokeIpc),
 

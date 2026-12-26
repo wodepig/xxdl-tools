@@ -32,6 +32,9 @@ const INIT_SIZE = 28623
 const COMPLETION_FILE = join(SQL_DIR, '002add_prompt_completion.sql')
 const COMPLETION_SHA256 = '581faf6b7740ac709e9da889117b8d85479b5269e303a3ce6e8457c8ca95104b'
 const COMPLETION_SIZE = 190
+const TEXT_TOOLS_FILE = join(SQL_DIR, '003add_text_tools.sql')
+const TEXT_TOOLS_SHA256 = 'c839d1cbf75e7bc1f67356ad4739c84da312fb0cb770fa479ffcd7139fdcf20b'
+const TEXT_TOOLS_SIZE = 1890
 
 function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
@@ -71,7 +74,7 @@ function userObjects(db: DatabaseSync): { type: string; name: string }[] {
     .all() as unknown as { type: string; name: string }[]
 }
 
-test('001init.sql 基线不可修改，当前清单按序号包含提示词完成状态变更', () => {
+test('001init.sql 基线不可修改，当前清单按序号包含提示词与文本工具变更', () => {
   const bytes = readFileSync(INIT_FILE)
   assert.equal(sha256Hex(bytes), INIT_SHA256)
   assert.equal(bytes.byteLength, INIT_SIZE)
@@ -82,12 +85,15 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词完�
     files.map((file) => [file.filename, file.version]),
     [
       ['001init.sql', 1],
-      ['002add_prompt_completion.sql', 2]
+      ['002add_prompt_completion.sql', 2],
+      ['003add_text_tools.sql', 3]
     ]
   )
   assert.equal(files[0].sha256, INIT_SHA256)
   assert.equal(files[1].sha256, COMPLETION_SHA256)
   assert.equal(files[1].sizeBytes, COMPLETION_SIZE)
+  assert.equal(files[2].sha256, TEXT_TOOLS_SHA256)
+  assert.equal(files[2].sizeBytes, TEXT_TOOLS_SIZE)
   const sql = files[0].sql
   for (const table of [
     'schema_migrations',
@@ -110,6 +116,9 @@ test('001init.sql 基线不可修改，当前清单按序号包含提示词完�
   assert.match(sql, /INSERT INTO tool_registry/)
   assert.match(files[1].sql, /ALTER TABLE project_prompt/)
   assert.match(files[1].sql, /is_completed INTEGER NOT NULL DEFAULT 0/)
+  assert.match(files[2].sql, /'url-formatter'/)
+  assert.match(files[2].sql, /'encoding-converter'/)
+  assert.match(files[2].sql, /'jwt-key'/)
 })
 
 test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗时并通过后续检查', (t) => {
@@ -119,11 +128,11 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
 
   const before = planSqlMigrations(db, files)
   assert.equal(before.status, 'pending')
-  assert.equal(before.pending.length, 2)
+  assert.equal(before.pending.length, 3)
   assert.equal(userObjects(db).length, 0)
 
   const records = executeSqlMigrations(db, before.pending)
-  assert.equal(records.length, 2)
+  assert.equal(records.length, 3)
   assert.equal(records[0].filename, '001init.sql')
   assert.equal(records[0].sha256, INIT_SHA256)
   assert.equal(records[0].sizeBytes, INIT_SIZE)
@@ -132,13 +141,17 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
   assert.equal(records[1].filename, '002add_prompt_completion.sql')
   assert.equal(records[1].sha256, COMPLETION_SHA256)
   assert.equal(records[1].sizeBytes, COMPLETION_SIZE)
+  assert.equal(records[2].filename, '003add_text_tools.sql')
+  assert.equal(records[2].sha256, TEXT_TOOLS_SHA256)
+  assert.equal(records[2].sizeBytes, TEXT_TOOLS_SIZE)
 
   const after = planSqlMigrations(db, files)
   assert.equal(after.status, 'current')
   assert.equal(after.pending.length, 0)
-  assert.equal(after.applied.length, 2)
+  assert.equal(after.applied.length, 3)
   assert.equal(after.applied[0].sha256, INIT_SHA256)
   assert.equal(after.applied[1].sha256, COMPLETION_SHA256)
+  assert.equal(after.applied[2].sha256, TEXT_TOOLS_SHA256)
 
   const counts = db
     .prepare(
@@ -161,8 +174,8 @@ test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗�
       menus: 14,
       categories: 6,
       dict: 31,
-      tools: 13,
-      states: 13,
+      tools: 16,
+      states: 16,
       config: 4
     }
   )
@@ -222,10 +235,10 @@ test('002 只为已有提示词补充默认未完成的 is_completed，并约束
   assert.equal(pending.status, 'pending')
   assert.deepEqual(
     pending.pending.map((file) => file.filename),
-    ['002add_prompt_completion.sql']
+    ['002add_prompt_completion.sql', '003add_text_tools.sql']
   )
   const applied = executeSqlMigrations(db, pending.pending)
-  assert.equal(applied.length, 1)
+  assert.equal(applied.length, 2)
   assert.equal(applied[0].filename, '002add_prompt_completion.sql')
   assert.equal(applied[0].sha256, COMPLETION_SHA256)
 
@@ -514,7 +527,7 @@ test('确认门禁：无待执行 SQL 不确认不备份；取消或备份失败
     confirm: async (plan) => {
       assert.deepEqual(
         plan.pending.map((file) => file.filename),
-        ['001init.sql', '002add_prompt_completion.sql']
+        ['001init.sql', '002add_prompt_completion.sql', '003add_text_tools.sql']
       )
       return false
     },
@@ -567,7 +580,7 @@ test('确认门禁：备份发生在任何 DDL 之前，SQL 失败时返回备�
   })
   assert.equal(success.status, 'executed')
   assert.deepEqual(events, ['confirm', 'backup'])
-  assert.equal(success.status === 'executed' && success.migrated.length, 2)
+  assert.equal(success.status === 'executed' && success.migrated.length, 3)
   assert.equal(planSqlMigrations(successDb, successFiles).status, 'current')
 
   const sqlDir = tempDir('xxdl-gate-fail-sql-')
@@ -605,7 +618,8 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
   cleanupDir(t, sqlDir)
   copyFileSync(INIT_FILE, join(sqlDir, '001init.sql'))
   copyFileSync(COMPLETION_FILE, join(sqlDir, '002add_prompt_completion.sql'))
-  writeFileSync(join(sqlDir, '003next.sql'), 'SELECT 1;', 'utf8')
+  copyFileSync(TEXT_TOOLS_FILE, join(sqlDir, '003add_text_tools.sql'))
+  writeFileSync(join(sqlDir, '004next.sql'), 'SELECT 1;', 'utf8')
   const newerFiles = loadSqlMigrations(sqlDir)
   assert.equal(validateRestorableSnapshot(currentBackup, newerFiles), null)
 
