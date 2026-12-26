@@ -3,9 +3,9 @@
  *
  * 设计要点：
  *  - 线索是项目级的「潜在需求 / 机会 / 灵感」，评估后可真实转为任务。
- *  - project_lead 只进 GLOBAL_DDL 幂等建表；不升 SCHEMA_VERSION、不写 migrate。
+ *  - project_lead 的建表语句在 sql/001init.sql；后续结构变化走版本化 SQL 文件。
  *  - 分类 / 标记（线索来源、状态、优先级、项目标签、资料库分类与标签）
- *    落 project_dict 字典表，由 seedGlobal() 幂等生成；customized=1 的用户项不覆盖。
+ *    落 project_dict 字典表；初始内置项在 sql/001init.sql，用户修改后 customized=1。
  *  - 固定枚举仍以本文件 TS 常量为真源，字典表提供 UI 可读的展示文案与顺序。
  */
 

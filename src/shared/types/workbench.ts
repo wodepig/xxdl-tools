@@ -116,7 +116,7 @@ export interface DashboardStats {
   recentTools: RecentTool[]
 }
 
-/** 应用设置默认值（seed 用；读取时始终与默认值浅合并） */
+/** 应用设置默认值（初始行固化在 sql/001init.sql；读取时仍与默认值浅合并） */
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   /** 参考 DevDesk 工作台：浅色为默认，深色仍可切换 */
   theme: 'light',

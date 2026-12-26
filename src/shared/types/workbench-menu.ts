@@ -6,8 +6,8 @@
  * 渲染层通过 ipcClient.workbenchMenu 读写，设置 → 菜单项管理页做维护 UI。
  *
  * 单一真源说明：
- *  - 菜单项、分类的展示元数据以本文件的 DEFAULT_* 作为「首次 seed 默认值」，
- *    运行时以数据库为唯一真源；用户编辑后 customized=1，seed 不再覆盖。
+ *  - 菜单项、分类的展示元数据以本文件的 DEFAULT_* 作为默认值参考，初始行固化在
+ *    sql/001init.sql；运行时以数据库为唯一真源，用户编辑后 customized=1。
  *  - 菜单栏显示位置/密度以 `app_settings.menuPosition/menuDensity` 为唯一真源，
  *    `GET_MENUS` 只做只读聚合，写入走 settings:set。
  *  - 工具的分类归属仍在 `tool_state.category_override`，分类表只存展示元数据，

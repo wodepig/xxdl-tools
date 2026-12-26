@@ -29,7 +29,7 @@ export interface CategorySection {
 }
 
 /**
- * 工具展示元数据 —— 只用于 workbench.db 的 tool_registry 首次 seed。
+ * 工具展示元数据 —— 作为 workbench.db 的 tool_registry 默认值参考。
  * 运行时唯一真源是数据库；本类型的意义是让 `Record<ToolId, ToolMeta>`
  * 在编译期强制每个工具都有完整展示信息，杜绝清单漂移。
  */

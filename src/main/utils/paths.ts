@@ -72,8 +72,11 @@ export function getAppDataDir(): string {
   return getDataRootDir()
 }
 
-/** 让用户在设置中重新选择数据目录（不自动迁移既有文件） */
-export async function chooseDataRoot(): Promise<string | null> {
+/**
+ * 让用户选择候选数据目录，只返回路径，不改指针和当前连接。
+ * 调用方必须先让候选库通过 SQL 迁移门禁，再调用 commitDataRoot()。
+ */
+export async function pickDataRoot(): Promise<string | null> {
   const result = await dialog.showOpenDialog({
     title: '选择新的数据存储目录',
     properties: ['openDirectory', 'createDirectory']
@@ -81,7 +84,12 @@ export async function chooseDataRoot(): Promise<string | null> {
   if (result.canceled || result.filePaths.length === 0) return null
   const next = result.filePaths[0]
   mkdirSync(next, { recursive: true })
+  return next
+}
+
+/** 提交已经通过迁移门禁的数据目录：先落指针，再更新当前运行目录。 */
+export function commitDataRoot(next: string): void {
+  mkdirSync(next, { recursive: true })
   writePointer(next)
   dataRoot = next
-  return next
 }

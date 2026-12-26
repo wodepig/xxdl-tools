@@ -9,7 +9,7 @@ import { applyWorkspaceIcon } from '../utils/app-icon'
  * 应用设置。
  * 底层从 settings.json 换成 workbench_config 的 app_settings 键，
  * settings:get / settings:set 的 channel 与「浅合并」语义保持不变。
- * 首次默认值由 ensureSchema() seed，不再有「读文件时自动写默认文件」的副作用。
+ * 默认值来自 SQL 初始化/迁移文件，不再由启动时 seed 或读文件自动写入。
  *
  * 这里补一层运行时白名单校验：IPC 入参不受 TS 类型保护，
  * 尤其是菜单布局的枚举值，非法值必须被拦下，避免写坏 app_settings。

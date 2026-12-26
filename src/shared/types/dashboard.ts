@@ -3,7 +3,7 @@
  *
  * 口径：一次 IPC 拿全量聚合，不在渲染层循环查库；只看「日常」(active) 有效数据，
  * 归档 / 回收站与父级已归档或删除的子记录一律排除，与项目页保持一致。
- * 所有统计都是只读派生，不写表、不建表、不改 SCHEMA_VERSION。
+ * 所有统计都是只读派生，不写表、不建表、不改迁移历史。
  */
 import type { ProjectStatus, WorkStatus, ChangeType } from './project'
 import type { RecentTool } from './workbench'

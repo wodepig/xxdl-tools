@@ -28,7 +28,7 @@ import type {
  *    project_id IS NULL 的独立任务 / 工作项 / 公共资料也算在内。
  *  - 数据规模是个人工作台级别，取回 active 行后在内存里做分组，SQL 保持直白可核对。
  *  - 活跃趋势按本地日期分桶，不用 SQLite date()（那是 UTC，会错一天）。
- *  - 不写任何表、不改 SCHEMA_VERSION、不建索引。
+ *  - 不写任何表、不改迁移历史、不建索引。
  */
 
 const ACTIVITY_DAYS = 14

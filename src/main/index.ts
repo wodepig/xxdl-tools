@@ -1,9 +1,11 @@
-import { app, shell, BrowserWindow, screen } from 'electron'
+import { app, dialog, shell, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerAllIpcHandlers } from './ipc'
-import { initDataRoot } from './utils/paths'
-import { initDatabase, closeDatabase } from './db/bootstrap'
+import { getDataRootDir, initDataRoot } from './utils/paths'
+import { closeDatabase } from './db/bootstrap'
+import { dbFilePath, openConnection } from './db/connection'
+import { prepareOpenedDatabase } from './db/databaseGate'
 import { getWindowState, saveWindowState } from './db/repositories/windowState'
 import { getAppSettings } from './db/repositories/workbenchConfig'
 import { applyWorkspaceIcon } from './utils/app-icon'
@@ -129,7 +131,7 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   // 必须与 electron-builder.yml 的 appId 一致，Windows Toast 才会归到本应用；
   // 改这里之前先确认安装包快捷方式的 AUMID，否则通知不显示。
@@ -138,8 +140,17 @@ app.whenReady().then(() => {
   // 初始化数据根目录（已配置则读取；未配置则用临时默认目录，由界面引导用户选择）
   initDataRoot()
 
-  // 打开 workbench.db（必须在注册 IPC handler 之前完成）
-  initDatabase()
+  // 打开 workbench.db，并在注册 IPC / 创建窗口前完成 SQL 确认、备份和执行。
+  openConnection()
+  const prepared = await prepareOpenedDatabase({
+    databasePath: dbFilePath(),
+    backupRoot: getDataRootDir()
+  })
+  if (!prepared.ok) {
+    closeDatabase()
+    app.exit(prepared.reason === 'canceled' ? 0 : 1)
+    return
+  }
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -166,6 +177,16 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+}).catch((error) => {
+  const message = error instanceof Error ? error.stack || error.message : String(error)
+  merror('main', '数据库启动失败:', message)
+  try {
+    closeDatabase()
+  } catch {
+    /* 启动清理失败不覆盖原始错误 */
+  }
+  dialog.showErrorBox('数据库启动失败', message)
+  app.exit(1)
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

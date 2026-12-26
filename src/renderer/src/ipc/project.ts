@@ -114,7 +114,7 @@ export function createProjectApi(invokeIpc: InvokeIpc) {
     restoreAsset: (id: string): Promise<ProjectOperationResult> =>
       invokeIpc(PROJECT_IPC.DELETE_ASSET, { id, restore: true }),
 
-    // 分类 / 标记字典（project_dict，由 seedGlobal 幂等生成）
+    // 分类 / 标记字典（project_dict，初始内置项来自 sql/001init.sql）
     getDicts: (types?: ProjectDictType[]): Promise<ProjectDictItem[]> =>
       invokeIpc(PROJECT_IPC.GET_DICTS, types ? { types } : {})
   }

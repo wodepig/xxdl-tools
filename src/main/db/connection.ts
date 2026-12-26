@@ -29,7 +29,16 @@ export function getDb(): DatabaseSync {
 /** 打开（或复用）连接并做基础 PRAGMA 设置 */
 export function openConnection(): void {
   if (db) return
-  const file = dbFilePath()
+  openConnectionAt(getDataRootDir())
+}
+
+/**
+ * 打开指定数据根目录下的 workbench.db。
+ * 供切换数据目录时先验证候选库，成功提交目录指针之前不改变全局数据根。
+ */
+export function openConnectionAt(dataDir: string): void {
+  if (db) throw new Error('[db] 已有数据库连接，切换连接前必须先关闭')
+  const file = join(dataDir, DB_FILE_NAME)
   const conn = new DatabaseSync(file)
   conn.exec('PRAGMA journal_mode = WAL')
   conn.exec('PRAGMA foreign_keys = ON')
@@ -53,7 +62,7 @@ export function closeConnection(): void {
 
 /**
  * 切换数据目录后重新打开连接。
- * paths.ts 的 chooseDataRoot() 已更新 dataRoot 缓存，dbFilePath() 会自动指向新目录。
+ * 调用方已通过 paths.ts 的 commitDataRoot() 更新数据根目录缓存。
  */
 export function reopenConnection(): void {
   closeConnection()

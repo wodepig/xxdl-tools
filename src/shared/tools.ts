@@ -6,12 +6,12 @@ import type { ToolMeta } from './types/tool'
  *
  * 放在 src/shared/ 是因为主、渲染两个 tsconfig 都 include 它，一份常量两处共用。
  * 它同时驱动：
- *  - 主进程：自动建表、tool_registry seed、目录历史裁剪、清空全部工具数据
- *  - 渲染层：工作台工具清单运行时以 workbench.db 为唯一真源，本文件只提供首次 seed 默认值
+ *  - 主进程：工具路由与注册表读取、目录历史裁剪、清空全部工具数据
+ *  - 渲染层：工作台工具清单运行时以 workbench.db 为唯一真源，本文件提供默认值参考
  *
- * 新增工具流程：先在 TOOL_IDS 加一行 + TOOL_META 补一条展示信息 →
- * main/tools/{id}.ts 写 handler → main/tools/index.ts 注册 → pages/tools/{id}.vue 建页面。
- * 建表与 seed 由 TOOL_IDS 自动完成，无需手写 DDL；
+ * 新增工具流程：先在 TOOL_IDS 加一行 + TOOL_META 补一条展示信息，并新增 SQL 迁移
+ * 写入 tool_registry / tool_state 等默认数据 → main/tools/{id}.ts 写 handler →
+ * main/tools/index.ts 注册 → pages/tools/{id}.vue 建页面。不再自动建表或 seed；
  * TOOL_META 用 Record<ToolId, ToolMeta> 强制编译期全覆盖，漏一条直接报错。
  */
 export const TOOL_IDS = [
@@ -38,8 +38,8 @@ export function prefixOf(toolId: string): string {
 }
 
 /**
- * 工具展示元数据：仅用于 workbench.db 的 tool_registry 首次 seed。
- * 运行时清单以数据库为唯一真源；用户在工具管理页编辑后 customized=1，seed 不再覆盖。
+ * 工具展示元数据：工作台注册表默认值参考（初始行固化在 sql/001init.sql）。
+ * 运行时清单以数据库为唯一真源；用户在工具管理页编辑后 customized=1。
  */
 export const TOOL_META: Record<ToolId, ToolMeta> = {
   timestamp: {

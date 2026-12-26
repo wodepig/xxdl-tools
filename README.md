@@ -52,7 +52,8 @@ $ pnpm build:linux
 | 工作台全局 | `tool_registry` | 工具清单（由 `TOOL_IDS` 驱动 seed） |
 | 工作台全局 | `tool_state` | 上次打开时间、打开次数、排序 `sort_order`、分类 `category_override` |
 | 工作台全局 | `window_state` | 窗口上次位置 / 尺寸 / 最大化状态 |
-| 工作台全局 | `schema_meta` | schema 版本与预留命名空间登记 |
+| 工作台全局 | `schema_meta` | 预留命名空间等元数据（不再承担 schema 版本判断） |
+| 工作台全局 | `schema_migrations` | 已执行的 SQL 文件、SHA-256、执行时间和耗时 |
 | 每工具独立 | `<prefix>_config` | 该工具整份配置 JSON（前缀 `tool_` + id 连字符转下划线） |
 | 每工具独立 | `<prefix>_dir_history` | 目录选择历史，按 `max_history_records` 去重裁剪 |
 | 专属表 | `tool_watermark_presets` | 水印预设（三个加水印工具共用） |
@@ -62,7 +63,7 @@ $ pnpm build:linux
 
 > 备份与导出文件写到数据根目录的 `backups/`；备份是 `VACUUM INTO` 生成的完整 SQLite 文件，恢复前会自动留一份 `workbench.pre-restore-<时间>.db`。
 
-> **无配置项的工具也照样建表**（如 `timestamp`、`base64`、`watermark-manager`），至少有一张空的 `_config` 和一张 `_dir_history`。建表由 `src/shared/tools.ts` 的 `TOOL_IDS` 循环自动完成，不需要手写 DDL。
+数据库的表结构、索引、内置菜单和默认数据统一由仓库根目录的 `sql/` 文件管理。应用启动时不再用 `ensureSchema()` 自动建表或 seed：空库先确认、自动备份，再执行 `sql/001init.sql`；以后的结构变更继续新增带数字前缀的 SQL 文件。已有业务表但没有迁移记录的旧库会被阻止启动，需按 [数据库迁移说明](docs/database-migrations.md) 人工核对并补记。**增删列、索引、默认菜单或新增工具，都必须同时提交新的 SQL 文件。**
 
 ### 仍留在文件系统的数据
 
@@ -72,7 +73,7 @@ HAR / JSON 导入导出文件、OSS 下载图、水印预览临时图、ffmpeg �
 
 提示词: 我要新建一个json格式化工具, 学习项目风格, 先做原型图放到 docs目录中,写任务计划到.trae\specs
 
-1. `src/shared/tools.ts` 的 `TOOL_IDS` 加一行 —— **自动建表 + seed，不需要写 DDL**
+1. `sql/` 新增下一个序号文件，写入该工具的注册表、默认状态等数据，并按需要写专属表 DDL；`src/shared/tools.ts` 的 `TOOL_IDS`、`TOOL_META` 同步加一项（不再自动建表或 seed）
 2. `src/main/tools/{id}.ts` 写 handler，并在 `src/main/tools/index.ts` 注册
 3. `src/renderer/src/data/tools.ts` 加展示定义（有一致性自检告警）
 4. `src/renderer/src/pages/tools/{id}.vue` 建页面

@@ -11,6 +11,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "test:db": "node --test tests/database/*.test.ts",
     "fix:integrity": "node scripts/fix-native-integrity.mjs",
     "predev": "node scripts/fix-native-integrity.mjs",
     "prebuild": "node scripts/fix-native-integrity.mjs",
