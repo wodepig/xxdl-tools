@@ -4,6 +4,11 @@ import type { LocationQueryRaw } from 'vue-router'
 import { ipcClient } from '../../ipc/client'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useWorkbenchStore } from '../../stores/workbenchStore'
+import {
+  createProjectMenuMemory,
+  projectMenuDestination,
+  rememberProjectRoute
+} from './projectMenuNavigation'
 
 /** 工具页判断、上次打开上报、导航与固定操作，从 AppLayout.vue 抽出 */
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
@@ -12,6 +17,7 @@ export function useToolNavigation(markKeepOpen: () => void) {
   const route = useRoute()
   const settingsStore = useSettingsStore()
   const workbench = useWorkbenchStore()
+  const projectMenuMemory = createProjectMenuMemory()
 
   const activeToolId = computed(() =>
     route.name === 'tool' ? String(route.params.id ?? '') : ''
@@ -23,6 +29,12 @@ export function useToolNavigation(markKeepOpen: () => void) {
     (id) => {
       if (id && workbench.isEnabled(id)) void ipcClient.workbench.toolOpened(id)
     },
+    { immediate: true }
+  )
+  // URL 是项目页面状态的唯一真源：只记完整路径，离开项目后不被其他菜单覆盖。
+  watch(
+    () => [route.name, route.fullPath] as const,
+    ([name, fullPath]) => rememberProjectRoute(projectMenuMemory, name, fullPath),
     { immediate: true }
   )
 
@@ -64,6 +76,12 @@ export function useToolNavigation(markKeepOpen: () => void) {
   ])
   function navigate(routeName: string, query?: LocationQueryRaw): void {
     if (!ROUTE_WHITELIST.has(routeName)) return
+    if (routeName === 'project' && query === undefined) {
+      const destination = projectMenuDestination(projectMenuMemory, route.name)
+      if (destination) void router.push(destination)
+      else void router.push({ name: 'project' })
+      return
+    }
     router.push(query ? { name: routeName, query } : { name: routeName })
   }
   function unpinTool(toolId: string): void {
