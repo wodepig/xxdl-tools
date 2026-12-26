@@ -18,6 +18,7 @@
     "test:jwt-key": "node --test tests/jwt-key.test.ts",
     "test:project-menu": "node --test tests/project-menu-navigation.test.ts",
     "test:corner-menu": "node --test tests/corner-profile-menu.test.ts",
+    "test:sidebar-collapse": "node --test tests/sidebar-auto-collapse.test.ts",
     "fix:integrity": "node scripts/fix-native-integrity.mjs",
     "predev": "node scripts/fix-native-integrity.mjs",
     "prebuild": "node scripts/fix-native-integrity.mjs",

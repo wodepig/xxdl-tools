@@ -1,6 +1,8 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, type ComputedRef, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { resolveSidebarAfterNavigation } from './sidebarNavigation'
+import type { WorkbenchMenuDensity } from '../../../../shared/types/workbench-menu'
 
 /**
  * 侧栏折叠 / 固定 / 响应式宽度 / 进入工具页自动收起。
@@ -9,7 +11,14 @@ import { useSettingsStore } from '../../stores/settingsStore'
  * 这里不再独立持久化 sidebarCollapsed（那会与密度互相覆盖）。
  * 窄屏与工具页的「收起」是临时态 narrow，不写库、不污染用户配置。
  */
-export function useSidebarState() {
+export function useSidebarState(): {
+  collapsed: ComputedRef<boolean>
+  density: ComputedRef<WorkbenchMenuDensity>
+  pinned: Ref<boolean>
+  toggleCollapse: () => void
+  togglePin: () => void
+  markKeepOpen: () => void
+} {
   const settingsStore = useSettingsStore()
   const router = useRouter()
 
@@ -47,15 +56,18 @@ export function useSidebarState() {
     keepSidebarOnNextNavigation = true
   }
 
-  const offAfterEach = router.afterEach((to) => {
-    if (keepSidebarOnNextNavigation) {
-      keepSidebarOnNextNavigation = false
-      return
-    }
-    if (userExpanded.value) return
-    // 工具页临时收窄；不写库，回到工作台后按用户配置恢复
-    if (to.name === 'tool' && !pinned.value) narrow.value = true
-    else narrow.value = window.innerWidth < 1100
+  const offAfterEach = router.afterEach((to, from) => {
+    const decision = resolveSidebarAfterNavigation({
+      fromName: from.name,
+      toName: to.name,
+      pinned: pinned.value,
+      userExpanded: userExpanded.value,
+      keepOpen: keepSidebarOnNextNavigation,
+      viewportNarrow: window.innerWidth < 1100
+    })
+    if (decision.consumeKeepOpen) keepSidebarOnNextNavigation = false
+    // 工具页临时收窄不写库；工具间切换保持原状，回工作台后按用户配置/视口恢复。
+    if (decision.narrow !== null) narrow.value = decision.narrow
   })
   onUnmounted(() => offAfterEach())
 
