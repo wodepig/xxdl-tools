@@ -2820,6 +2820,54 @@ button.ds-search:hover {
 .tk-rec-row.is-expanded,
 .tk-rec-row.is-editing { background: var(--ds-panel); }
 .tk-rec-head { display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.tk-rec-check {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+  accent-color: var(--ds-green);
+}
+.tk-rec-check:focus-visible {
+  outline: 2px solid var(--ds-green);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.tk-rec-check:disabled { cursor: wait; opacity: 0.55; }
+.tk-rec-row.is-completed {
+  background: color-mix(in srgb, var(--ds-green) 5%, transparent);
+}
+.tk-rec-row.is-completed:hover {
+  background: color-mix(in srgb, var(--ds-green) 8%, var(--ds-panel-2));
+}
+.tk-rec-row.is-completed.is-active {
+  background: color-mix(in srgb, var(--ds-green) 8%, var(--ds-panel-2));
+}
+.tk-rec-row.is-completed.is-expanded,
+.tk-rec-row.is-completed.is-editing {
+  background: color-mix(in srgb, var(--ds-green) 4%, var(--ds-panel));
+}
+.tk-rec-row.is-completed .tk-rec-title,
+.tk-rec-row.is-completed .tk-rec-sum {
+  color: var(--ds-text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ds-text-3) 65%, transparent);
+}
+.tk-rec-row.is-completed .tk-rec-ver { color: var(--ds-green); }
+.tk-rec-row.is-completed .tk-rec-cat::before { background: var(--ds-green); }
+.tk-rec-done {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ds-green) 14%, transparent);
+  color: var(--ds-green);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .tk-rec-ver {
   min-width: 22px;
   font-family: var(--ds-mono);
@@ -2883,7 +2931,7 @@ button.ds-search:hover {
 .tk-rec-row.is-active .tk-rec-acts { opacity: 1; }
 .tk-rec-sum::selection { background: var(--ds-accent-soft); }
 .tk-rec-sum {
-  margin: 3px 0 0 30px;
+  margin: 3px 0 0 53px;
   user-select: text;
   cursor: text;
   display: -webkit-box;
@@ -2897,7 +2945,7 @@ button.ds-search:hover {
 
 /* 展开全文：只读、可选中（全局 user-select:none，这里必须显式打开） */
 .tk-full {
-  margin: 7px 0 2px 30px;
+  margin: 7px 0 2px 53px;
   padding: 9px 11px;
   max-height: 320px;
   overflow: auto;
@@ -2922,7 +2970,7 @@ button.ds-search:hover {
 .tk-full::selection { background: var(--ds-accent-soft); }
 
 /* 行内编辑 */
-.tk-rec-edit { margin: 7px 0 0 30px; }
+.tk-rec-edit { margin: 7px 0 0 53px; }
 .tk-rec-edit-meta { display: flex; gap: 8px; margin-bottom: 6px; }
 .tk-rec-edit-meta .tk-input { flex: 1; height: 28px; font-size: 11.5px; }
 .tk-rec-edit-meta .tk-select { width: 120px; flex: none; height: 28px; font-size: 11.5px; }

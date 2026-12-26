@@ -29,6 +29,9 @@ const SQL_DIR = join(PROJECT_ROOT, 'sql')
 const INIT_FILE = join(SQL_DIR, '001init.sql')
 const INIT_SHA256 = '545efc4f321ce344e235602d4b86cb4f0c3deb38d3f089eda7724dbc08b2ffa3'
 const INIT_SIZE = 28623
+const COMPLETION_FILE = join(SQL_DIR, '002add_prompt_completion.sql')
+const COMPLETION_SHA256 = '581faf6b7740ac709e9da889117b8d85479b5269e303a3ce6e8457c8ca95104b'
+const COMPLETION_SIZE = 190
 
 function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix))
@@ -68,7 +71,7 @@ function userObjects(db: DatabaseSync): { type: string; name: string }[] {
     .all() as unknown as { type: string; name: string }[]
 }
 
-test('001init.sql 是固定的实际结构基线和默认数据', () => {
+test('001init.sql 基线不可修改，当前清单按序号包含提示词完成状态变更', () => {
   const bytes = readFileSync(INIT_FILE)
   assert.equal(sha256Hex(bytes), INIT_SHA256)
   assert.equal(bytes.byteLength, INIT_SIZE)
@@ -77,8 +80,14 @@ test('001init.sql 是固定的实际结构基线和默认数据', () => {
   const files = loadSqlMigrations(SQL_DIR)
   assert.deepEqual(
     files.map((file) => [file.filename, file.version]),
-    [['001init.sql', 1]]
+    [
+      ['001init.sql', 1],
+      ['002add_prompt_completion.sql', 2]
+    ]
   )
+  assert.equal(files[0].sha256, INIT_SHA256)
+  assert.equal(files[1].sha256, COMPLETION_SHA256)
+  assert.equal(files[1].sizeBytes, COMPLETION_SIZE)
   const sql = files[0].sql
   for (const table of [
     'schema_migrations',
@@ -99,31 +108,37 @@ test('001init.sql 是固定的实际结构基线和默认数据', () => {
   assert.match(sql, /tags_json TEXT NOT NULL DEFAULT '\[\]'/)
   assert.match(sql, /INSERT INTO menu_items/)
   assert.match(sql, /INSERT INTO tool_registry/)
+  assert.match(files[1].sql, /ALTER TABLE project_prompt/)
+  assert.match(files[1].sql, /is_completed INTEGER NOT NULL DEFAULT 0/)
 })
 
-test('空库执行完整的 001 后记录哈希、时间、耗时，并可以通过后续检查', (t) => {
+test('空库依次执行当前全部 SQL，逐文件记录哈希、时间、耗时并通过后续检查', (t) => {
   const root = tempDir('xxdl-fresh-')
   const db = openDb(t, root)
   const files = loadSqlMigrations(SQL_DIR)
 
   const before = planSqlMigrations(db, files)
   assert.equal(before.status, 'pending')
-  assert.equal(before.pending.length, 1)
+  assert.equal(before.pending.length, 2)
   assert.equal(userObjects(db).length, 0)
 
   const records = executeSqlMigrations(db, before.pending)
-  assert.equal(records.length, 1)
+  assert.equal(records.length, 2)
   assert.equal(records[0].filename, '001init.sql')
   assert.equal(records[0].sha256, INIT_SHA256)
   assert.equal(records[0].sizeBytes, INIT_SIZE)
   assert.ok(Number.isFinite(records[0].executedAt) && records[0].executedAt > 0)
   assert.ok(Number.isInteger(records[0].durationMs) && records[0].durationMs >= 0)
+  assert.equal(records[1].filename, '002add_prompt_completion.sql')
+  assert.equal(records[1].sha256, COMPLETION_SHA256)
+  assert.equal(records[1].sizeBytes, COMPLETION_SIZE)
 
   const after = planSqlMigrations(db, files)
   assert.equal(after.status, 'current')
   assert.equal(after.pending.length, 0)
-  assert.equal(after.applied.length, 1)
+  assert.equal(after.applied.length, 2)
   assert.equal(after.applied[0].sha256, INIT_SHA256)
+  assert.equal(after.applied[1].sha256, COMPLETION_SHA256)
 
   const counts = db
     .prepare(
@@ -181,8 +196,73 @@ test('空库执行完整的 001 后记录哈希、时间、耗时，并可以通
   assert.equal(schemaRows.length, 45)
   assert.equal(
     fingerprint.digest('hex'),
-    '43b2389aa199f830813f322c564f4ccfb19436913eab8f823d68790ab18bc3be'
+    'ef47405b1c869ddabc53ac61e7b206079612f4ab316e41e5698e615bd33384e6'
   )
+})
+
+test('002 只为已有提示词补充默认未完成的 is_completed，并约束只能为 0 或 1', (t) => {
+  const root = tempDir('xxdl-prompt-completion-')
+  const db = openDb(t, root)
+  const files = loadSqlMigrations(SQL_DIR)
+
+  // 模拟已经执行过 001 且保存了用户提示词的数据库。
+  const base = executeSqlMigrations(db, [files[0]])
+  assert.deepEqual(
+    base.map((record) => record.filename),
+    ['001init.sql']
+  )
+  const insertBefore = db.prepare(
+    `INSERT INTO project_prompt
+       (id, task_id, project_id, title, content, type, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+  insertBefore.run('prm-old', 'task-1', null, '旧提示词', '原有正文', 'other', 0, 100, 200)
+
+  const pending = planSqlMigrations(db, files)
+  assert.equal(pending.status, 'pending')
+  assert.deepEqual(
+    pending.pending.map((file) => file.filename),
+    ['002add_prompt_completion.sql']
+  )
+  const applied = executeSqlMigrations(db, pending.pending)
+  assert.equal(applied.length, 1)
+  assert.equal(applied[0].filename, '002add_prompt_completion.sql')
+  assert.equal(applied[0].sha256, COMPLETION_SHA256)
+
+  const oldRow = db
+    .prepare(
+      `SELECT title, content, created_at AS createdAt, updated_at AS updatedAt,
+              is_completed AS isCompleted
+       FROM project_prompt WHERE id = ?`
+    )
+    .get('prm-old') as Record<string, unknown>
+  assert.deepEqual(
+    { ...oldRow },
+    { title: '旧提示词', content: '原有正文', createdAt: 100, updatedAt: 200, isCompleted: 0 }
+  )
+
+  // 新建语句不提供完成列时由默认值写入未完成。
+  insertBefore.run('prm-new', 'task-1', null, '新提示词', '新建正文', 'other', 1, 300, 300)
+  assert.equal(
+    (
+      db.prepare('SELECT is_completed AS isCompleted FROM project_prompt WHERE id = ?').get(
+        'prm-new'
+      ) as { isCompleted: number }
+    ).isCompleted,
+    0
+  )
+
+  db.prepare('UPDATE project_prompt SET is_completed = 1 WHERE id = ?').run('prm-old')
+  db.prepare('UPDATE project_prompt SET is_completed = 0 WHERE id = ?').run('prm-old')
+  assert.throws(
+    () => db.prepare('UPDATE project_prompt SET is_completed = 2 WHERE id = ?').run('prm-old'),
+    /CHECK constraint failed/
+  )
+  assert.throws(
+    () => db.prepare('UPDATE project_prompt SET is_completed = NULL WHERE id = ?').run('prm-old'),
+    /NOT NULL constraint failed/
+  )
+  assert.equal(planSqlMigrations(db, files).status, 'current')
 })
 
 test('已有表却没有记录，或只有空历史表时进入人工修复，不自动改库', (t) => {
@@ -227,12 +307,13 @@ test('已执行文件被修改、记录缺失、未知未来文件和非法历�
   const files = loadSqlMigrations(SQL_DIR)
   executeSqlMigrations(db, files)
 
-  const changedFile = [{ ...files[0], sha256: 'f'.repeat(64) }]
-  const changed = planSqlMigrations(db, changedFile)
+  const changedFiles = [{ ...files[0], sha256: 'f'.repeat(64) }, files[1]]
+  const changed = planSqlMigrations(db, changedFiles)
   assert.equal(changed.status, 'blocked')
   assert.equal(changed.code, 'APPLIED_FILE_CHANGED')
   assert.deepEqual(changed.pending, [])
 
+  db.prepare("DELETE FROM schema_migrations WHERE filename != '001init.sql'").run()
   db.prepare("UPDATE schema_migrations SET filename = '002unknown.sql'").run()
   const missing = planSqlMigrations(db, files)
   assert.equal(missing.status, 'blocked')
@@ -433,7 +514,7 @@ test('确认门禁：无待执行 SQL 不确认不备份；取消或备份失败
     confirm: async (plan) => {
       assert.deepEqual(
         plan.pending.map((file) => file.filename),
-        ['001init.sql']
+        ['001init.sql', '002add_prompt_completion.sql']
       )
       return false
     },
@@ -486,7 +567,7 @@ test('确认门禁：备份发生在任何 DDL 之前，SQL 失败时返回备�
   })
   assert.equal(success.status, 'executed')
   assert.deepEqual(events, ['confirm', 'backup'])
-  assert.equal(success.status === 'executed' && success.migrated.length, 1)
+  assert.equal(success.status === 'executed' && success.migrated.length, 2)
   assert.equal(planSqlMigrations(successDb, successFiles).status, 'current')
 
   const sqlDir = tempDir('xxdl-gate-fail-sql-')
@@ -522,7 +603,10 @@ test('恢复前只读校验：当前和较旧合法快照可恢复，空库、�
 
   const sqlDir = tempDir('xxdl-restore-newer-app-')
   cleanupDir(t, sqlDir)
-  const newerFiles = makeManifest(sqlDir, { '002next.sql': 'SELECT 1;' })
+  copyFileSync(INIT_FILE, join(sqlDir, '001init.sql'))
+  copyFileSync(COMPLETION_FILE, join(sqlDir, '002add_prompt_completion.sql'))
+  writeFileSync(join(sqlDir, '003next.sql'), 'SELECT 1;', 'utf8')
+  const newerFiles = loadSqlMigrations(sqlDir)
   assert.equal(validateRestorableSnapshot(currentBackup, newerFiles), null)
 
   const tampered = join(currentRoot, 'tampered-backup.db')

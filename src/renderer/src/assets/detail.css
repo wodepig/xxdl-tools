@@ -474,6 +474,24 @@
 .pd-pv-badge.init { color: var(--ds-accent); background: var(--ds-accent-soft); }
 .pd-pv-badge.iter { color: var(--pd-purple); background: var(--pd-purple-soft); }
 .pd-pv-time { font-family: var(--pd-mono); font-size: 11px; color: var(--ds-text-3); margin-left: auto; }
+.pd-pv.is-completed {
+  border-color: color-mix(in srgb, var(--ds-green) 24%, var(--ds-line-soft));
+  background: color-mix(in srgb, var(--ds-green) 4%, var(--ds-panel));
+}
+.pd-pv.is-completed .pd-pv-ver {
+  color: var(--ds-text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ds-text-3) 65%, transparent);
+}
+.pd-pv.is-completed .pd-pv-body { color: var(--ds-text-3); }
+.pd-pv-status {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--ds-green);
+  background: color-mix(in srgb, var(--ds-green) 14%, transparent);
+}
 .pd-pv-body {
   font-size: 12.5px;
   color: var(--ds-text-2);

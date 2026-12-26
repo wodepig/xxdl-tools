@@ -108,6 +108,7 @@ type PromptRow = {
   sort_order: number
   is_deleted: number
   deleted_at: number | null
+  is_completed: number
   created_at: number
   updated_at: number
   /** 回收站列表 JOIN 派生 */
@@ -282,6 +283,7 @@ function toPrompt(r: PromptRow): ProjectPrompt {
     updatedAt: r.updated_at,
     isDeleted: !!r.is_deleted,
     deletedAt: r.deleted_at,
+    isCompleted: !!r.is_completed,
     ...(r.task_title !== undefined ? { taskTitle: r.task_title ?? '' } : {})
   }
 }
@@ -346,12 +348,13 @@ const MODULE_COLUMNS: Readonly<Record<keyof ProjectModuleDraft & string, string>
   sortOrder: 'sort_order'
 }
 
-const PROMPT_COLUMNS: Readonly<Record<keyof ProjectPromptDraft & string, string>> = {
+const PROMPT_COLUMNS: Readonly<Record<keyof ProjectPromptPatch & string, string>> = {
   taskId: 'task_id',
   title: 'title',
   content: 'content',
   type: 'type',
-  sortOrder: 'sort_order'
+  sortOrder: 'sort_order',
+  isCompleted: 'is_completed'
 }
 
 const ASSET_COLUMNS: Readonly<Record<keyof ProjectAssetDraft & string, string>> = {
@@ -681,12 +684,12 @@ export function listPrompts(params: ListPromptsParams = {}): ProjectPrompt[] {
        FROM project_prompt p
        LEFT JOIN project_task t ON t.id = p.task_id
        WHERE ${where.join(' AND ')}
-       ORDER BY p.deleted_at DESC, p.sort_order, p.created_at, p.id`
+       ORDER BY p.is_completed ASC, p.deleted_at DESC, p.sort_order, p.created_at, p.id`
     : `SELECT p.*
        FROM project_prompt p
        LEFT JOIN project_task t ON t.id = p.task_id
        WHERE ${where.join(' AND ')}
-       ORDER BY p.sort_order, p.created_at, p.id`
+       ORDER BY p.is_completed ASC, p.sort_order, p.created_at, p.id`
   const rows = getDb().prepare(sql).all(...values) as unknown as PromptRow[]
   return rows.map(toPrompt)
 }

@@ -185,6 +185,8 @@ export interface ProjectPrompt {
   /** 软删除：删除后进入提示词回收站，可恢复 */
   isDeleted: boolean
   deletedAt: number | null
+  /** 是否已完成；完成状态独立于正文和标题编辑 */
+  isCompleted: boolean
   /** 回收站列表 JOIN 派生，仅 view='trash' 时返回 */
   taskTitle?: string
 }
@@ -278,7 +280,10 @@ export interface ProjectPromptDraft {
   sortOrder: number
 }
 
-export type ProjectPromptPatch = Partial<ProjectPromptDraft>
+export type ProjectPromptPatch = Partial<ProjectPromptDraft> & {
+  /** 快捷勾选只更新完成状态，不修改标题、正文或分类 */
+  isCompleted?: boolean
+}
 
 export interface ProjectAssetDraft {
   projectId: string | null

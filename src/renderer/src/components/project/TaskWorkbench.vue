@@ -57,6 +57,10 @@ import type {
   ChangeType,
   AssetCategory
 } from '../../../../shared/types/project'
+import {
+  sortTaskPrompts,
+  type TaskPromptSortMode
+} from '../../../../shared/promptOrder'
 
 const emit = defineEmits<{ back: [] }>()
 const props = defineProps<{ taskId: string }>()
@@ -235,6 +239,7 @@ interface PromptEntry {
   title: string
   content: string
   type: ChangeType
+  isCompleted: boolean
   createdAt: number
   length: number
   summary: string
@@ -280,6 +285,7 @@ function entryOf(p: ProjectPrompt, index: number): PromptEntry {
     title: p.title,
     content: p.content,
     type: p.type,
+    isCompleted: p.isCompleted,
     createdAt: p.createdAt,
     length: p.content.length,
     summary: summaryOf(p.content),
@@ -309,22 +315,17 @@ watch(query, (v) => {
   }, 120)
 })
 
-type EntrySort = 'newest' | 'oldest' | 'type'
-const ENTRY_SORT_OPTIONS: { value: EntrySort; label: string }[] = [
+const ENTRY_SORT_OPTIONS: { value: TaskPromptSortMode; label: string }[] = [
   { value: 'newest', label: '最新在前' },
   { value: 'oldest', label: '最早在前' },
   { value: 'type', label: '按分类' }
 ]
-const sortBy = ref<EntrySort>('newest')
+const sortBy = ref<TaskPromptSortMode>('newest')
 
 const visibleEntries = computed<PromptEntry[]>(() => {
   const kw = debouncedQuery.value.trim().toLowerCase()
   const arr = kw ? entries.value.filter((e) => e.hay.includes(kw)) : [...entries.value]
-  if (sortBy.value === 'oldest') arr.sort((a, b) => a.createdAt - b.createdAt || a.index - b.index)
-  else if (sortBy.value === 'type')
-    arr.sort((a, b) => a.type.localeCompare(b.type) || b.createdAt - a.createdAt)
-  else arr.sort((a, b) => b.createdAt - a.createdAt || b.index - a.index)
-  return arr
+  return sortTaskPrompts(arr, sortBy.value)
 })
 
 const activeId = ref<string>('')
@@ -630,6 +631,24 @@ async function submitEntryEdit(): Promise<void> {
     } else notify(res.error ?? '保存失败', 'error')
   } finally {
     editSaving.value = false
+  }
+}
+
+// ——— 完成状态（列表快捷勾选） ———
+
+const completionPending = reactive(new Set<string>())
+async function toggleEntryCompleted(e: PromptEntry): Promise<void> {
+  if (completionPending.has(e.id)) return
+  const next = !e.isCompleted
+  completionPending.add(e.id)
+  try {
+    const res = await store.updatePrompt(e.id, { isCompleted: next })
+    if (res.ok) notify(next ? '已标记完成' : '已恢复为未完成')
+    else notify(res.error ?? '更新完成状态失败', 'error')
+  } catch (error) {
+    notify(error instanceof Error ? error.message : '更新完成状态失败', 'error')
+  } finally {
+    completionPending.delete(e.id)
   }
 }
 
@@ -1324,12 +1343,24 @@ onBeforeUnmount(() => {
             'is-active': activeId === e.id,
             'is-expanded': expandedId === e.id,
             'is-editing': editingId === e.id,
+            'is-completed': e.isCompleted,
             'is-menu': openMenu === e.id
           }"
           :data-entry="e.id"
           @click="activeId = e.id"
         >
           <div class="tk-rec-head" @dblclick.stop="toggleExpand(e)">
+            <input
+              class="tk-rec-check"
+              type="checkbox"
+              :checked="e.isCompleted"
+              :disabled="completionPending.has(e.id)"
+              :aria-label="`${e.isCompleted ? '取消完成' : '标记完成'}：${e.title || '未命名提示词'}`"
+              :title="e.isCompleted ? '取消完成' : '标记为已完成'"
+              @click.prevent.stop="toggleEntryCompleted(e)"
+              @dblclick.stop
+              @keydown.stop
+            />
             <span class="tk-rec-ver">#{{ e.index }}</span>
             <span
               class="tk-rec-title tk-rec-title-short"
@@ -1365,6 +1396,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="tk-rec-info">
+              <span v-if="e.isCompleted" class="tk-rec-done">已完成</span>
               <span class="tk-rec-cat">{{ CHANGE_TYPE_LABELS[e.type] }}</span>
               <span class="tk-rec-len" :class="{ 'is-long': e.length > 20000 }">{{ formatLength(e.length) }}</span>
               <span class="tk-rec-time">{{ formatDateTime(e.createdAt) }}</span>
@@ -1423,13 +1455,19 @@ onBeforeUnmount(() => {
       </template>
 
       <div v-else class="tk-rec-list">
-        <div v-for="p in trashedEntries" :key="p.id" class="tk-rec-row">
+        <div
+          v-for="p in trashedEntries"
+          :key="p.id"
+          class="tk-rec-row"
+          :class="{ 'is-completed': p.isCompleted }"
+        >
           <div class="tk-rec-head">
             <span
               class="tk-rec-title tk-rec-title-short"
               :class="{ 'is-untitled': !p.title }"
               :title="p.title || '未命名提示词'"
             >{{ shortTitle(p.title) }}</span>
+            <span v-if="p.isCompleted" class="tk-rec-done">已完成</span>
             <span class="tk-rec-cat">{{ p.taskTitle || '任务' }}</span>
             <span class="tk-rec-time">{{ p.deletedAt ? formatDateTime(p.deletedAt) : '' }}</span>
             <div class="tk-rec-acts">

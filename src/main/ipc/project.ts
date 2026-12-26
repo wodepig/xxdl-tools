@@ -406,6 +406,10 @@ function parsePromptPatch(raw: unknown): ProjectPromptPatch | null {
     if (v === undefined) return null
     patch.sortOrder = v
   }
+  if ('isCompleted' in raw) {
+    if (typeof raw.isCompleted !== 'boolean') return null
+    patch.isCompleted = raw.isCompleted
+  }
   return patch
 }
 

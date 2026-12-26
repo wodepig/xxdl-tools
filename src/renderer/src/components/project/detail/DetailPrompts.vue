@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue'
 import { formatDateTime } from '../form-utils'
+import { sortSummaryPrompts } from '../../../../../shared/promptOrder'
 import { CHANGE_TYPE_LABELS } from '../../../../../shared/types/project'
 import type { ProjectTask, ProjectPrompt } from '../../../../../shared/types/project'
 
@@ -15,12 +16,10 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [id: string] }>()
 
 const entries = computed(() =>
-  [...props.prompts]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((p) => ({
-      item: p,
-      taskTitle: props.tasks.find((t) => t.id === p.taskId)?.title ?? '已移除任务'
-    }))
+  sortSummaryPrompts(props.prompts).map((p) => ({
+    item: p,
+    taskTitle: props.tasks.find((t) => t.id === p.taskId)?.title ?? '已移除任务'
+  }))
 )
 
 function open(item: ProjectPrompt): void {
@@ -30,10 +29,17 @@ function open(item: ProjectPrompt): void {
 
 <template>
   <div v-if="entries.length" class="pd-card" style="padding: 4px 18px 18px">
-    <div v-for="e in entries" :key="e.item.id" class="pd-pv" style="box-shadow: none; margin-top: 14px">
+    <div
+      v-for="e in entries"
+      :key="e.item.id"
+      class="pd-pv"
+      :class="{ 'is-completed': e.item.isCompleted }"
+      style="box-shadow: none; margin-top: 14px"
+    >
       <div class="pd-pv-head">
         <span class="pd-pv-ver">{{ e.item.title || '未命名提示词' }}</span>
         <span class="pd-pv-badge init">{{ CHANGE_TYPE_LABELS[e.item.type] }}</span>
+        <span v-if="e.item.isCompleted" class="pd-pv-status">已完成</span>
         <span class="pd-pv-time">{{ formatDateTime(e.item.updatedAt) }}</span>
       </div>
       <div class="pd-pv-note" style="margin: 0 0 10px">
