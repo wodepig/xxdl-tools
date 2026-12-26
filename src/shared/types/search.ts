@@ -1,12 +1,16 @@
 /**
  * 全局内容搜索契约（2026-12-09）。
  *
- * 只读聚合：一次 IPC 查项目 / 任务 / 提示词 / 待办 / 线索 / 资料，按类型分组返回。
+ * 默认只查项目 / 任务 / 待办 / 线索 / 资料；提示词走独立按需查询。
+ * 最近使用工具只记录用户在搜索结果中点击过的工具 ID。
  * 主进程负责截断正文并生成 snippet，渲染层只拿到短文本，避免大字段跨进程传输。
  */
 
 export const SEARCH_IPC = {
-  QUERY: 'search:query'
+  QUERY: 'search:query',
+  PROMPTS: 'search:prompts',
+  RECENT_TOOLS: 'search:recent-tools',
+  RECORD_RECENT_TOOL: 'search:record-recent-tool'
 } as const
 
 export const SEARCH_HIT_TYPES = ['project', 'task', 'prompt', 'todo', 'lead', 'asset'] as const
@@ -36,4 +40,8 @@ export interface SearchResult {
   groups: SearchGroup[]
   /** 主进程是否因上限截断（当前每类 5 条，保留字段便于以后提示） */
   truncated: boolean
+}
+
+export interface RecentSearchToolsResult {
+  toolIds: string[]
 }
